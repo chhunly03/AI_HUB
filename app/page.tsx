@@ -41,9 +41,27 @@ export default function Home() {
 
   useEffect(() => {
     if (!sessionToken) { setPremium(false); return; }
-    supabase.from('subscriptions').select('status,paid_until').maybeSingle().then(({ data }) => {
-      setPremium(Boolean(data?.status === 'active' && data.paid_until && new Date(data.paid_until) > new Date()));
-    });
+    let mounted = true;
+    const refreshPlan = async () => {
+      const { data, error } = await supabase
+        .from('subscriptions')
+        .select('status,paid_until')
+        .maybeSingle();
+      if (!mounted || error) return;
+      setPremium(Boolean(
+        data?.status === 'active' &&
+        data.paid_until &&
+        new Date(data.paid_until) > new Date()
+      ));
+    };
+    refreshPlan();
+    const interval = window.setInterval(refreshPlan, 30000);
+    window.addEventListener('focus', refreshPlan);
+    return () => {
+      mounted = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshPlan);
+    };
   }, [sessionToken, supabase]);
 
   async function accountAction(mode: 'signin' | 'signup') {
