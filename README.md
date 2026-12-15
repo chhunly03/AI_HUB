@@ -8,7 +8,7 @@ SparkTools AI is a Next.js application with six AI utilities, Supabase accounts,
 - Use six tools: AI Chat, AI Writer, Email Generator, Text Summarizer, Translator, and Business Name Ideas.
 - Free accounts receive up to five AI requests per UTC day.
 - Premium costs USD $2 for 30 days after an administrator confirms the bank transfer.
-- Customers submit a bank transaction reference and a receipt image at `/subscribe`.
+- Customers submit a bank transaction reference and a receipt image (up to 3 MB) at `/subscribe`.
 - The server sends the receipt to the configured Telegram chat with review buttons.
 - An administrator can approve or reject a payment through Telegram or the website at `/admin/payments`.
 - A successful approval updates the user's subscription in the database. A screenshot alone is not automatic proof of payment; check the actual bank transaction first.
