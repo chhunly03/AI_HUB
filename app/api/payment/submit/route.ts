@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     const keyboard={inline_keyboard:[[{text:'✅ Approve payment',callback_data:'pay:approve:'+paymentId},{text:'❌ Reject payment',callback_data:'pay:reject:'+paymentId}]]};
     const body=new FormData(); body.set('chat_id',chatId); body.set('photo',new Blob([await receipt.arrayBuffer()],{type:receipt.type}),receipt.name||'receipt'); body.set('caption',caption); body.set('reply_markup',JSON.stringify(keyboard));
     const sent=await fetch('https://api.telegram.org/bot'+token+'/sendPhoto',{method:'POST',body}); const result=await sent.json();
-    if(!sent.ok||!result.ok){console.error(result);return NextResponse.json({error:'Could not send receipt to Telegram.'},{status:502});}
+    if(!sent.ok||!result.ok){console.error(result);await fetch(url+'/rest/v1/payment_reviews?id=eq.'+paymentId,{method:'DELETE',headers:{apikey:key,Authorization:'Bearer '+key}});return NextResponse.json({error:'Could not send receipt to Telegram. Your submission was not saved; please try again.'},{status:502});}
     return NextResponse.json({success:true,paymentId,message:'Receipt sent for review.'});
   } catch(e){console.error(e);return NextResponse.json({error:'Payment submission failed.'},{status:500});}
 }
