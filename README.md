@@ -1,18 +1,19 @@
-# AI_HUB
+# AI_HUB — SparkTools AI
 
-SparkTools AI — a Next.js website with Gemini-powered AI utilities.
+A Next.js website with six AI utilities powered by Google's Gemini Interactions API.
 
 ## Local setup
 
-1. Run `npm install`.
-2. Copy `.env.example` to `.env.local`.
-3. Set `GEMINI_API_KEY` to your Google AI Studio API key.
-4. Run `npm run dev` and open http://localhost:3000.
+1. Install Node.js (LTS).
+2. Run `npm install`.
+3. Copy `.env.example` to `.env.local`.
+4. Set `GEMINI_API_KEY` to your Google AI Studio API key.
+5. Run `npm run dev` and open http://localhost:3000.
 
-## Gemini
+## Gemini configuration
 
-The application uses Google's Gemini Interactions API with `gemini-3.5-flash-lite` by default. You can override the model using `GEMINI_MODEL`. Keep `.env.local` private and never commit API keys.
+The server route uses Google's Interactions API and defaults to `gemini-3.5-flash-lite`. Override it with `GEMINI_MODEL` if needed. Keep `.env.local` private; it is excluded by .gitignore.
 
-## Vercel
+## Deploy to Vercel
 
 Import this repository into Vercel and add `GEMINI_API_KEY` and `GEMINI_MODEL` under Project Settings → Environment Variables.
