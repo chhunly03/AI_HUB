@@ -1,6 +1,6 @@
 # AI_HUB — SparkTools AI
 
-SparkTools AI is a Next.js application with six AI utilities, Supabase accounts, a $2/month KHQR subscription flow, and administrator-reviewed payments.
+SparkTools AI is a Next.js 16.5.1 application with React 19, six AI utilities, Supabase accounts, a $2/month KHQR subscription flow, and administrator-reviewed payments.
 
 ## Existing customer experience
 
@@ -19,7 +19,7 @@ This project requires:
 1. A Supabase project for authentication, payment records, subscription entitlements, and daily AI usage.
 2. A Google Gemini API key for AI generation.
 3. A Telegram bot and destination chat for payment receipt review.
-4. A Vercel project connected to this GitHub repository for hosting.
+4. A Vercel project connected to this GitHub repository for hosting (Node.js 22 or newer).
 
 ## First-time setup
 
@@ -84,6 +84,12 @@ The workflow is not a payment webhook and does not send alerts for ordinary push
 4. Run `npm run dev` and open `http://localhost:3000`.
 
 Do not commit `.env.local`. The `.gitignore` excludes local environment files.
+
+## Health and automated checks
+
+- `GET /api/health` provides a lightweight application health response and deployed commit identifier.
+- GitHub Actions runs TypeScript validation and a production Next.js build on pushes to `main` and on pull requests.
+- The project uses the supported Next.js 16 line rather than the unsupported Next.js 14 line.
 
 ## Production checklist
 
