@@ -1,6 +1,7 @@
 name: AI_HUB checks
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
