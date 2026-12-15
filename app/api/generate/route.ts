@@ -21,9 +21,9 @@ function extractOutputText(data: any): string {
   return chunks.join('\n').trim();
 }
 
-async function refundFreeRequest(supabaseUrl: string, serviceKey: string, userId: string) {
+async function refundFreeRequest(supabaseUrl: string, serviceKey: string, userId: string): Promise<boolean> {
   try {
-    await fetch(supabaseUrl + '/rest/v1/rpc/refund_ai_request', {
+    const response = await fetch(supabaseUrl + '/rest/v1/rpc/refund_ai_request', {
       method: 'POST',
       headers: {
         apikey: serviceKey,
@@ -33,8 +33,11 @@ async function refundFreeRequest(supabaseUrl: string, serviceKey: string, userId
       body: JSON.stringify({ p_user_id: userId }),
       cache: 'no-store'
     });
+    if (!response.ok) console.error('AI request refund failed:', await response.text());
+    return response.ok;
   } catch (error) {
     console.error('Could not refund unused AI request:', error);
+    return false;
   }
 }
 
@@ -121,31 +124,40 @@ export async function POST(req: Request) {
     const data = await response.json();
     if (!response.ok) {
       console.error('Gemini Interactions API error:', data);
+      let refundMessage = '';
       if (freeRequestConsumed) {
-        await refundFreeRequest(supabaseUrl, serviceKey, user.id);
+        const refunded = await refundFreeRequest(supabaseUrl, serviceKey, user.id);
         freeRequestConsumed = false;
+        refundMessage = refunded ? ' Your free request was restored.' : ' We could not confirm the usage refund; please contact support if your daily count changed.';
       }
-      return NextResponse.json({ error: data?.error?.message || 'Gemini request failed. Check API key, model access and quota.' }, { status: response.status });
+      return NextResponse.json({
+        error: (data?.error?.message || 'Gemini request failed. Check API key, model access and quota.') + refundMessage
+      }, { status: response.status });
     }
     const result = extractOutputText(data);
     if (!result) {
+      let refundMessage = '';
       if (freeRequestConsumed) {
-        await refundFreeRequest(supabaseUrl, serviceKey, user.id);
+        const refunded = await refundFreeRequest(supabaseUrl, serviceKey, user.id);
         freeRequestConsumed = false;
+        refundMessage = refunded ? ' Your free request was restored.' : ' We could not confirm the usage refund; please contact support if your daily count changed.';
       }
-      return NextResponse.json({ error: 'Gemini did not return text. Your free request was restored; please try again.' }, { status: 502 });
+      return NextResponse.json({ error: 'Gemini did not return text.' + refundMessage + ' Please try again.' }, { status: 502 });
     }
     freeRequestConsumed = false;
     return NextResponse.json({ result, premium });
   } catch (error) {
+    let refundMessage = '';
     if (freeRequestConsumed && quotaSupabaseUrl && quotaServiceKey && quotaUserId) {
-      await refundFreeRequest(quotaSupabaseUrl, quotaServiceKey, quotaUserId);
+      const refunded = await refundFreeRequest(quotaSupabaseUrl, quotaServiceKey, quotaUserId);
+      freeRequestConsumed = false;
+      refundMessage = refunded ? ' Your free request was restored.' : ' We could not confirm the usage refund; please contact support if your daily count changed.';
     }
     console.error('Generate route error:', error);
     const timedOut = error instanceof Error &&
       (error.name === 'TimeoutError' || error.name === 'AbortError');
     return NextResponse.json(
-      { error: timedOut ? 'The AI provider took too long to respond. Your free request was restored; please try again.' : 'Something went wrong. Please try again.' },
+      { error: (timedOut ? 'The AI provider took too long to respond.' : 'Something went wrong.') + refundMessage + ' Please try again.' },
       { status: timedOut ? 504 : 500 }
     );
   }
