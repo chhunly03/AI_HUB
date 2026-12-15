@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createBrowserSupabase } from '../lib/supabase-browser';
 
 const tools = [
@@ -29,8 +29,8 @@ export default function Home() {
   const [accountMessage,setAccountMessage]=useState('');
   const [sessionToken,setSessionToken]=useState('');
   const [premium,setPremium]=useState(false);
-  const supabase=createBrowserSupabase();
-  useState(() => { supabase.auth.getSession().then(({data})=>setSessionToken(data.session?.access_token||'')); return null; });
+  const supabase=useMemo(()=>createBrowserSupabase(),[]);
+  useEffect(()=>{supabase.auth.getSession().then(({data})=>setSessionToken(data.session?.access_token||'')); const {data}=supabase.auth.onAuthStateChange((_event,session)=>setSessionToken(session?.access_token||'')); return ()=>data.subscription.unsubscribe();},[supabase]);
   async function generate() {
     if (!input.trim()) return;
     setLoading(true); setError(''); setResult('');
