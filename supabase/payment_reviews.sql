@@ -3,6 +3,7 @@ create table if not exists public.payment_reviews (
  user_id uuid not null references auth.users(id) on delete cascade,
  customer_name text not null,
  transaction_reference text not null,
+ receipt_path text,
  amount numeric(10,2) not null default 2,
  currency text not null default 'USD',
  status text not null default 'pending' check(status in ('pending','approved','rejected')),
@@ -12,6 +13,15 @@ create table if not exists public.payment_reviews (
  created_at timestamptz not null default now()
 );
 alter table public.payment_reviews add column if not exists reviewed_by_admin_user_id uuid references auth.users(id);
+alter table public.payment_reviews add column if not exists receipt_path text;
+
+-- Private bucket: only server routes using the Supabase service-role key access receipts.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('payment-receipts', 'payment-receipts', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update set
+  public = false,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
 alter table public.payment_reviews enable row level security;
 drop policy if exists "users_read_own_payment_reviews" on public.payment_reviews;
 create policy "users_read_own_payment_reviews" on public.payment_reviews for select using (auth.uid() = user_id);
