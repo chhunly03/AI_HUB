@@ -57,69 +57,27 @@ export async function POST(req: Request) {
     }
   }
 
-  const paymentResponse = await fetch(
-    url + '/rest/v1/payment_reviews?id=eq.' + encodeURIComponent(paymentId) +
-    '&status=eq.pending&select=user_id,customer_name,transaction_reference,amount,currency',
-    { headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey } }
-  );
-  const payments = await paymentResponse.json();
-  if (!paymentResponse.ok || !payments.length) {
-    await answer('Payment not found or already reviewed.', true);
-    return NextResponse.json({ ok: true });
-  }
-
-  const payment = payments[0];
-  const status = action === 'approve' ? 'approved' : 'rejected';
-  const now = new Date();
-  const paidUntil = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
-
-  // Conditional update prevents a second click or webhook retry from
-  // approving/rejecting the same pending payment twice.
-  const updateResponse = await fetch(
-    url + '/rest/v1/payment_reviews?id=eq.' + encodeURIComponent(paymentId) + '&status=eq.pending',
-    {
-      method: 'PATCH',
-      headers: {
-        apikey: serviceKey,
-        Authorization: 'Bearer ' + serviceKey,
-        'Content-Type': 'application/json',
-        Prefer: 'return=representation'
-      },
-      body: JSON.stringify({
-        status,
-        reviewed_by_telegram_id: String(query.from.id),
-        reviewed_at: now.toISOString()
-      })
-    }
-  );
-  const updatedRows = await updateResponse.json();
-  if (!updateResponse.ok || !updatedRows.length) {
-    await answer('This payment was already reviewed or could not be updated.', true);
-    return NextResponse.json({ ok: true });
-  }
-
-  const subscriptionResponse = await fetch(url + '/rest/v1/subscriptions?on_conflict=user_id', {
+  const reviewResponse = await fetch(url + '/rest/v1/rpc/review_payment', {
     method: 'POST',
     headers: {
       apikey: serviceKey,
       Authorization: 'Bearer ' + serviceKey,
-      'Content-Type': 'application/json',
-      Prefer: 'resolution=merge-duplicates,return=minimal'
+      'Content-Type': 'application/json'
     },
-    body: JSON.stringify([{
-      user_id: payment.user_id,
-      status: action === 'approve' ? 'active' : 'trial',
-      plan: action === 'approve' ? 'premium' : 'free',
-      paid_until: action === 'approve' ? paidUntil : null,
-      updated_at: now.toISOString()
-    }])
+    body: JSON.stringify({
+      p_payment_id: paymentId,
+      p_action: action,
+      p_admin_user_id: null,
+      p_telegram_user_id: String(query.from.id)
+    })
   });
-
-  if (!subscriptionResponse.ok) {
-    console.error('Subscription update failed:', await subscriptionResponse.text());
-    await answer('Payment decision saved, but website access update failed. Contact support.', true);
-    return NextResponse.json({ error: 'Subscription update failed.' }, { status: 502 });
+  if (!reviewResponse.ok) {
+    await answer('Payment already reviewed or database update failed.', true);
+    return NextResponse.json({ error: 'Payment review failed.' }, { status: 409 });
   }
+  const reviewedRows = await reviewResponse.json();
+  const status = reviewedRows[0]?.review_status;
+  const paidUntil = reviewedRows[0]?.premium_until || null;
 
   const caption = String(message.caption || '')
     .replace(/Status: .*/, 'Status: ' + status.toUpperCase() + ' by administrator');
