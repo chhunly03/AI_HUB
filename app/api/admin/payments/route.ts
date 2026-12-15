@@ -60,61 +60,30 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
   }
 
-  const headers = {
-    apikey: serviceKey,
-    Authorization: 'Bearer ' + serviceKey,
-    'Content-Type': 'application/json'
-  };
-  const lookup = await fetch(
-    url + '/rest/v1/payment_reviews?id=eq.' + paymentId + '&status=eq.pending&select=user_id',
-    { headers, cache: 'no-store' }
-  );
-  if (!lookup.ok) return NextResponse.json({ error: 'Could not load payment' }, { status: 502 });
-  const rows = await lookup.json();
-  if (!rows.length) return NextResponse.json({ error: 'Payment already reviewed or not found' }, { status: 409 });
-
-  const now = new Date();
-  const approved = action === 'approve';
-  const paidUntil = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
-
-  // Claim the pending review once so repeated clicks cannot process it twice.
-  const update = await fetch(
-    url + '/rest/v1/payment_reviews?id=eq.' + paymentId + '&status=eq.pending',
-    {
-      method: 'PATCH',
-      headers: { ...headers, Prefer: 'return=representation' },
-      body: JSON.stringify({
-        status: approved ? 'approved' : 'rejected',
-        reviewed_by_admin_user_id: adminId,
-        reviewed_at: now.toISOString()
-      })
-    }
-  );
-  if (!update.ok) return NextResponse.json({ error: 'Could not save review decision' }, { status: 502 });
-  const changed = await update.json();
-  if (!changed.length) return NextResponse.json({ error: 'Payment was already reviewed' }, { status: 409 });
-
-  const subscription = await fetch(url + '/rest/v1/subscriptions?on_conflict=user_id', {
+  const response = await fetch(url + '/rest/v1/rpc/review_payment', {
     method: 'POST',
-    headers: { ...headers, Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify([{
-      user_id: rows[0].user_id,
-      status: approved ? 'active' : 'trial',
-      plan: approved ? 'premium' : 'free',
-      paid_until: approved ? paidUntil : null,
-      updated_at: now.toISOString()
-    }])
+    headers: {
+      apikey: serviceKey,
+      Authorization: 'Bearer ' + serviceKey,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      p_payment_id: paymentId,
+      p_action: action,
+      p_admin_user_id: adminId,
+      p_telegram_user_id: null
+    }),
+    cache: 'no-store'
   });
-  if (!subscription.ok) {
-    console.error('Subscription update failed:', await subscription.text());
-    return NextResponse.json({
-      error: 'Decision was saved, but the subscription update failed. Please retry the subscription update.'
-    }, { status: 502 });
+  if (!response.ok) {
+    const detail = await response.text();
+    console.error('Atomic payment review failed:', detail);
+    return NextResponse.json({ error: 'Could not complete payment review. Confirm the database migration is installed.' }, { status: 409 });
   }
-
+  const rows = await response.json();
   return NextResponse.json({
     success: true,
-    status: approved ? 'approved' : 'rejected',
-    paidUntil: approved ? paidUntil : null
+    status: rows[0]?.review_status,
+    paidUntil: rows[0]?.premium_until || null
   });
 }
