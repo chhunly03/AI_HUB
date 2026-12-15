@@ -24,7 +24,7 @@ function extractOutputText(data: any): string {
 export async function POST(req: Request) {
   try {
     const authHeader = req.headers.get('authorization') || '';
-    const accessToken = authHeader.replace(/^Bearer\\s+/i, '');
+    const accessToken = authHeader.replace(/^Bearer\s+/i, '');
     const supabaseUrl = process.env.SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!accessToken || !supabaseUrl || !serviceKey) {
@@ -60,7 +60,7 @@ export async function POST(req: Request) {
     }
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) return NextResponse.json({ error: 'Gemini is not connected yet. Add GEMINI_API_KEY in Vercel.' }, { status: 503 });
-    const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\\//, '');
+    const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({ model, input, system_instruction: prompts[tool], store: false })
