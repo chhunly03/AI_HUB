@@ -49,3 +49,12 @@ curl -X POST https://YOUR_DOMAIN/api/admin/confirm-payment \
 ```
 
 This endpoint does not verify bank payments or activate customer subscriptions. It sends a notification only after the caller, such as an administrator, has verified the transaction. Do not expose the confirmation secret in browser code or share it with customers. Automatic confirmation requires a supported merchant API/webhook and signature verification.
+
+
+## Telegram receipt review buttons
+
+Customers can submit a JPG/PNG/WEBP receipt image at `/subscribe`. The server forwards it to the configured Telegram group with Approve and Reject buttons. Only the configured `TELEGRAM_ADMIN_USER_ID` can press those buttons, and the webhook requires `TELEGRAM_WEBHOOK_SECRET`.
+
+Set these Vercel secrets: `TELEGRAM_TOKEN` (a newly rotated BotFather token), `TELEGRAM_CHAT_ID`, `TELEGRAM_ADMIN_USER_ID` (your numeric personal Telegram user ID), and `TELEGRAM_WEBHOOK_SECRET` (random secret). Configure the bot webhook to `https://YOUR_DOMAIN/api/telegram/webhook` with the same secret_token using Telegram's setWebhook API.
+
+Approve/Reject only marks the receipt review message. It does not independently verify the bank transfer or grant account access. Check the transaction in your banking app first. Automatic payment verification and subscription entitlements require a merchant API and persistent user/payment database.
