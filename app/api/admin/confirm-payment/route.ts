@@ -10,10 +10,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_GROUP_CHAT_ID;
+  const botToken = process.env.TELEGRAM_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!botToken || !chatId) {
-    return NextResponse.json({ error: 'Telegram is not configured. Set TELEGRAM_BOT_TOKEN and TELEGRAM_GROUP_CHAT_ID.' }, { status: 503 });
+    return NextResponse.json({ error: 'Telegram is not configured. Set TELEGRAM_TOKEN and TELEGRAM_CHAT_ID.' }, { status: 503 });
   }
 
   try {
