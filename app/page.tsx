@@ -1,28 +1,44 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 
-type Tool = { id: string; name: string; icon: string; category: string; description: string; placeholder: string; sample: string };
-const tools: Tool[] = [
- { id:'chat', name:'AI Chat', icon:'✦', category:'Assistant', description:'Ask questions, explore ideas and get clear answers.', placeholder:'Ask anything…', sample:'Explain how compound interest works with a simple example.' },
- { id:'write', name:'AI Writer', icon:'✍️', category:'Writing', description:'Create articles, captions, product descriptions and more.', placeholder:'What would you like to write? Include topic, audience and tone…', sample:'Write a friendly 150-word introduction for a small online coffee shop.' },
- { id:'email', name:'Email Generator', icon:'✉️', category:'Writing', description:'Turn a few notes into a polished email.', placeholder:'Who is the email for, and what should it say?', sample:'Write a polite email asking a client to confirm our meeting for Friday.' },
- { id:'summarize', name:'Text Summarizer', icon:'▤', category:'Productivity', description:'Turn long text into a short overview and key points.', placeholder:'Paste the text you want summarized…', sample:'Paste a paragraph or article here to summarize it.' },
- { id:'translate', name:'Translator', icon:'文', category:'Productivity', description:'Translate text while preserving its meaning and tone.', placeholder:'Enter text and the target language, e.g. “Translate to Khmer: Good morning”…', sample:'Translate to Khmer: Welcome to our website. We are happy to help you.' },
- { id:'ideas', name:'Business Name Ideas', icon:'💡', category:'Business', description:'Find memorable names for a business, brand or project.', placeholder:'Describe your business, audience and preferred style…', sample:'Suggest 12 modern brand names for an eco-friendly skincare business.' }
+const tools = [
+  { id: 'chat', name: 'AI Chat', icon: '✦', description: 'Ask questions and explore ideas.' },
+  { id: 'write', name: 'AI Writer', icon: '✍', description: 'Create articles, captions and descriptions.' },
+  { id: 'email', name: 'Email Generator', icon: '✉', description: 'Turn notes into polished emails.' },
+  { id: 'summarize', name: 'Text Summarizer', icon: '▤', description: 'Extract the key points from text.' },
+  { id: 'translate', name: 'Translator', icon: '文', description: 'Translate while preserving tone.' },
+  { id: 'ideas', name: 'Business Name Ideas', icon: '✧', description: 'Find memorable names for your brand.' }
 ];
+const examples: Record<string, string> = {
+  chat: 'Explain compound interest with a simple example.',
+  write: 'Write a friendly introduction for a small online coffee shop.',
+  email: 'Write a polite email asking a client to confirm our Friday meeting.',
+  summarize: 'Paste the text you want summarized here.',
+  translate: 'Translate to Khmer: Welcome to our website. We are happy to help you.',
+  ideas: 'Suggest 12 modern brand names for an eco-friendly skincare business.'
+};
 export default function Home() {
- const [active, setActive] = useState<Tool>(tools[0]); const [input,setInput] = useState(''); const [result,setResult] = useState(''); const [loading,setLoading] = useState(false); const [error,setError] = useState(''); const [search,setSearch] = useState(''); const [copied,setCopied] = useState(false);
- const filtered = useMemo(()=>tools.filter(t=>(t.name+' '+t.description+' '+t.category).toLowerCase().includes(search.toLowerCase())),[search]);
- async function generate(){ if(!input.trim()) return; setLoading(true);setError('');setResult('');try{const res=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tool:active.id,input})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Request failed');setResult(data.result);}catch(e){setError(e instanceof Error?e.message:'Something went wrong.');}finally{setLoading(false);}}
- async function copy(){await navigator.clipboard.writeText(result);setCopied(true);setTimeout(()=>setCopied(false),1600);}
- return <main>
-  <nav className="nav wrap"><a className="brand" href="#top"><span className="brand-mark">✦</span> sparktools<span className="brand-ai">.ai</span></a><div className="nav-right"><a href="#tools">Explore tools</a><a className="nav-cta" href="#workspace">Try for free <span>↗</span></a></div></nav>
-  <section className="hero wrap" id="top"><div className="eyebrow"><span className="pulse"/> YOUR EVERYDAY AI TOOLKIT</div><h1>Big ideas start with<br/><span>a little AI magic.</span></h1><p className="hero-copy">Useful AI tools for writing, thinking and getting things done. Simple to use, free to try.</p><a className="primary-btn" href="#workspace">Explore free tools <span>↓</span></a><div className="hero-note">No complicated setup · Made for curious minds</div><div className="hero-orb orb-one"/><div className="hero-orb orb-two"/></section>
-  <section className="tool-section wrap" id="tools"><div className="section-head"><div><div className="eyebrow">THE TOOLBOX</div><h2>What can we help you <span>make?</span></h2></div><div className="search"><span>⌕</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Find a tool…" aria-label="Find a tool"/></div></div>
-   <div className="tool-grid">{filtered.map(t=><button key={t.id} className={'tool-card '+(active.id===t.id?'selected':'')} onClick={()=>{setActive(t);setResult('');setError('');setInput('');}}><span className="tool-icon">{t.icon}</span><span className="tool-category">{t.category}</span><strong>{t.name}</strong><span className="tool-desc">{t.description}</span><span className="card-arrow">↗</span></button>)}</div>{filtered.length===0&&<p className="empty">No tools match that search. Try another word.</p>}
-  </section>
-  <section className="workspace-section" id="workspace"><div className="wrap workspace-wrap"><div className="workspace-intro"><div className="eyebrow">YOUR CREATIVE SPACE</div><h2>Make something<br/><span>brilliant.</span></h2><p>Choose a tool, tell it what you need, and let AI help with the first draft.</p><div className="active-tool"><span>{active.icon}</span><div><small>SELECTED TOOL</small><b>{active.name}</b></div><span className="active-dot"/></div></div><div className="editor"><div className="editor-top"><div className="window-dots"><i/><i/><i/></div><span>SPARKTOOLS / {active.id.toUpperCase()}</span><span className="secure">✧ AI WORKSPACE</span></div><div className="editor-body"><label htmlFor="prompt">YOUR PROMPT</label><textarea id="prompt" value={input} onChange={e=>setInput(e.target.value)} placeholder={active.placeholder}/><div className="editor-bottom"><button className="sample" onClick={()=>setInput(active.sample)}>Try an example ↗</button><span>{input.length}/12,000</span></div><button className="generate" onClick={generate} disabled={loading||!input.trim()}>{loading?<><span className="spinner"/> Working on it…</>:<>Generate with AI <span>✦</span></>}</button>{error&&<div className="error">{error}</div>}{result&&<div className="result"><div className="result-head"><b>✦ Your result</b><button onClick={copy}>{copied?'Copied ✓':'Copy text ↗'}</button></div><div className="result-text">{result}</div></div>}</div></div></div></section>
-  <section className="bottom wrap"><div><div className="eyebrow">A BETTER WAY TO GET STARTED</div><h2>Less busywork.<br/><span>More possibility.</span></h2></div><p>From the first spark of an idea to the final polish, keep your momentum going with tools designed to make everyday work feel easier.</p></section>
-  <footer className="footer"><div className="wrap footer-inner"><a className="brand" href="#top"><span className="brand-mark">✦</span> sparktools<span className="brand-ai">.ai</span></a><span>© {new Date().getFullYear()} SparkTools AI. Built to help you create.</span><a href="mailto:hello@example.com">Contact</a></div></footer>
- </main>
+  const [active, setActive] = useState(tools[0]);
+  const [input, setInput] = useState('');
+  const [result, setResult] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  async function generate() {
+    if (!input.trim()) return;
+    setLoading(true); setError(''); setResult('');
+    try {
+      const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: active.id, input }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Request failed');
+      setResult(data.result || 'No response was generated.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong.'); }
+    finally { setLoading(false); }
+  }
+  return <main>
+    <nav className="nav wrap"><a className="brand" href="#">✦ sparktools<span>.ai</span></a><a className="nav-link" href="#tools">Explore tools ↓</a></nav>
+    <header className="hero wrap"><p className="eyebrow">YOUR EVERYDAY AI TOOLKIT</p><h1>Big ideas start with<br/><span>a little AI magic.</span></h1><p className="lead">Useful AI tools for writing, thinking and getting things done. Simple to use, free to try.</p><a className="primary" href="#tools">Explore free tools ↓</a></header>
+    <section className="wrap tools" id="tools"><p className="eyebrow">THE TOOLBOX</p><h2>What can we help you make?</h2><div className="grid">{tools.map(t => <button key={t.id} className={'tool '+(active.id === t.id ? 'selected' : '')} onClick={() => { setActive(t); setInput(''); setResult(''); setError(''); }}><span className="icon">{t.icon}</span><b>{t.name}</b><small>{t.description}</small></button>)}</div></section>
+    <section className="work"><div className="wrap work-grid"><div><p className="eyebrow">YOUR CREATIVE SPACE</p><h2>Make something<br/><span>brilliant.</span></h2><p className="muted">Choose a tool, tell it what you need, and let AI help with the first draft.</p><p className="chosen">Selected tool: <b>{active.name}</b></p></div><div className="editor"><div className="editor-head">SPARKTOOLS / {active.id.toUpperCase()}</div><label htmlFor="prompt">YOUR PROMPT</label><textarea id="prompt" maxLength={12000} value={input} onChange={e => setInput(e.target.value)} placeholder="Tell the AI what you need..."/><div className="editor-meta"><button className="sample" onClick={() => setInput(examples[active.id])}>Try an example ↗</button><span>{input.length}/12,000</span></div><button className="generate" onClick={generate} disabled={loading || !input.trim()}>{loading ? 'Working...' : 'Generate with AI ✦'}</button>{error && <p className="error">{error}</p>}{result && <div className="result"><div className="result-title">✦ Your result <button onClick={() => navigator.clipboard.writeText(result)}>Copy text</button></div><p>{result}</p></div>}</div></div></section>
+    <footer className="wrap footer">✦ sparktools.ai <span>Built to help you create.</span></footer>
+  </main>;
 }
