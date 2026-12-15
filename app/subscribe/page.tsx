@@ -57,7 +57,7 @@ export default function SubscribePage() {
         <img src={qrImage} alt="ACLEDA KHQR payment code" style={{ display: 'block', width: 'min(100%, 320px)', margin: '18px auto', borderRadius: 12, background: 'white', padding: 12 }} />
         <p className="muted">Use a KHQR-supported banking app. Check the amount and recipient before confirming your transfer.</p>
       </section>
-      {paymentId && <section className="editor" style={{ marginTop: 24 }}><h2>Payment review status</h2><p>Reference: <code>{paymentId}</code></p><p>Status: <strong>{paymentStatus.toUpperCase()}</strong></p><button type="button" onClick={async()=>{const r=await fetch("/api/payment/status?id="+encodeURIComponent(paymentId));const d=await r.json();if(r.ok)setPaymentStatus(d.status);}}>Refresh status</button></section>}
+      {paymentId && <section className="editor" style={{ marginTop: 24 }}><h2>Payment review status</h2><p>Reference: <code>{paymentId}</code></p><p>Status: <strong>{paymentStatus.toUpperCase()}</strong></p><button type="button" onClick={async()=>{const r=await fetch("/api/payment/status?id="+encodeURIComponent(paymentId),{headers:{Authorization:"Bearer "+sessionToken}});const d=await r.json();if(r.ok)setPaymentStatus(d.status);}}>Refresh status</button></section>}
       <section className="editor" style={{ marginTop: 24 }}>
         <h2 style={{ fontSize: '1.3rem' }}>2. Send your payment receipt</h2>
         <p className="muted">Attach a screenshot of the completed bank receipt. It will be sent to our administrator's Telegram group for manual checking.</p>
