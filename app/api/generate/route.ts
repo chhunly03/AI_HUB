@@ -21,7 +21,29 @@ function extractOutputText(data: any): string {
   return chunks.join('\n').trim();
 }
 
+async function refundFreeRequest(supabaseUrl: string, serviceKey: string, userId: string) {
+  try {
+    await fetch(supabaseUrl + '/rest/v1/rpc/refund_ai_request', {
+      method: 'POST',
+      headers: {
+        apikey: serviceKey,
+        Authorization: 'Bearer ' + serviceKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ p_user_id: userId }),
+      cache: 'no-store'
+    });
+  } catch (error) {
+    console.error('Could not refund unused AI request:', error);
+  }
+}
+
 export async function POST(req: Request) {
+  let freeRequestConsumed = false;
+  let quotaUserId = '';
+  let quotaSupabaseUrl = '';
+  let quotaServiceKey = '';
+
   try {
     const authHeader = req.headers.get('authorization') || '';
     const accessToken = authHeader.replace(/^Bearer\s+/i, '');
@@ -40,6 +62,9 @@ export async function POST(req: Request) {
     });
     if (!userResponse.ok) return NextResponse.json({ error: 'Your session expired. Please sign in again.' }, { status: 401 });
     const user = await userResponse.json();
+    quotaUserId = user.id;
+    quotaSupabaseUrl = supabaseUrl;
+    quotaServiceKey = serviceKey;
     const adminHeaders = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' };
     const subResponse = await fetch(supabaseUrl + '/rest/v1/subscriptions?user_id=eq.' + encodeURIComponent(user.id) + '&select=status,paid_until', { headers: adminHeaders });
     if (!subResponse.ok) return NextResponse.json({ error: 'Could not check your plan.' }, { status: 503 });
@@ -79,20 +104,49 @@ export async function POST(req: Request) {
       const usage = await usageResponse.json();
       const usageRow = Array.isArray(usage) ? usage[0] : usage;
       if (!usageRow?.allowed) return NextResponse.json({ error: 'You have used your 5 free AI requests for today. Subscribe for $2/month to unlock premium access.' }, { status: 429 });
+      freeRequestConsumed = true;
     }
     const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({ model, input, system_instruction: prompts[tool], store: false })
+      body: JSON.stringify({
+        model,
+        input,
+        system_instruction: prompts[tool],
+        generation_config: { max_output_tokens: 2048 },
+        store: false
+      }),
+      signal: AbortSignal.timeout(45000)
     });
     const data = await response.json();
     if (!response.ok) {
       console.error('Gemini Interactions API error:', data);
+      if (freeRequestConsumed) {
+        await refundFreeRequest(supabaseUrl, serviceKey, user.id);
+        freeRequestConsumed = false;
+      }
       return NextResponse.json({ error: data?.error?.message || 'Gemini request failed. Check API key, model access and quota.' }, { status: response.status });
     }
-    return NextResponse.json({ result: extractOutputText(data) || 'No response was generated.', premium });
+    const result = extractOutputText(data);
+    if (!result) {
+      if (freeRequestConsumed) {
+        await refundFreeRequest(supabaseUrl, serviceKey, user.id);
+        freeRequestConsumed = false;
+      }
+      return NextResponse.json({ error: 'Gemini did not return text. Your free request was restored; please try again.' }, { status: 502 });
+    }
+    freeRequestConsumed = false;
+    return NextResponse.json({ result, premium });
   } catch (error) {
+    if (freeRequestConsumed && quotaSupabaseUrl && quotaServiceKey && quotaUserId) {
+      await refundFreeRequest(quotaSupabaseUrl, quotaServiceKey, quotaUserId);
+    }
     console.error('Generate route error:', error);
-    return NextResponse.json({ error: 'Something went wrong. Please try again.' }, { status: 500 });
+    const timedOut = error instanceof Error &&
+      (error.name === 'TimeoutError' || error.name === 'AbortError');
+    return NextResponse.json(
+      { error: timedOut ? 'The AI provider took too long to respond. Your free request was restored; please try again.' : 'Something went wrong. Please try again.' },
+      { status: timedOut ? 504 : 500 }
+    );
   }
 }
