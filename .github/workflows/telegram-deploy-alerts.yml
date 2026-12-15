@@ -1,49 +1,27 @@
-name: Telegram deployment alerts
+name: Telegram production deployment alert
 
 on:
-  push:
-    branches: [main]
   deployment_status:
 
 permissions:
-  contents: read
   deployments: read
+  contents: read
 
 jobs:
-  notify-telegram:
-    if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'deployment_status' &&
-       (github.event.deployment_status.state == 'success' ||
-        github.event.deployment_status.state == 'failure' ||
-        github.event.deployment_status.state == 'error'))
+  notify-production-success:
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production'
     runs-on: ubuntu-latest
     steps:
-      - name: Send Telegram alert
+      - name: Send one production success alert
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          EVENT_NAME: ${{ github.event_name }}
           REPOSITORY: ${{ github.repository }}
-          BRANCH: ${{ github.ref_name }}
-          COMMIT: ${{ github.sha }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          DEPLOY_STATE: ${{ github.event.deployment_status.state }}
           DEPLOY_URL: ${{ github.event.deployment_status.target_url }}
+          SHA: ${{ github.event.deployment.sha }}
         run: |
-          if [ -z "$TELEGRAM_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
-            echo "Missing TELEGRAM_TOKEN or TELEGRAM_CHAT_ID repository secrets."
-            exit 1
-          fi
-
-          if [ "$EVENT_NAME" = "push" ]; then
-            TEXT="📌 Code pushed to $REPOSITORY on branch $BRANCH%0ACommit: $COMMIT%0A$COMMIT_MESSAGE"
-          elif [ "$DEPLOY_STATE" = "success" ]; then
-            TEXT="✅ Vercel deployment successful for $REPOSITORY on branch main%0A$DEPLOY_URL"
-          else
-            TEXT="❌ Vercel deployment $DEPLOY_STATE for $REPOSITORY on branch main%0A$DEPLOY_URL"
-          fi
-
+          test -n "$TELEGRAM_TOKEN" && test -n "$TELEGRAM_CHAT_ID"
+          TEXT="✅ AI_HUB production deployment successful%0ARepository: $REPOSITORY%0ACommit: $SHA%0A$DEPLOY_URL"
           curl --fail --silent --show-error \
             --request POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
