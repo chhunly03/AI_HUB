@@ -137,3 +137,27 @@ $$;
 
 revoke all on function public.review_payment(uuid, text, uuid, text) from public, anon, authenticated;
 grant execute on function public.review_payment(uuid, text, uuid, text) to service_role;
+
+
+-- Refund a free request when the upstream AI provider fails or times out.
+create or replace function public.refund_ai_request(p_user_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  remaining integer;
+begin
+  update public.ai_usage_daily
+  set request_count = greatest(request_count - 1, 0)
+  where user_id = p_user_id
+    and usage_date = (now() at time zone 'utc')::date
+  returning request_count into remaining;
+
+  return coalesce(remaining, 0);
+end;
+$$;
+
+revoke all on function public.refund_ai_request(uuid) from public, anon, authenticated;
+grant execute on function public.refund_ai_request(uuid) to service_role;
