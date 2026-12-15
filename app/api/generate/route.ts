@@ -23,30 +23,54 @@ function extractOutputText(data: any): string {
 
 export async function POST(req: Request) {
   try {
-    const { tool, input } = await req.json();
-    if (!tool || !prompts[tool] || typeof input !== 'string' || !input.trim()) {
-      return NextResponse.json({ error: 'Please choose a tool and enter some text.' }, { status: 400 });
+    const authHeader = req.headers.get('authorization') || '';
+    const accessToken = authHeader.replace(/^Bearer\\s+/i, '');
+    const supabaseUrl = process.env.SUPABASE_URL;
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!accessToken || !supabaseUrl || !serviceKey) {
+      return NextResponse.json({ error: 'Please sign in to use AI_HUB.' }, { status: 401 });
     }
-    if (input.length > 12000) {
-      return NextResponse.json({ error: 'Please keep your input under 12,000 characters.' }, { status: 400 });
+    const userResponse = await fetch(supabaseUrl + '/auth/v1/user', {
+      headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '', Authorization: 'Bearer ' + accessToken }
+    });
+    if (!userResponse.ok) return NextResponse.json({ error: 'Your session expired. Please sign in again.' }, { status: 401 });
+    const user = await userResponse.json();
+    const adminHeaders = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' };
+    const subResponse = await fetch(supabaseUrl + '/rest/v1/subscriptions?user_id=eq.' + encodeURIComponent(user.id) + '&select=status,paid_until', { headers: adminHeaders });
+    if (!subResponse.ok) return NextResponse.json({ error: 'Could not check your plan.' }, { status: 503 });
+    const subscriptions = await subResponse.json();
+    let premium = subscriptions[0]?.status === 'active' && subscriptions[0]?.paid_until && new Date(subscriptions[0].paid_until) > new Date();
+    if (subscriptions[0]?.status === 'active' && !premium) {
+      await fetch(supabaseUrl + '/rest/v1/subscriptions?user_id=eq.' + encodeURIComponent(user.id), {
+        method: 'PATCH', headers: { ...adminHeaders, Prefer: 'return=minimal' },
+        body: JSON.stringify({ status: 'expired', plan: 'free', updated_at: new Date().toISOString() })
+      });
+    }
+    const { tool, input } = await req.json();
+    if (!tool || !prompts[tool] || typeof input !== 'string' || !input.trim()) return NextResponse.json({ error: 'Please choose a tool and enter some text.' }, { status: 400 });
+    if (input.length > 12000) return NextResponse.json({ error: 'Please keep your input under 12,000 characters.' }, { status: 400 });
+    if (!premium) {
+      const usageResponse = await fetch(supabaseUrl + '/rest/v1/rpc/consume_ai_request', {
+        method: 'POST', headers: adminHeaders, body: JSON.stringify({ p_user_id: user.id, p_limit: 5 })
+      });
+      if (!usageResponse.ok) return NextResponse.json({ error: 'Trial usage could not be checked. Please try again later.' }, { status: 503 });
+      const usage = await usageResponse.json();
+      const usageRow = Array.isArray(usage) ? usage[0] : usage;
+      if (!usageRow?.allowed) return NextResponse.json({ error: 'You have used your 5 free AI requests for today. Subscribe for $2/month to unlock premium access.' }, { status: 429 });
     }
     const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: 'Gemini is not connected yet. Add GEMINI_API_KEY to .env.local or your Vercel environment variables.' }, { status: 503 });
-    }
-    const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
+    if (!apiKey) return NextResponse.json({ error: 'Gemini is not connected yet. Add GEMINI_API_KEY in Vercel.' }, { status: 503 });
+    const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\\//, '');
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({ model, input, system_instruction: prompts[tool], store: false })
     });
     const data = await response.json();
     if (!response.ok) {
       console.error('Gemini Interactions API error:', data);
-      return NextResponse.json({ error: data?.error?.message || 'Gemini request failed. Check your API key, model access and quota.' }, { status: response.status });
+      return NextResponse.json({ error: data?.error?.message || 'Gemini request failed. Check API key, model access and quota.' }, { status: response.status });
     }
-    const result = extractOutputText(data);
-    return NextResponse.json({ result: result || 'No response was generated.' });
+    return NextResponse.json({ result: extractOutputText(data) || 'No response was generated.', premium });
   } catch (error) {
     console.error('Generate route error:', error);
     return NextResponse.json({ error: 'Something went wrong. Please try again.' }, { status: 500 });
