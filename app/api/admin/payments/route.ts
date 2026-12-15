@@ -29,11 +29,40 @@ export async function GET(req: Request) {
   }
 
   const response = await fetch(
-    url + '/rest/v1/payment_reviews?select=id,user_id,customer_name,transaction_reference,amount,currency,status,created_at,reviewed_at&order=created_at.desc&limit=100',
+    url + '/rest/v1/payment_reviews?select=id,user_id,customer_name,transaction_reference,receipt_path,amount,currency,status,created_at,reviewed_at&order=created_at.desc&limit=100',
     { headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey }, cache: 'no-store' }
   );
   if (!response.ok) return NextResponse.json({ error: 'Could not load reviews' }, { status: 502 });
-  return NextResponse.json({ payments: await response.json() });
+  const rows = await response.json();
+  const payments = await Promise.all(rows.map(async (payment: any) => {
+    if (!payment.receipt_path) return { ...payment, receiptUrl: null };
+    try {
+      const objectPath = String(payment.receipt_path).split('/').map(encodeURIComponent).join('/');
+      const signed = await fetch(
+        url + '/storage/v1/object/sign/payment-receipts/' + objectPath,
+        {
+          method: 'POST',
+          headers: {
+            apikey: serviceKey,
+            Authorization: 'Bearer ' + serviceKey,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ expiresIn: 900 }),
+          cache: 'no-store'
+        }
+      );
+      if (!signed.ok) return { ...payment, receiptUrl: null };
+      const result = await signed.json();
+      const signedPath = result.signedURL || result.signedUrl;
+      const receiptUrl = typeof signedPath === 'string'
+        ? (signedPath.startsWith('http') ? signedPath : url + '/storage/v1' + (signedPath.startsWith('/') ? signedPath : '/' + signedPath))
+        : null;
+      return { ...payment, receiptUrl };
+    } catch {
+      return { ...payment, receiptUrl: null };
+    }
+  }));
+  return NextResponse.json({ payments });
 }
 
 export async function POST(req: Request) {
