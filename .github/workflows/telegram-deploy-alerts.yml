@@ -20,7 +20,10 @@ jobs:
           DEPLOY_URL: ${{ github.event.deployment_status.target_url }}
           SHA: ${{ github.event.deployment.sha }}
         run: |
-          test -n "$TELEGRAM_TOKEN" && test -n "$TELEGRAM_CHAT_ID"
+          if [ -z "$TELEGRAM_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::warning::Telegram alert secrets are not configured; skipping notification."
+            exit 0
+          fi
           TEXT="✅ AI_HUB production deployment successful%0ARepository: $REPOSITORY%0ACommit: $SHA%0A$DEPLOY_URL"
           curl --fail --silent --show-error \
             --request POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
