@@ -6,7 +6,7 @@ export async function POST(req: Request) {
   const token=process.env.TELEGRAM_TOKEN, chatId=process.env.TELEGRAM_CHAT_ID;
   const url=process.env.SUPABASE_URL, key=process.env.SUPABASE_SERVICE_ROLE_KEY;
   const anon=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const auth=(req.headers.get('authorization')||'').replace(/^Bearer\\s+/i,'');
+  const auth=(req.headers.get('authorization')||'').replace(/^Bearer\s+/i,'');
   if(!token||!chatId||!url||!key||!anon||!auth) return NextResponse.json({error:'Payment review is not configured.'},{status:503});
   try {
     const form=await req.formData();
