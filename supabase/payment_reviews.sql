@@ -44,6 +44,16 @@ create table if not exists public.ai_usage_daily (
  primary key(user_id, usage_date)
 );
 alter table public.ai_usage_daily enable row level security;
+
+-- Query indexes for admin queues, customer history, and expiring subscriptions.
+create index if not exists payment_reviews_user_created_idx
+  on public.payment_reviews (user_id, created_at desc);
+create index if not exists payment_reviews_pending_created_idx
+  on public.payment_reviews (created_at desc)
+  where status = 'pending';
+create index if not exists subscriptions_active_paid_until_idx
+  on public.subscriptions (paid_until)
+  where status = 'active';
 drop policy if exists "users_read_own_usage" on public.ai_usage_daily;
 create policy "users_read_own_usage" on public.ai_usage_daily for select using (auth.uid() = user_id);
 
