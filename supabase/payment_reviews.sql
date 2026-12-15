@@ -60,3 +60,60 @@ end;
 $$;
 revoke all on function public.consume_ai_request(uuid, integer) from public, anon, authenticated;
 grant execute on function public.consume_ai_request(uuid, integer) to service_role;
+
+-- Apply a payment decision and entitlement change in one database transaction.
+create or replace function public.review_payment(
+  p_payment_id uuid,
+  p_action text,
+  p_admin_user_id uuid default null,
+  p_telegram_user_id text default null
+)
+returns table(review_status text, premium_until timestamptz)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  payment_user_id uuid;
+  decision_time timestamptz := now();
+  expiry timestamptz;
+  new_status text;
+begin
+  if p_action not in ('approve', 'reject') then
+    raise exception 'Invalid review action';
+  end if;
+
+  update public.payment_reviews
+  set status = case when p_action = 'approve' then 'approved' else 'rejected' end,
+      reviewed_by_admin_user_id = p_admin_user_id,
+      reviewed_by_telegram_id = p_telegram_user_id,
+      reviewed_at = decision_time
+  where id = p_payment_id and status = 'pending'
+  returning user_id, status into payment_user_id, new_status;
+
+  if payment_user_id is null then
+    raise exception 'Payment already reviewed or not found';
+  end if;
+
+  expiry := case when p_action = 'approve' then decision_time + interval '30 days' else null end;
+
+  insert into public.subscriptions(user_id, status, plan, paid_until, updated_at)
+  values (
+    payment_user_id,
+    case when p_action = 'approve' then 'active' else 'trial' end,
+    case when p_action = 'approve' then 'premium' else 'free' end,
+    expiry,
+    decision_time
+  )
+  on conflict (user_id) do update set
+    status = excluded.status,
+    plan = excluded.plan,
+    paid_until = excluded.paid_until,
+    updated_at = excluded.updated_at;
+
+  return query select new_status, expiry;
+end;
+$$;
+
+revoke all on function public.review_payment(uuid, text, uuid, text) from public, anon, authenticated;
+grant execute on function public.review_payment(uuid, text, uuid, text) to service_role;
