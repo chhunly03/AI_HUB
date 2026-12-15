@@ -5,7 +5,9 @@ export const runtime = 'nodejs';
 export async function POST(req: Request) {
   const token=process.env.TELEGRAM_TOKEN, chatId=process.env.TELEGRAM_CHAT_ID;
   const url=process.env.SUPABASE_URL, key=process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if(!token||!chatId||!url||!key) return NextResponse.json({error:'Payment review is not configured.'},{status:503});
+  const anon=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const auth=(req.headers.get('authorization')||'').replace(/^Bearer\\s+/i,'');
+  if(!token||!chatId||!url||!key||!anon||!auth) return NextResponse.json({error:'Payment review is not configured.'},{status:503});
   try {
     const form=await req.formData();
     const customer=String(form.get('customer')||'').trim().slice(0,80);
@@ -13,8 +15,11 @@ export async function POST(req: Request) {
     const receipt=form.get('receipt');
     if(!customer||!transactionId||!(receipt instanceof File)) return NextResponse.json({error:'Enter name, transaction reference and receipt image.'},{status:400});
     if(!['image/jpeg','image/png','image/webp'].includes(receipt.type)||receipt.size>5*1024*1024) return NextResponse.json({error:'Receipt must be JPG, PNG or WEBP and under 5 MB.'},{status:400});
+    const who=await fetch(url+'/auth/v1/user',{headers:{apikey:anon,Authorization:'Bearer '+auth}});
+    if(!who.ok)return NextResponse.json({error:'Please sign in before submitting payment.'},{status:401});
+    const user=await who.json();
     const paymentId=randomUUID();
-    const saved=await fetch(url+'/rest/v1/payment_reviews',{method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify([{id:paymentId,customer_name:customer,transaction_reference:transactionId,amount:2,currency:'USD',status:'pending'}])});
+    const saved=await fetch(url+'/rest/v1/payment_reviews',{method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify([{id:paymentId,user_id:user.id,customer_name:customer,transaction_reference:transactionId,amount:2,currency:'USD',status:'pending'}])});
     if(!saved.ok){console.error(await saved.text());return NextResponse.json({error:'Could not save payment status.'},{status:503});}
     const caption=['🧾 AI_HUB PAYMENT REVIEW REQUEST','', 'Customer: '+customer,'Transaction reference: '+transactionId,'Payment ID: '+paymentId,'Plan: $2 monthly subscription','Status: Awaiting administrator verification','','Check the actual bank transaction before choosing an action.'].join('\n');
     const keyboard={inline_keyboard:[[{text:'✅ Approve payment',callback_data:'pay:approve:'+paymentId},{text:'❌ Reject payment',callback_data:'pay:reject:'+paymentId}]]};
