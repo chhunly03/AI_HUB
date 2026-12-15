@@ -6,7 +6,8 @@ create table if not exists public.payment_reviews (
  amount numeric(10,2) not null default 2,
  currency text not null default 'USD',
  status text not null default 'pending' check(status in ('pending','approved','rejected')),
- reviewed_by_telegram_id text,\n reviewed_by_admin_user_id uuid references auth.users(id),
+ reviewed_by_telegram_id text,
+ reviewed_by_admin_user_id uuid references auth.users(id),
  reviewed_at timestamptz,
  created_at timestamptz not null default now()
 );
