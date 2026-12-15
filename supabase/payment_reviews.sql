@@ -10,6 +10,7 @@ create table if not exists public.payment_reviews (
  reviewed_at timestamptz,
  created_at timestamptz not null default now()
 );
+alter table public.payment_reviews add column if not exists reviewed_by_admin_user_id uuid references auth.users(id);
 alter table public.payment_reviews enable row level security;
 drop policy if exists "users_read_own_payment_reviews" on public.payment_reviews;
 create policy "users_read_own_payment_reviews" on public.payment_reviews for select using (auth.uid() = user_id);
