@@ -27,11 +27,16 @@ export async function POST(req: Request) {
     const accessToken = authHeader.replace(/^Bearer\s+/i, '');
     const supabaseUrl = process.env.SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!accessToken || !supabaseUrl || !serviceKey) {
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!accessToken) {
       return NextResponse.json({ error: 'Please sign in to use AI_HUB.' }, { status: 401 });
     }
+    if (!supabaseUrl || !serviceKey || !anonKey) {
+      return NextResponse.json({ error: 'AI_HUB account services are not configured yet.' }, { status: 503 });
+    }
     const userResponse = await fetch(supabaseUrl + '/auth/v1/user', {
-      headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '', Authorization: 'Bearer ' + accessToken }
+      headers: { apikey: anonKey, Authorization: 'Bearer ' + accessToken },
+      cache: 'no-store'
     });
     if (!userResponse.ok) return NextResponse.json({ error: 'Your session expired. Please sign in again.' }, { status: 401 });
     const user = await userResponse.json();
@@ -46,9 +51,26 @@ export async function POST(req: Request) {
         body: JSON.stringify({ status: 'expired', plan: 'free', updated_at: new Date().toISOString() })
       });
     }
-    const { tool, input } = await req.json();
-    if (!tool || !prompts[tool] || typeof input !== 'string' || !input.trim()) return NextResponse.json({ error: 'Please choose a tool and enter some text.' }, { status: 400 });
-    if (input.length > 12000) return NextResponse.json({ error: 'Please keep your input under 12,000 characters.' }, { status: 400 });
+    let body: { tool?: string; input?: string };
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'The request body must be valid JSON.' }, { status: 400 });
+    }
+    const { tool, input } = body;
+    if (!tool || !prompts[tool] || typeof input !== 'string' || !input.trim()) {
+      return NextResponse.json({ error: 'Please choose a tool and enter some text.' }, { status: 400 });
+    }
+    if (input.length > 12000) {
+      return NextResponse.json({ error: 'Please keep your input under 12,000 characters.' }, { status: 400 });
+    }
+
+    // Check provider configuration before reserving a free request.
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json({ error: 'Gemini is not connected yet. Add GEMINI_API_KEY in Vercel.' }, { status: 503 });
+    }
+
     if (!premium) {
       const usageResponse = await fetch(supabaseUrl + '/rest/v1/rpc/consume_ai_request', {
         method: 'POST', headers: adminHeaders, body: JSON.stringify({ p_user_id: user.id, p_limit: 5 })
@@ -58,8 +80,6 @@ export async function POST(req: Request) {
       const usageRow = Array.isArray(usage) ? usage[0] : usage;
       if (!usageRow?.allowed) return NextResponse.json({ error: 'You have used your 5 free AI requests for today. Subscribe for $2/month to unlock premium access.' }, { status: 429 });
     }
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return NextResponse.json({ error: 'Gemini is not connected yet. Add GEMINI_API_KEY in Vercel.' }, { status: 503 });
     const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
