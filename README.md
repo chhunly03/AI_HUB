@@ -32,3 +32,20 @@ Never commit merchant secrets, API keys, private QR credentials or customer paym
 ## Deploy to Vercel
 
 Import this repository into Vercel and add `GEMINI_API_KEY`, `GEMINI_MODEL`, and (when available) `NEXT_PUBLIC_PAYMENT_QR_IMAGE_URL` under Project Settings → Environment Variables. Redeploy after changing environment variables.
+
+## Telegram payment notifications (manual verification)
+
+The `POST /api/admin/confirm-payment` endpoint sends a Telegram group message after an administrator has independently verified a payment. Configure these Vercel environment variables (never commit real values):
+- `TELEGRAM_BOT_TOKEN`: token from BotFather for a bot added to your group with permission to send messages.
+- `TELEGRAM_GROUP_CHAT_ID`: destination group chat ID.
+- `PAYMENT_CONFIRM_SECRET`: long random secret used as a bearer token for this endpoint.
+
+Example request (run only after checking the actual bank transaction):
+```bash
+curl -X POST https://YOUR_DOMAIN/api/admin/confirm-payment \
+  -H "Authorization: Bearer YOUR_PAYMENT_CONFIRM_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"transactionId":"BANK-REFERENCE","amount":"2.00","currency":"USD","customer":"Customer"}'
+```
+
+This endpoint does not verify bank payments or activate customer subscriptions. It sends a notification only after the caller, such as an administrator, has verified the transaction. Do not expose the confirmation secret in browser code or share it with customers. Automatic confirmation requires a supported merchant API/webhook and signature verification.
