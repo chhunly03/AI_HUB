@@ -99,7 +99,7 @@ declare
   expiry timestamptz;
   new_status text;
 begin
-  if p_action not in ('approve', 'reject') then
+  if p_action is null or p_action not in ('approve', 'reject') then
     raise exception 'Invalid review action';
   end if;
 
