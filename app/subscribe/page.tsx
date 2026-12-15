@@ -8,7 +8,8 @@ export const metadata = {
 };
 
 export default function SubscribePage() {
-  const qrImage = process.env.NEXT_PUBLIC_PAYMENT_QR_IMAGE_URL;
+  const khqrPayload = "00020101021129360009khqr@aclb01090857871790206ACLEDA392800042CCY01014051185517527931520459995802KH53031165913CHORN CHHUNLY6010Phnom Penh6304E36F";
+  const qrImage = `https://api.qrserver.com/v1/create-qr-code/?size=360x360&format=png&data=${encodeURIComponent(khqrPayload)}`;
 
   return (
     <main className="wrap" style={{ maxWidth: 760, paddingTop: 48, paddingBottom: 80 }}>
