@@ -40,8 +40,8 @@ export async function POST(req: Request) {
     if (!customer || !transactionId || !(receipt instanceof File)) {
       return NextResponse.json({ error: 'Enter name, transaction reference and receipt image.' }, { status: 400 });
     }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(receipt.type) || receipt.size > 5 * 1024 * 1024) {
-      return NextResponse.json({ error: 'Receipt must be JPG, PNG or WEBP and under 5 MB.' }, { status: 400 });
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(receipt.type) || receipt.size > 3 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Receipt must be JPG, PNG or WEBP and under 3 MB.' }, { status: 400 });
     }
 
     const identity = await fetch(url + '/auth/v1/user', {
