@@ -52,6 +52,26 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Please sign in before submitting payment.' }, { status: 401 });
     }
     const user = await identity.json();
+
+    // Prevent repeated pending receipts from flooding manual bank review.
+    const existingPending = await fetch(
+      url + '/rest/v1/payment_reviews?user_id=eq.' + encodeURIComponent(user.id) +
+      '&status=eq.pending&select=id&limit=1',
+      {
+        headers: { apikey: key, Authorization: 'Bearer ' + key },
+        cache: 'no-store'
+      }
+    );
+    if (!existingPending.ok) {
+      return NextResponse.json({ error: 'Could not check your existing payment request.' }, { status: 503 });
+    }
+    const pendingRows = await existingPending.json();
+    if (pendingRows.length > 0) {
+      return NextResponse.json({
+        error: 'You already have a payment waiting for review. Please check its status before submitting another receipt.'
+      }, { status: 409 });
+    }
+
     const paymentId = randomUUID();
     const extension = receipt.type === 'image/jpeg' ? 'jpg' : receipt.type === 'image/png' ? 'png' : 'webp';
     const receiptPath = user.id + '/' + paymentId + '.' + extension;
