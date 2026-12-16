@@ -16,10 +16,10 @@ test('homepage loads without any sign-in or registration controls', async ({ pag
 test('each AI tool can be selected and shows its prompt editor', async ({ page }) => {
   await page.goto('/');
   for (const name of ['AI Chat', 'AI Writer', 'Email Generator', 'Text Summarizer', 'Translator', 'Business Name Ideas']) {
-    const toolButton = page.getByRole('button', { name: new RegExp(name, 'i') });
+    const toolButton = page.locator('.tool').filter({ hasText: name }).first();
     await expect(toolButton).toBeVisible();
     await toolButton.click();
-    await expect(page.locator('.chosen')).toContainText(name);
+    await expect(toolButton).toHaveAttribute('aria-pressed', 'true');
   }
 });
 
@@ -33,10 +33,12 @@ test('successful AI response is formatted and clears the prompt for the next que
     });
   });
   await page.goto('/');
-  await page.getByLabel('WHAT DO YOU NEED HELP WITH?').fill('Explain this simply.');
-  await page.getByRole('button', { name: /generate with ai/i }).click();
+  await page.locator('#prompt').fill('Explain this simply.');
+  const generateButton = page.getByRole('button', { name: /generate with ai/i });
+  await expect(generateButton).toBeEnabled();
+  await generateButton.click();
 
-  await expect(page.getByLabel('WHAT DO YOU NEED HELP WITH?')).toHaveValue('');
+  await expect(page.locator('#prompt')).toHaveValue('');
   await expect(page.locator('.formatted-response h2')).toHaveText('A clear answer');
   await expect(page.locator('.formatted-response ul li')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Copy' })).toBeVisible();
