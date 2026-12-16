@@ -9,23 +9,38 @@ permissions:
 
 jobs:
   notify-production-success:
-    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production'
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      (github.event.deployment.environment == 'Production' ||
+       github.event.deployment.environment == 'production')
     runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
-      - name: Send one production success alert
+      - name: Validate Telegram configuration
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$TELEGRAM_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::error::Missing TELEGRAM_TOKEN or TELEGRAM_CHAT_ID GitHub Actions secret. Add both in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Send production deployment success alert
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           REPOSITORY: ${{ github.repository }}
-          DEPLOY_URL: ${{ github.event.deployment_status.target_url }}
+          DEPLOY_URL: ${{ github.event.deployment_status.target_url || github.event.deployment_status.environment_url || github.event.deployment.environment_url }}
           SHA: ${{ github.event.deployment.sha }}
+          ENVIRONMENT: ${{ github.event.deployment.environment }}
         run: |
-          if [ -z "$TELEGRAM_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
-            echo "::warning::Telegram alert secrets are not configured; skipping notification."
-            exit 0
-          fi
-          TEXT="✅ AI_HUB production deployment successful%0ARepository: $REPOSITORY%0ACommit: $SHA%0A$DEPLOY_URL"
-          curl --fail --silent --show-error \
+          set -euo pipefail
+          SHORT_SHA="${SHA:0:7}"
+          MESSAGE=$(printf '✅ AI_HUB production deployment successful\nRepository: %s\nEnvironment: %s\nCommit: %s\nDeployment: %s' "$REPOSITORY" "$ENVIRONMENT" "$SHORT_SHA" "${DEPLOY_URL:-URL not provided}")
+          RESPONSE=$(curl --fail --silent --show-error \
             --request POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-            --data-urlencode "text=${TEXT}"
+            --data-urlencode "text=${MESSAGE}")
+          echo "$RESPONSE" | jq -e '.ok == true' >/dev/null
+          echo "Telegram deployment alert sent successfully."
