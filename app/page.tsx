@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { createBrowserSupabase } from '../lib/supabase-browser';
+import { createBrowserSupabase, isSupabaseConfigured } from '../lib/supabase-browser';
 
 const tools = [
   { id: 'chat', name: 'AI Chat', icon: '✦', description: 'Ask questions and explore ideas.' },
@@ -66,6 +66,10 @@ export default function Home() {
 
   async function accountAction(mode: 'signin' | 'signup') {
     setAccountMessage('');
+    if (!isSupabaseConfigured) {
+      setAccountMessage('Account sign-in is not configured on this deployment. Please contact the site administrator.');
+      return;
+    }
     if (!email || password.length < 6) { setAccountMessage('Enter a valid email and a password of at least 6 characters.'); return; }
     const result = mode === 'signup'
       ? await supabase.auth.signUp({ email, password })
@@ -130,9 +134,10 @@ export default function Home() {
             <div className="account-form">
               <input aria-label="Email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Email address"/>
               <input aria-label="Password" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password (6+ characters)"/>
-              <div className="account-actions"><button className="secondary" onClick={() => accountAction('signin')}>Sign in</button><button className="primary-button" onClick={() => accountAction('signup')}>Create free account</button></div>
+              <div className="account-actions"><button className="secondary" disabled={!isSupabaseConfigured} onClick={() => accountAction('signin')}>Sign in</button><button className="primary-button" disabled={!isSupabaseConfigured} onClick={() => accountAction('signup')}>Create free account</button></div>
             </div>
           )}
+          {!isSupabaseConfigured && <p className="account-message" role="alert">Account service is not configured on this deployment. Please contact the site administrator.</p>}
           {accountMessage && <p className="account-message" role="status">{accountMessage}</p>}
         </div>
       </section>
