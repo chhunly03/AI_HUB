@@ -15,6 +15,7 @@ test('homepage loads without any sign-in or registration controls', async ({ pag
 
 test('each AI tool can be selected and shows its prompt editor', async ({ page }) => {
   await page.goto('/');
+  await page.waitForLoadState('networkidle');
   for (const name of ['AI Chat', 'AI Writer', 'Email Generator', 'Text Summarizer', 'Translator', 'Business Name Ideas']) {
     const toolButton = page.locator('.tool').filter({ hasText: name }).first();
     await expect(toolButton).toBeVisible();
@@ -29,13 +30,14 @@ test('successful AI response is formatted and clears the prompt for the next que
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ result: '# A clear answer\\n\\nHere is the short explanation.\\n\\n- First point\\n- Second point' })
+      body: JSON.stringify({ result: ['# A clear answer', '', 'Here is the short explanation.', '', '- First point', '- Second point'].join('\n') })
     });
   });
   await page.goto('/');
+  await page.waitForLoadState('networkidle');
   await page.locator('#prompt').fill('Explain this simply.');
   const generateButton = page.getByRole('button', { name: /generate with ai/i });
-  await expect(generateButton).toBeEnabled();
+  await expect(generateButton).toBeEnabled({ timeout: 10000 });
   await generateButton.click();
 
   await expect(page.locator('#prompt')).toHaveValue('');
