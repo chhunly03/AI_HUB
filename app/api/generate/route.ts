@@ -102,26 +102,60 @@ export async function POST(req: Request) {
       }
     }
 
-    const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
-    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        model,
-        input,
-        system_instruction: prompts[tool],
-        generation_config: { max_output_tokens: 2048 },
-        store: false
-      }),
-      signal: AbortSignal.timeout(45000),
-      cache: 'no-store'
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      console.error('Gemini Interactions API error:', data);
+    const primaryModel = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\\//, '');
+    const fallbackModels = (process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash')
+      .split(',')
+      .map((name) => name.trim().replace(/^models\\//, ''))
+      .filter(Boolean);
+    const models = [...new Set([primaryModel, ...fallbackModels])];
+    let response: Response | null = null;
+    let data: any = null;
+    let lastProviderError = '';
+
+    for (const model of models) {
+      try {
+        response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({
+            model,
+            input,
+            system_instruction: prompts[tool],
+            generation_config: { max_output_tokens: 2048 },
+            store: false
+          }),
+          signal: AbortSignal.timeout(45000),
+          cache: 'no-store'
+        });
+        data = await response.json();
+      } catch (providerError) {
+        console.error(`Gemini request failed for ${model}:`, providerError);
+        lastProviderError = 'The AI provider did not respond. Please try again shortly.';
+        continue;
+      }
+
+      if (response.ok) break;
+
+      const status = response.status;
+      const message = data?.error?.message || '';
+      console.error(`Gemini Interactions API error (${model}):`, data);
+
+      // Capacity spikes and temporary provider errors can be recovered by trying
+      // another configured Gemini model. Authentication and request errors stop here.
+      if (status === 429 || status === 503 || status >= 500) {
+        lastProviderError = message || 'Gemini is temporarily busy. Please try again shortly.';
+        continue;
+      }
+
       return NextResponse.json({
-        error: data?.error?.message || 'The AI provider could not complete your request. Please try again.'
-      }, { status: response.status });
+        error: message || 'The AI provider could not complete your request. Please try again.'
+      }, { status });
+    }
+
+    if (!response?.ok) {
+      return NextResponse.json({
+        error: lastProviderError || 'AI is busy right now. Please try again in a moment.'
+      }, { status: 503 });
     }
 
     let result = typeof data?.output_text === 'string' ? data.output_text.trim() : '';
