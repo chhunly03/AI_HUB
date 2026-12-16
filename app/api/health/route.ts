@@ -13,7 +13,7 @@ export async function GET() {
     ),
     gemini: Boolean(process.env.GEMINI_API_KEY)
   };
-  const ready = dependencies.supabase && dependencies.gemini;
+  const ready = dependencies.gemini;
 
   return NextResponse.json(
     {
