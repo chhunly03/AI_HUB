@@ -63,7 +63,7 @@ export async function POST(req: Request) {
       }, { status: 429 });
     }
 
-    const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\\//, '');
+    const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -94,7 +94,7 @@ export async function POST(req: Request) {
           if (item?.type === 'text' && typeof item.text === 'string') chunks.push(item.text);
         }
       }
-      result = chunks.join('\\n').trim();
+      result = chunks.join('\n').trim();
     }
     if (!result) {
       return NextResponse.json({ error: 'The AI provider did not return text. Please try again.' }, { status: 502 });
