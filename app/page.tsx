@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 const tools = [
   { id: 'chat', name: 'AI Chat', icon: '✦', description: 'Ask questions and explore ideas.' },
@@ -18,6 +18,89 @@ const examples: Record<string, string> = {
   translate: 'Translate to Khmer: Welcome to our website. We are happy to help you.',
   ideas: 'Suggest 12 modern brand names for an eco-friendly skincare business.'
 };
+
+// Render a safe, readable subset of Markdown without injecting HTML.
+function inlineMarkdown(value: string): ReactNode[] {
+  const pattern = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|_[^_\n]+_|\`[^\`]+\`)/g;
+  return value.split(pattern).filter(Boolean).map((part, index) => {
+    if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>;
+    }
+    if ((part.startsWith('*') && part.endsWith('*')) || (part.startsWith('_') && part.endsWith('_'))) {
+      return <em key={index}>{part.slice(1, -1)}</em>;
+    }
+    if (part.startsWith('`') && part.endsWith('`')) return <code key={index}>{part.slice(1, -1)}</code>;
+    return part;
+  });
+}
+
+function FormattedResponse({ content }: { content: string }) {
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
+  const blocks: ReactNode[] = [];
+  let paragraph: string[] = [];
+  let list: string[] = [];
+  let listType: 'ul' | 'ol' | null = null;
+  let code: string[] = [];
+  let inCode = false;
+
+  const flushParagraph = () => {
+    if (paragraph.length) {
+      blocks.push(<p key={`p-${blocks.length}`}>{inlineMarkdown(paragraph.join(' ').trim())}</p>);
+      paragraph = [];
+    }
+  };
+  const flushList = () => {
+    if (!list.length || !listType) return;
+    const items = list.map((item, index) => <li key={index}>{inlineMarkdown(item)}</li>);
+    blocks.push(listType === 'ol'
+      ? <ol key={`ol-${blocks.length}`}>{items}</ol>
+      : <ul key={`ul-${blocks.length}`}>{items}</ul>);
+    list = [];
+    listType = null;
+  };
+
+  lines.forEach((rawLine) => {
+    const line = rawLine.trim();
+    if (line.startsWith('```')) {
+      flushParagraph(); flushList();
+      if (inCode) {
+        blocks.push(<pre key={`code-${blocks.length}`}><code>{code.join('\n')}</code></pre>);
+        code = [];
+      }
+      inCode = !inCode;
+      return;
+    }
+    if (inCode) { code.push(rawLine); return; }
+    if (!line) { flushParagraph(); flushList(); return; }
+
+    const heading = /^(#{1,3})\s+(.+)$/.exec(line);
+    if (heading) {
+      flushParagraph(); flushList();
+      const text = inlineMarkdown(heading[2]);
+      const key = `h-${blocks.length}`;
+      if (heading[1].length === 1) blocks.push(<h2 key={key}>{text}</h2>);
+      else if (heading[1].length === 2) blocks.push(<h3 key={key}>{text}</h3>);
+      else blocks.push(<h4 key={key}>{text}</h4>);
+      return;
+    }
+    const bullet = /^(?:[-*•])\s+(.+)$/.exec(line);
+    const numbered = /^\d+[.)]\s+(.+)$/.exec(line);
+    if (bullet || numbered) {
+      flushParagraph();
+      const nextType = bullet ? 'ul' : 'ol';
+      if (listType && listType !== nextType) flushList();
+      listType = nextType;
+      list.push((bullet || numbered)![1]);
+      return;
+    }
+    if (/^([-*_])\1\1+$/.test(line)) { flushParagraph(); flushList(); blocks.push(<hr key={`hr-${blocks.length}`}/>); return; }
+    flushList();
+    paragraph.push(line);
+  });
+  flushParagraph(); flushList();
+  if (inCode && code.length) blocks.push(<pre key="code-final"><code>{code.join('\n')}</code></pre>);
+  return <div className="formatted-response">{blocks}</div>;
+}
 
 export default function Home() {
   const [active, setActive] = useState(tools[0]);
@@ -83,8 +166,11 @@ export default function Home() {
             <p className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>Privacy notice: When you submit a prompt, its text and selected tool are sent to the site administrator via Telegram. Please do not include passwords, payment details, or other sensitive personal information.</p>
             <div className="editor-meta"><button className="sample" onClick={() => setInput(examples[active.id])}>Use an example ↗</button><span>{input.length}/12,000</span></div>
             <button className="generate" onClick={generate} disabled={loading || !input.trim()}>{loading ? 'Working…' : 'Generate with AI ✦'}</button>
-            {error && <p className="error">{error}</p>}
-            {result && <div className="result"><div className="result-title">✦ Your result <button onClick={() => navigator.clipboard.writeText(result)}>Copy</button></div><p>{result}</p></div>}
+            {error && <p className="error" role="alert">{error}</p>}
+            {result && <section className="result" aria-live="polite">
+              <div className="result-title"><span>✦ Your result</span><button onClick={() => navigator.clipboard.writeText(result)}>Copy</button></div>
+              <FormattedResponse content={result}/>
+            </section>}
           </div>
         </div>
       </section>
