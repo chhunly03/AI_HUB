@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
 const tools = [
   { id: 'chat', name: 'AI Chat', icon: '✦', description: 'Ask questions and explore ideas.' },
@@ -108,6 +108,8 @@ export default function Home() {
   const [result, setResult] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const resultRef = useRef<HTMLElement>(null);
 
   async function generate() {
     if (!input.trim()) return;
@@ -121,6 +123,9 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Request failed.');
       setResult(data.result || 'No response was generated.');
+      setInput('');
+      setCopied(false);
+      window.requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
     } finally { setLoading(false); }
@@ -162,13 +167,14 @@ export default function Home() {
           <div className="editor">
             <div className="editor-head">SPARKTOOLS / {active.id.toUpperCase()}</div>
             <label htmlFor="prompt">WHAT DO YOU NEED HELP WITH?</label>
-            <textarea id="prompt" maxLength={12000} value={input} onChange={e => setInput(e.target.value)} placeholder="Describe your task..."/>
-            <p className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>Privacy notice: When you submit a prompt, its text and selected tool are sent to the site administrator via Telegram. Please do not include passwords, payment details, or other sensitive personal information.</p>
+            <textarea id="prompt" maxLength={12000} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') generate(); }} placeholder="Describe your task..." disabled={loading} aria-describedby="prompt-hint"/>
+            <p id="prompt-hint" className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>Privacy notice: When you submit a prompt, its text and selected tool are sent to the site administrator via Telegram. Please do not include passwords, payment details, or other sensitive personal information.</p>
             <div className="editor-meta"><button className="sample" onClick={() => setInput(examples[active.id])}>Use an example ↗</button><span>{input.length}/12,000</span></div>
-            <button className="generate" onClick={generate} disabled={loading || !input.trim()}>{loading ? 'Working…' : 'Generate with AI ✦'}</button>
+            <button className="generate" onClick={generate} disabled={loading || !input.trim()}>{loading ? 'Creating your response…' : 'Generate with AI ✦'}</button>
+            {loading && <p className="loading-note" role="status">Your answer is on its way. This may take a few seconds.</p>}
             {error && <p className="error" role="alert">{error}</p>}
-            {result && <section className="result" aria-live="polite">
-              <div className="result-title"><span>✦ Your result</span><button onClick={() => navigator.clipboard.writeText(result)}>Copy</button></div>
+            {result && <section ref={resultRef} className="result" aria-live="polite">
+              <div className="result-title"><span>✦ Your result</span><button onClick={async () => { try { await navigator.clipboard.writeText(result); setCopied(true); } catch { setError('Unable to copy automatically. Please select and copy the response.'); } }}>{copied ? 'Copied ✓' : 'Copy'}</button></div>
               <FormattedResponse content={result}/>
             </section>}
           </div>
