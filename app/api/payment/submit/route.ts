@@ -133,7 +133,7 @@ export async function POST(req: Request) {
         'Status: Awaiting administrator verification',
         '',
         'Check the actual bank transaction before choosing an action.'
-      ].join('\\n');
+      ].join('\n');
       const keyboard = {
         inline_keyboard: [[
           { text: '✅ Approve payment', callback_data: 'pay:approve:' + paymentId },
