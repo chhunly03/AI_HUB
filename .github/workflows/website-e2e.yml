@@ -45,5 +45,6 @@ jobs:
           path: |
             playwright-report/
             test-results/
+            AI_TEST_SUMMARY.md
           if-no-files-found: ignore
           retention-days: 14
