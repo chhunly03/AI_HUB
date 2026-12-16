@@ -116,10 +116,11 @@ export async function POST(req: Request) {
       }
     }
 
-    const primaryModel = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\\//, '');
+    const normalizeModel = (value: string) => value.trim().startsWith('models/') ? value.trim().slice(7) : value.trim();
+    const primaryModel = normalizeModel(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite');
     const fallbackModels = (process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash')
       .split(',')
-      .map((name) => name.trim().replace(/^models\\//, ''))
+      .map(normalizeModel)
       .filter(Boolean);
     const models = [...new Set([primaryModel, ...fallbackModels])];
     let response: Response | null = null;
