@@ -8,10 +8,10 @@ export async function POST(req: Request) {
   }
 
   const token = process.env.TELEGRAM_TOKEN;
-  const destination = process.env.TELEGRAM_CHAT_ID;
+  const destination = process.env.TELEGRAM_CHAT_ID;\n  const adminId = process.env.TELEGRAM_ADMIN_USER_ID;
   const url = process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!token || !destination || !url || !serviceKey) {
+  if (!token || !destination || !adminId || !url || !serviceKey) {
     return NextResponse.json({ error: 'Review configuration missing.' }, { status: 503 });
   }
 
