@@ -23,6 +23,25 @@ test('each AI tool can be selected and shows its prompt editor', async ({ page }
   }
 });
 
+
+test('successful AI response is formatted and clears the prompt for the next question', async ({ page }) => {
+  await page.route('**/api/generate', async route => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ result: '# A clear answer\\n\\nHere is the short explanation.\\n\\n- First point\\n- Second point' })
+    });
+  });
+  await page.goto('/');
+  await page.getByLabel('WHAT DO YOU NEED HELP WITH?').fill('Explain this simply.');
+  await page.getByRole('button', { name: /generate with ai/i }).click();
+
+  await expect(page.getByLabel('WHAT DO YOU NEED HELP WITH?')).toHaveValue('');
+  await expect(page.locator('.formatted-response h2')).toHaveText('A clear answer');
+  await expect(page.locator('.formatted-response ul li')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Copy' })).toBeVisible();
+});
+
 test('public generation endpoint validates requests without requiring sign-in', async ({ request }) => {
   const response = await request.post('/api/generate', { data: { tool: 'not-a-tool', input: '' } });
   expect(response.status()).toBe(400);
