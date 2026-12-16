@@ -9,82 +9,36 @@ const prompts: Record<string, string> = {
   ideas: 'Generate creative, memorable business or product name ideas. Briefly explain each name and avoid claiming availability of domains or trademarks.'
 };
 
-function extractOutputText(data: any): string {
-  if (typeof data?.output_text === 'string') return data.output_text.trim();
-  const chunks: string[] = [];
-  for (const step of data?.steps ?? []) {
-    if (step?.type !== 'model_output') continue;
-    for (const item of step?.content ?? []) {
-      if (item?.type === 'text' && typeof item.text === 'string') chunks.push(item.text);
-    }
-  }
-  return chunks.join('\n').trim();
-}
+// Best-effort per-instance protection for public, no-account usage.
+// A durable shared limit can be added later if a shared rate-limit service is configured.
+const WINDOW_MS = 24 * 60 * 60 * 1000;
+const DAILY_LIMIT = 5;
+const usageByIp = new Map<string, { count: number; resetAt: number }>();
 
-async function refundFreeRequest(supabaseUrl: string, serviceKey: string, userId: string): Promise<boolean> {
-  try {
-    const response = await fetch(supabaseUrl + '/rest/v1/rpc/refund_ai_request', {
-      method: 'POST',
-      headers: {
-        apikey: serviceKey,
-        Authorization: 'Bearer ' + serviceKey,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ p_user_id: userId }),
-      cache: 'no-store'
-    });
-    if (!response.ok) console.error('AI request refund failed:', await response.text());
-    return response.ok;
-  } catch (error) {
-    console.error('Could not refund unused AI request:', error);
-    return false;
+function takePublicQuota(ip: string): { allowed: boolean; remaining: number; resetAt: number } {
+  const now = Date.now();
+  const current = usageByIp.get(ip);
+  if (!current || current.resetAt <= now) {
+    const next = { count: 1, resetAt: now + WINDOW_MS };
+    usageByIp.set(ip, next);
+    return { allowed: true, remaining: DAILY_LIMIT - 1, resetAt: next.resetAt };
   }
+  if (current.count >= DAILY_LIMIT) {
+    return { allowed: false, remaining: 0, resetAt: current.resetAt };
+  }
+  current.count += 1;
+  return { allowed: true, remaining: DAILY_LIMIT - current.count, resetAt: current.resetAt };
 }
 
 export async function POST(req: Request) {
-  let freeRequestConsumed = false;
-  let quotaUserId = '';
-  let quotaSupabaseUrl = '';
-  let quotaServiceKey = '';
-
   try {
-    const authHeader = req.headers.get('authorization') || '';
-    const accessToken = authHeader.replace(/^Bearer\s+/i, '');
-    const supabaseUrl = process.env.SUPABASE_URL;
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!accessToken) {
-      return NextResponse.json({ error: 'Please sign in to use AI_HUB.' }, { status: 401 });
-    }
-    if (!supabaseUrl || !serviceKey || !anonKey) {
-      return NextResponse.json({ error: 'AI_HUB account services are not configured yet.' }, { status: 503 });
-    }
-    const userResponse = await fetch(supabaseUrl + '/auth/v1/user', {
-      headers: { apikey: anonKey, Authorization: 'Bearer ' + accessToken },
-      cache: 'no-store'
-    });
-    if (!userResponse.ok) return NextResponse.json({ error: 'Your session expired. Please sign in again.' }, { status: 401 });
-    const user = await userResponse.json();
-    quotaUserId = user.id;
-    quotaSupabaseUrl = supabaseUrl;
-    quotaServiceKey = serviceKey;
-    const adminHeaders = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' };
-    const subResponse = await fetch(supabaseUrl + '/rest/v1/subscriptions?user_id=eq.' + encodeURIComponent(user.id) + '&select=status,paid_until', { headers: adminHeaders });
-    if (!subResponse.ok) return NextResponse.json({ error: 'Could not check your plan.' }, { status: 503 });
-    const subscriptions = await subResponse.json();
-    let premium = subscriptions[0]?.status === 'active' && subscriptions[0]?.paid_until && new Date(subscriptions[0].paid_until) > new Date();
-    if (subscriptions[0]?.status === 'active' && !premium) {
-      await fetch(supabaseUrl + '/rest/v1/subscriptions?user_id=eq.' + encodeURIComponent(user.id), {
-        method: 'PATCH', headers: { ...adminHeaders, Prefer: 'return=minimal' },
-        body: JSON.stringify({ status: 'expired', plan: 'free', updated_at: new Date().toISOString() })
-      });
-    }
     let body: { tool?: string; input?: string };
     try {
       body = await req.json();
     } catch {
       return NextResponse.json({ error: 'The request body must be valid JSON.' }, { status: 400 });
     }
+
     const { tool, input } = body;
     if (!tool || !prompts[tool] || typeof input !== 'string' || !input.trim()) {
       return NextResponse.json({ error: 'Please choose a tool and enter some text.' }, { status: 400 });
@@ -93,25 +47,26 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Please keep your input under 12,000 characters.' }, { status: 400 });
     }
 
-    // Check provider configuration before reserving a free request.
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ error: 'Gemini is not connected yet. Add GEMINI_API_KEY in Vercel.' }, { status: 503 });
+      return NextResponse.json({ error: 'AI generation is temporarily unavailable. The administrator needs to configure the AI provider.' }, { status: 503 });
     }
 
-    if (!premium) {
-      const usageResponse = await fetch(supabaseUrl + '/rest/v1/rpc/consume_ai_request', {
-        method: 'POST', headers: adminHeaders, body: JSON.stringify({ p_user_id: user.id, p_limit: 5 })
-      });
-      if (!usageResponse.ok) return NextResponse.json({ error: 'Trial usage could not be checked. Please try again later.' }, { status: 503 });
-      const usage = await usageResponse.json();
-      const usageRow = Array.isArray(usage) ? usage[0] : usage;
-      if (!usageRow?.allowed) return NextResponse.json({ error: 'You have used your 5 free AI requests for today. Subscribe for $2/month to unlock premium access.' }, { status: 429 });
-      freeRequestConsumed = true;
+    const forwardedFor = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+    const ip = forwardedFor || req.headers.get('x-real-ip') || 'unknown';
+    const quota = takePublicQuota(ip);
+    if (!quota.allowed) {
+      return NextResponse.json({
+        error: 'You have used the 5 free AI requests available from this network for the current 24-hour period. Please try again later.',
+        remaining: 0,
+        resetsAt: new Date(quota.resetAt).toISOString()
+      }, { status: 429 });
     }
-    const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
+
+    const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\\//, '');
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         model,
         input,
@@ -119,45 +74,42 @@ export async function POST(req: Request) {
         generation_config: { max_output_tokens: 2048 },
         store: false
       }),
-      signal: AbortSignal.timeout(45000)
+      signal: AbortSignal.timeout(45000),
+      cache: 'no-store'
     });
     const data = await response.json();
     if (!response.ok) {
       console.error('Gemini Interactions API error:', data);
-      let refundMessage = '';
-      if (freeRequestConsumed) {
-        const refunded = await refundFreeRequest(supabaseUrl, serviceKey, user.id);
-        freeRequestConsumed = false;
-        refundMessage = refunded ? ' Your free request was restored.' : ' We could not confirm the usage refund; please contact support if your daily count changed.';
-      }
       return NextResponse.json({
-        error: (data?.error?.message || 'Gemini request failed. Check API key, model access and quota.') + refundMessage
+        error: data?.error?.message || 'The AI provider could not complete your request. Please try again.'
       }, { status: response.status });
     }
-    const result = extractOutputText(data);
+
+    let result = typeof data?.output_text === 'string' ? data.output_text.trim() : '';
     if (!result) {
-      let refundMessage = '';
-      if (freeRequestConsumed) {
-        const refunded = await refundFreeRequest(supabaseUrl, serviceKey, user.id);
-        freeRequestConsumed = false;
-        refundMessage = refunded ? ' Your free request was restored.' : ' We could not confirm the usage refund; please contact support if your daily count changed.';
+      const chunks: string[] = [];
+      for (const step of data?.steps ?? []) {
+        if (step?.type !== 'model_output') continue;
+        for (const item of step?.content ?? []) {
+          if (item?.type === 'text' && typeof item.text === 'string') chunks.push(item.text);
+        }
       }
-      return NextResponse.json({ error: 'Gemini did not return text.' + refundMessage + ' Please try again.' }, { status: 502 });
+      result = chunks.join('\\n').trim();
     }
-    freeRequestConsumed = false;
-    return NextResponse.json({ result, premium });
+    if (!result) {
+      return NextResponse.json({ error: 'The AI provider did not return text. Please try again.' }, { status: 502 });
+    }
+
+    return NextResponse.json({
+      result,
+      remaining: quota.remaining,
+      resetsAt: new Date(quota.resetAt).toISOString()
+    });
   } catch (error) {
-    let refundMessage = '';
-    if (freeRequestConsumed && quotaSupabaseUrl && quotaServiceKey && quotaUserId) {
-      const refunded = await refundFreeRequest(quotaSupabaseUrl, quotaServiceKey, quotaUserId);
-      freeRequestConsumed = false;
-      refundMessage = refunded ? ' Your free request was restored.' : ' We could not confirm the usage refund; please contact support if your daily count changed.';
-    }
     console.error('Generate route error:', error);
-    const timedOut = error instanceof Error &&
-      (error.name === 'TimeoutError' || error.name === 'AbortError');
+    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     return NextResponse.json(
-      { error: (timedOut ? 'The AI provider took too long to respond.' : 'Something went wrong.') + refundMessage + ' Please try again.' },
+      { error: timedOut ? 'The AI provider took too long to respond.' : 'Something went wrong. Please try again.' },
       { status: timedOut ? 504 : 500 }
     );
   }
