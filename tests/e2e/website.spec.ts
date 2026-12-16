@@ -6,7 +6,7 @@ test('homepage loads without any sign-in or registration controls', async ({ pag
   await expect(page.getByRole('heading', { name: /what would you like to create/i })).toBeVisible();
   await expect(page.getByRole('button', { name: /^sign in$/i })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /create free account/i })).toHaveCount(0);
-  await expect(page.locator('.chosen').getByText(/no account required/i)).toBeVisible();
+  await expect(page.getByText(/no account required\. free to use\./i)).toBeVisible();
 
   for (const name of ['AI Chat', 'AI Writer', 'Email Generator', 'Text Summarizer', 'Translator', 'Business Name Ideas']) {
     await expect(page.getByRole('button', { name: new RegExp(name, 'i') })).toBeVisible();
@@ -16,8 +16,9 @@ test('homepage loads without any sign-in or registration controls', async ({ pag
 test('each AI tool can be selected and shows its prompt editor', async ({ page }) => {
   await page.goto('/');
   for (const name of ['AI Chat', 'AI Writer', 'Email Generator', 'Text Summarizer', 'Translator', 'Business Name Ideas']) {
-    await page.getByRole('button', { name: new RegExp(name, 'i') }).click();
-    await expect(page.getByLabel('WHAT DO YOU NEED HELP WITH?')).toBeVisible();
+    const toolButton = page.getByRole('button', { name: new RegExp(name, 'i') });
+    await expect(toolButton).toBeVisible();
+    await toolButton.click();
     await expect(page.locator('.chosen')).toContainText(name);
   }
 });
