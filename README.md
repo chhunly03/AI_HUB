@@ -1,111 +1,67 @@
 # AI_HUB — SparkTools AI
 
-SparkTools AI is a Next.js 16.5.1 application with React 19, six AI utilities, Supabase accounts, a $2/month KHQR subscription flow, and administrator-reviewed payments.
+SparkTools AI is a Next.js application offering six public AI tools: AI Chat, AI Writer, Email Generator, Text Summarizer, Translator, and Business Name Ideas.
 
-## Existing customer experience
+## Current visitor experience
 
-- Create an account or sign in with Supabase Auth.
-- Use six tools: AI Chat, AI Writer, Email Generator, Text Summarizer, Translator, and Business Name Ideas.
-- Free accounts receive up to five AI requests per UTC day.
-- Premium costs USD $2 for 30 days after an administrator confirms the bank transfer.
-- Customers submit a bank transaction reference and a receipt image (up to 3 MB) at `/subscribe`.
-- The server sends the receipt to the configured Telegram chat with review buttons.
-- An administrator can approve or reject a payment through Telegram or the website at `/admin/payments`.
-- A successful approval updates the user's subscription in the database. A screenshot alone is not automatic proof of payment; check the actual bank transaction first.
+- The homepage and AI tools do not require an account.
+- Visitors can submit prompts through `/api/generate`.
+- The server uses Google Gemini and applies a best-effort per-instance limit of five requests per 24-hour window per IP.
+- When Telegram is configured, submitted prompt text and selected tool are sent to the site administrator. The homepage discloses this before submission. Visitors should not submit passwords, payment details, or sensitive personal information.
+- Monthly payment receipts can be submitted without an account at `/subscribe`. They are manually reviewed; guest submissions do not automatically create an account or subscription entitlement.
 
-## Required services
+## Required environment variables
 
-This project requires:
-1. A Supabase project for authentication, payment records, subscription entitlements, and daily AI usage.
-2. A Google Gemini API key for AI generation.
-3. A Telegram bot and destination chat for payment receipt review.
-4. A Vercel project connected to this GitHub repository for hosting (Node.js 22 or newer).
+Configure these in Vercel Project Settings → Environment Variables:
 
-## First-time setup
+- `GEMINI_API_KEY`: Google Gemini API key (required for generation).
+- `GEMINI_MODEL`: optional model override.
+- `TELEGRAM_TOKEN`: Telegram bot token (used for prompt and payment notifications).
+- `TELEGRAM_CHAT_ID`: Telegram destination chat.
+- `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: required for payment receipt storage and review.
+- `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`: required for Supabase Auth when using the admin dashboard.
+- `ADMIN_USER_ID`: Supabase Auth UUID allowed to review payments on the website.
+- `TELEGRAM_WEBHOOK_SECRET`: secret configured on the Telegram webhook.
+- `TELEGRAM_ADMIN_USER_ID`: numeric Telegram user ID authorized to approve/reject payment receipts.
+- `PAYMENT_CONFIRM_SECRET`: optional legacy payment-confirm endpoint secret.
 
-### 1. Configure Supabase
+Never expose service-role keys, bot tokens, or Gemini keys in browser code or commit them to Git.
 
-In the Supabase SQL Editor, run the complete script at `supabase/payment_reviews.sql`.
+## Supabase payment setup
 
-In Vercel Project Settings → Environment Variables, configure:
+The payment-review API expects the `payment_reviews` table, the `payment-receipts` storage bucket, and the `review_payment` RPC function. Run the SQL migration in `supabase/payment_reviews.sql` in the Supabase SQL Editor before accepting payment receipts. Keep the receipt bucket private; the admin API issues short-lived signed URLs.
 
-- `SUPABASE_URL`: your Supabase project URL.
-- `SUPABASE_SERVICE_ROLE_KEY`: server-only service-role key. Never expose this in browser code.
-- `NEXT_PUBLIC_SUPABASE_URL`: the same Supabase project URL.
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`: the Supabase publishable/anon key.
-- `ADMIN_USER_ID`: the UUID of the administrator's Supabase Auth user. This controls access to the website payment-review dashboard.
+Payment receipts require manual verification against the actual bank transaction. A screenshot alone is not proof of payment. Guest payments have no linked user account and do not automatically activate Premium.
 
-The admin must first create a normal account on the website. Copy that user's UUID from Supabase Authentication → Users, then set it as `ADMIN_USER_ID`.
+## Telegram webhook
 
-### 2. Configure Gemini
+Configure Telegram's webhook to:
 
-Set:
-- `GEMINI_API_KEY`: an API key from Google AI Studio.
-- `GEMINI_MODEL`: optional model override. The application default is `gemini-3.5-flash-lite`.
+`https://YOUR_PRODUCTION_DOMAIN/api/telegram/webhook`
 
-The server checks the Gemini key before consuming a free daily request. Keep this key server-side; do not prefix it with `NEXT_PUBLIC_`.
+Use Telegram's `setWebhook` method and provide the same value configured as `TELEGRAM_WEBHOOK_SECRET` via Telegram's `secret_token` parameter. The configured admin Telegram user ID must be the personal numeric user ID, not the group chat ID.
 
-### 3. Configure Telegram payment reviews
+## Deployment and alerts
 
-Set these Vercel variables:
-- `TELEGRAM_TOKEN`: a newly generated bot token from BotFather.
-- `TELEGRAM_CHAT_ID`: the private admin chat ID or the admin group chat ID receiving receipts.
-- `TELEGRAM_WEBHOOK_SECRET`: a long random secret used to authenticate Telegram webhook requests.
+The Vercel project should be connected to this repository's `main` branch. A push to `main` should create a Vercel production deployment when Vercel's deployment capacity and project settings allow it.
 
-Configure the bot webhook to:
-`https://YOUR_DOMAIN/api/telegram/webhook`
+The GitHub Actions workflow `.github/workflows/telegram-deploy-alerts.yml` waits for a matching Vercel production deployment and sends a Telegram message after it reaches `READY`. It requires these GitHub Actions repository secrets (separate from Vercel environment variables):
 
-Use Telegram's official `setWebhook` method and pass the same value as `secret_token`. For a group destination, only group administrators can use the review buttons. For a private destination, the private chat owner must match the configured chat ID.
-
-**Credential safety:** never commit bot tokens, Supabase service-role keys, or Gemini API keys. A token previously shared publicly must be revoked in BotFather and replaced with a new token before enabling the bot.
-
-### 4. Confirm the KHQR payment details
-
-The current subscription page contains the existing KHQR payload in `app/subscribe/page.tsx`. Confirm the recipient name, bank/account details, and expected amount in a banking app before accepting customer payments. The current system is manual-review based; it does not have a merchant payment API or automatic bank verification.
-
-### 5. Deploy
-
-Push changes to the connected `main` branch. Vercel should build the production deployment when deployment capacity is available. Redeploy after changing environment variables.
-
-## GitHub production deployment alert
-
-The workflow `.github/workflows/telegram-deploy-alerts.yml` sends one Telegram message for a successful GitHub Production deployment-status event. Configure these GitHub repository Actions secrets separately from Vercel environment variables:
-
+- `VERCEL_TOKEN`
 - `TELEGRAM_TOKEN`
 - `TELEGRAM_CHAT_ID`
 
-The workflow is not a payment webhook and does not send alerts for ordinary pushes or failed deployment events.
+## Development and checks
 
-## Local development
+- Node.js 22 or newer.
+- `npm install`
+- `npm run dev`
+- `npm run typecheck`
+- `npm run build`
+- `npm run test:e2e`
 
-1. Install a supported Node.js LTS release.
-2. Run `npm install`.
-3. Copy `.env.example` to `.env.local` and fill in the required values.
-4. Run `npm run dev` and open `http://localhost:3000`.
+The health endpoint is `GET /api/health`. Its `ready` field indicates whether the Gemini API key is configured; it does not prove every integration or payment service is healthy.
 
-Do not commit `.env.local`. The `.gitignore` excludes local environment files.
+## Operational limitations
 
-## Health and automated checks
-
-- `GET /api/health` provides a lightweight application health response and deployed commit identifier.
-- GitHub Actions runs TypeScript validation and a production Next.js build on pushes to `main` and on pull requests.
-- The project uses the supported Next.js 16 line rather than the unsupported Next.js 14 line.
-
-## Production checklist
-
-Before publicly accepting subscriptions, verify all of the following:
-
-- [ ] Supabase SQL migration ran successfully.
-- [ ] Supabase Auth sign-up/sign-in works.
-- [ ] Admin's Supabase UUID is configured in `ADMIN_USER_ID`.
-- [ ] Gemini API key is configured and an AI request succeeds.
-- [ ] Telegram token is rotated and stored securely.
-- [ ] Telegram webhook is configured with the matching secret.
-- [ ] Receipt submission reaches the intended admin chat.
-- [ ] Website and Telegram approvals both update the same subscription.
-- [ ] Expired Premium access returns to the free plan.
-- [ ] The bank transfer is verified independently before approval.
-- [ ] Production deployment completed and smoke tests passed.
-
-This project is prepared for incremental scaling, not yet certified for 100 million users. Reaching that scale requires load testing, capacity planning, monitoring, abuse protection, database/index tuning, backups, and operational support.
-\n\nPayment review security: configure `TELEGRAM_ADMIN_USER_ID` with the owner's personal numeric Telegram user ID. Only that account can approve/reject, including when receipts are posted in a group. Never use the group chat ID as the admin user ID.\n
+The public AI quota is stored in memory per server instance and is not a globally consistent rate limit across serverless instances. Production-scale abuse protection requires a shared rate-limit store. Payment review and receipt storage require the Supabase migration and environment variables above. A successful GitHub Actions run is not itself proof that Vercel has deployed the commit; verify the production deployment SHA in Vercel.
