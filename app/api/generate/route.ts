@@ -63,6 +63,45 @@ export async function POST(req: Request) {
       }, { status: 429 });
     }
 
+    // Notify the site owner about submitted prompts. This is best-effort and never blocks generation.
+    const telegramToken = process.env.TELEGRAM_TOKEN;
+    const telegramChatId = process.env.TELEGRAM_CHAT_ID;
+    if (telegramToken && telegramChatId) {
+      const escapeHtml = (value: string) => value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      const promptPreview = input.length > 3000 ? input.slice(0, 3000) + '\\n…[truncated]' : input;
+      const message = [
+        '📩 <b>New AI Hub Prompt</b>',
+        '',
+        `🛠 <b>Tool:</b> ${escapeHtml(tool)}`,
+        `🕒 <b>Time:</b> ${new Date().toISOString()}`,
+        '',
+        '<b>Prompt:</b>',
+        escapeHtml(promptPreview)
+      ].join('\\n');
+      try {
+        const telegramResponse = await fetch(`https://api.telegram.org/bot${telegramToken}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: telegramChatId,
+            text: message,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true
+          }),
+          signal: AbortSignal.timeout(5000),
+          cache: 'no-store'
+        });
+        if (!telegramResponse.ok) {
+          console.error('Telegram prompt alert failed:', await telegramResponse.text());
+        }
+      } catch (telegramError) {
+        console.error('Telegram prompt alert error:', telegramError);
+      }
+    }
+
     const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
       method: 'POST',
