@@ -29,7 +29,7 @@ Never expose service-role keys, bot tokens, or Gemini keys in browser code or co
 
 ## Supabase payment setup
 
-The payment-review API expects the `payment_reviews` table, the `payment-receipts` storage bucket, and the `review_payment` RPC function. Run the SQL migration in `supabase/payment_reviews.sql` in the Supabase SQL Editor before accepting payment receipts. Keep the receipt bucket private; the admin API issues short-lived signed URLs.
+The payment-review API expects the `payment_reviews` table, the `payment-receipts` storage bucket, and the `review_payment` RPC function. Run `supabase/payment_reviews.sql` first, then run `supabase/guest-payments.sql` in the Supabase SQL Editor. The second migration is required: it makes `user_id` nullable for guest receipts and updates the review function so guest receipts can be approved/rejected without creating a user subscription. Keep the receipt bucket private; the admin API issues short-lived signed URLs.
 
 Payment receipts require manual verification against the actual bank transaction. A screenshot alone is not proof of payment. Guest payments have no linked user account and do not automatically activate Premium.
 
