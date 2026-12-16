@@ -31,13 +31,24 @@ export default function Home() {
   const [password, setPassword] = useState('');
   const [accountMessage, setAccountMessage] = useState('');
   const [sessionToken, setSessionToken] = useState('');
-  const [premium, setPremium] = useState(false);\n  const [supabaseReady, setSupabaseReady] = useState<boolean | null>(null);\n  const accountConfigured = isSupabaseConfigured && supabaseReady !== false;
+  const [premium, setPremium] = useState(false);
+  const [supabaseReady, setSupabaseReady] = useState<boolean | null>(null);\n  const accountConfigured = isSupabaseConfigured && supabaseReady !== false;
 
   useEffect(() => {
+    if (!isSupabaseConfigured) return;
     supabase.auth.getSession().then(({ data }) => setSessionToken(data.session?.access_token || ''));
     const { data } = supabase.auth.onAuthStateChange((_event, session) => setSessionToken(session?.access_token || ''));
     return () => data.subscription.unsubscribe();
   }, [supabase]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/health', { cache: 'no-store' })
+      .then(response => response.json())
+      .then(data => { if (active) setSupabaseReady(Boolean(data.dependencies?.supabase)); })
+      .catch(() => { if (active) setSupabaseReady(false); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!sessionToken) { setPremium(false); return; }
@@ -66,7 +77,7 @@ export default function Home() {
 
   async function accountAction(mode: 'signin' | 'signup') {
     setAccountMessage('');
-    if (!isSupabaseConfigured) {
+    if (!accountConfigured) {
       setAccountMessage('Account sign-in is not configured on this deployment. Please contact the site administrator.');
       return;
     }
