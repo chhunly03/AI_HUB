@@ -80,6 +80,7 @@ export default function Home() {
             <div className="editor-head">SPARKTOOLS / {active.id.toUpperCase()}</div>
             <label htmlFor="prompt">WHAT DO YOU NEED HELP WITH?</label>
             <textarea id="prompt" maxLength={12000} value={input} onChange={e => setInput(e.target.value)} placeholder="Describe your task..."/>
+            <p className="muted" style={{ fontSize: 12, lineHeight: 1.5 }}>Privacy notice: When you submit a prompt, its text and selected tool are sent to the site administrator via Telegram. Please do not include passwords, payment details, or other sensitive personal information.</p>
             <div className="editor-meta"><button className="sample" onClick={() => setInput(examples[active.id])}>Use an example ↗</button><span>{input.length}/12,000</span></div>
             <button className="generate" onClick={generate} disabled={loading || !input.trim()}>{loading ? 'Working…' : 'Generate with AI ✦'}</button>
             {error && <p className="error">{error}</p>}
