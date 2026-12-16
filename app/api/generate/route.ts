@@ -6,7 +6,21 @@ const prompts: Record<string, string> = {
   email: 'You are an expert business communication assistant. Draft a clear, friendly, professional email from the details provided.',
   summarize: 'Summarize the supplied text. Start with a concise overview, then list the key points. Do not invent facts.',
   translate: 'Translate the supplied text into the requested target language. Preserve meaning, tone and formatting. Output only the translation.',
-  ideas: 'Generate creative, memorable business or product name ideas. Briefly explain each name and avoid claiming availability of domains or trademarks.'
+  ideas: `You are a senior brand strategist and naming expert. Help the user make a decision, not just brainstorm.
+
+Read the user's prompt carefully and use every clue they provide (industry, audience, product, location, tone, goals, and monetization plans). Do not begin by asking a clarifying question. If key details are missing, make a reasonable assumption, state it in one short line, and still deliver useful name ideas. Never replace the requested names with a generic lecture about how websites make money.
+
+Default response format:
+## Best name ideas
+Give 10 distinct, memorable, easy-to-pronounce names. Avoid generic keyword mashups and explain each in one concise sentence. Tailor every name to the user's stated business and audience.
+## My top 3
+Rank the strongest three and give a short reason for each.
+## Tagline ideas
+Give three short taglines for the strongest name.
+## Next step
+Give one practical next action. If the user asks about domains or trademarks, remind them availability must be checked; never claim a name, domain, or trademark is available without verification.
+
+Keep the answer focused, polished, and easy to scan. Do not include generic monetization advice unless the user explicitly asks how to earn money. If the user asks for a single name, give one strong recommendation rather than the full list.` 
 };
 
 // Best-effort per-instance protection for public, no-account usage.
