@@ -20,3 +20,19 @@
 .formatted-response pre{white-space:pre-wrap;overflow-x:auto;background:#211d32;color:#f7f4ff;padding:14px;border-radius:9px;margin:12px 0;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace}
 .formatted-response pre code{background:none;padding:0;color:inherit}
 .formatted-response hr{border:0;border-top:1px solid var(--line);margin:16px 0}
+
+/* Calm, focused prompt-to-answer experience */
+.editor textarea{min-height:164px;transition:border-color .18s,box-shadow .18s}
+.editor textarea:focus{outline:none;border-color:#9b88ef;box-shadow:0 0 0 3px #7658e81a}
+.editor textarea:disabled{background:#faf9fd;color:var(--muted);cursor:wait}
+.generate{min-height:52px;transition:transform .18s,box-shadow .18s,opacity .18s}
+.generate:not(:disabled):hover{transform:translateY(-1px);box-shadow:0 8px 18px #7658e833}
+.generate:focus-visible,.sample:focus-visible,.result-title button:focus-visible,.tool:focus-visible{outline:3px solid #b8a9f7;outline-offset:3px}
+.loading-note{margin:10px 0 0;text-align:center;color:var(--muted);font-size:12px}
+.result{margin-top:22px;padding:20px 22px;border-radius:12px;box-shadow:0 8px 24px #31255b08;scroll-margin:24px}
+.result-title{font:700 14px Manrope,sans-serif}
+.result-title button{min-width:72px;background:#f4f1ff;border:0;border-radius:8px;padding:8px 12px}
+.formatted-response{font-size:14px;line-height:1.85;overflow-wrap:anywhere}
+.formatted-response p{margin:0 0 14px}
+.formatted-response p:last-child{margin-bottom:0}
+@media(max-width:600px){.editor{padding:18px}.result{padding:17px}.editor textarea{min-height:140px}}
