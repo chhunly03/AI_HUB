@@ -32,7 +32,8 @@ export default function Home() {
   const [accountMessage, setAccountMessage] = useState('');
   const [sessionToken, setSessionToken] = useState('');
   const [premium, setPremium] = useState(false);
-  const [supabaseReady, setSupabaseReady] = useState<boolean | null>(null);\n  const accountConfigured = isSupabaseConfigured && supabaseReady !== false;
+  const [supabaseReady, setSupabaseReady] = useState<boolean | null>(null);
+  const accountConfigured = isSupabaseConfigured && supabaseReady !== false;
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
