@@ -31,7 +31,7 @@ export default function Home() {
   const [password, setPassword] = useState('');
   const [accountMessage, setAccountMessage] = useState('');
   const [sessionToken, setSessionToken] = useState('');
-  const [premium, setPremium] = useState(false);
+  const [premium, setPremium] = useState(false);\n  const [supabaseReady, setSupabaseReady] = useState<boolean | null>(null);\n  const accountConfigured = isSupabaseConfigured && supabaseReady !== false;
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSessionToken(data.session?.access_token || ''));
@@ -134,10 +134,10 @@ export default function Home() {
             <div className="account-form">
               <input aria-label="Email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Email address"/>
               <input aria-label="Password" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password (6+ characters)"/>
-              <div className="account-actions"><button className="secondary" disabled={!isSupabaseConfigured} onClick={() => accountAction('signin')}>Sign in</button><button className="primary-button" disabled={!isSupabaseConfigured} onClick={() => accountAction('signup')}>Create free account</button></div>
+              <div className="account-actions"><button className="secondary" disabled={!accountConfigured} onClick={() => accountAction('signin')}>Sign in</button><button className="primary-button" disabled={!accountConfigured} onClick={() => accountAction('signup')}>Create free account</button></div>
             </div>
           )}
-          {!isSupabaseConfigured && <p className="account-message" role="alert">Account service is not configured on this deployment. Please contact the site administrator.</p>}
+          {!accountConfigured && <p className="account-message" role="alert">Account service is not configured on this deployment. Please contact the site administrator.</p>}
           {accountMessage && <p className="account-message" role="status">{accountMessage}</p>}
         </div>
       </section>
