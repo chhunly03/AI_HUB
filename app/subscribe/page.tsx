@@ -1,8 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
-import { createBrowserSupabase } from '../../lib/supabase-browser';
+import { useState } from 'react';
 
 const khqrPayload = "00020101021129360009khqr@aclb01090857871790206ACLEDA392800042CCY01014051185517527931520459995802KH53031165913CHORN CHHUNLY6010Phnom Penh6304E36F";
 const qrImage = `https://api.qrserver.com/v1/create-qr-code/?size=360x360&format=png&data=${encodeURIComponent(khqrPayload)}`;
@@ -15,9 +14,6 @@ export default function SubscribePage() {
   const [paymentId, setPaymentId] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sessionToken,setSessionToken]=useState('');
-  const supabase=useMemo(()=>createBrowserSupabase(),[]);
-  useEffect(()=>{supabase.auth.getSession().then(({data})=>setSessionToken(data.session?.access_token||''));const {data}=supabase.auth.onAuthStateChange((_e,s)=>setSessionToken(s?.access_token||''));return ()=>data.subscription.unsubscribe();},[supabase]);
 
   async function submitPayment(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,8 +25,7 @@ export default function SubscribePage() {
       data.set('customer', name);
       data.set('transactionId', reference);
       data.set('receipt', file);
-      if(!sessionToken) throw new Error('Please create an account or sign in on the homepage before submitting payment.');
-      const response = await fetch('/api/payment/submit', { method: 'POST', headers:{Authorization:'Bearer '+sessionToken}, body: data });
+      const response = await fetch('/api/payment/submit', { method: 'POST', body: data });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not submit payment proof.');
       setPaymentId(result.paymentId || '');
@@ -49,7 +44,7 @@ export default function SubscribePage() {
       <Link href="/" style={{ color: 'inherit', textDecoration: 'none' }}>← Back to SparkTools AI</Link>
       <p className="eyebrow" style={{ marginTop: 36 }}>SPARKTOOLS AI MEMBERSHIP</p>
       <h1 style={{ fontSize: 'clamp(2.4rem, 7vw, 4rem)', marginBottom: 8 }}>Simple monthly access.</h1>
-      <p className="lead">One plan. Clear pricing. Manual payment review. Create an account first to link your payment to your premium access.</p>
+      <p className="lead">One plan. Clear pricing. Manual payment review. No account or registration required to submit a payment receipt.</p>
       <section className="editor" style={{ marginTop: 28 }}>
         <p className="eyebrow">MONTHLY PLAN</p>
         <p style={{ fontSize: '3rem', fontWeight: 750, margin: '8px 0' }}>$2<span style={{ fontSize: '1rem', fontWeight: 400 }}>/ month</span></p>
@@ -60,7 +55,7 @@ export default function SubscribePage() {
       {paymentId && <section className="editor" style={{ marginTop: 24 }}><h2>Payment review status</h2><p>Reference: <code>{paymentId}</code></p><p>Status: <strong>{paymentStatus.toUpperCase()}</strong></p><button type="button" onClick={async()=>{const r=await fetch("/api/payment/status?id="+encodeURIComponent(paymentId),{headers:{Authorization:"Bearer "+sessionToken}});const d=await r.json();if(r.ok)setPaymentStatus(d.status);}}>Refresh status</button></section>}
       <section className="editor" style={{ marginTop: 24 }}>
         <h2 style={{ fontSize: '1.3rem' }}>2. Send your payment receipt</h2>
-        <p className="muted">Attach a screenshot of the completed bank receipt. It will be sent to our administrator's Telegram group for manual checking.</p>
+        <p className="muted">Attach a screenshot of the completed bank receipt. It will be sent to our administrator's Telegram group for manual checking. No sign-in required.</p>
         <form onSubmit={submitPayment} style={{ display: 'grid', gap: 14, marginTop: 18 }}>
           <label style={{ display: 'grid', gap: 6 }}>Your name
             <input required maxLength={80} value={name} onChange={e=>setName(e.target.value)} placeholder="Name on your account" />
