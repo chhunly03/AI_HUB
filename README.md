@@ -108,3 +108,4 @@ Before publicly accepting subscriptions, verify all of the following:
 - [ ] Production deployment completed and smoke tests passed.
 
 This project is prepared for incremental scaling, not yet certified for 100 million users. Reaching that scale requires load testing, capacity planning, monitoring, abuse protection, database/index tuning, backups, and operational support.
+\n\nPayment review security: configure `TELEGRAM_ADMIN_USER_ID` with the owner's personal numeric Telegram user ID. Only that account can approve/reject, including when receipts are posted in a group. Never use the group chat ID as the admin user ID.\n
