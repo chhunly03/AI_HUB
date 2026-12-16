@@ -44,37 +44,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Receipt must be JPG, PNG or WEBP and under 3 MB.' }, { status: 400 });
     }
 
-    const identity = await fetch(url + '/auth/v1/user', {
-      headers: { apikey: anon, Authorization: 'Bearer ' + auth },
-      cache: 'no-store'
-    });
-    if (!identity.ok) {
-      return NextResponse.json({ error: 'Please sign in before submitting payment.' }, { status: 401 });
-    }
-    const user = await identity.json();
-
-    // Prevent repeated pending receipts from flooding manual bank review.
-    const existingPending = await fetch(
-      url + '/rest/v1/payment_reviews?user_id=eq.' + encodeURIComponent(user.id) +
-      '&status=eq.pending&select=id&limit=1',
-      {
-        headers: { apikey: key, Authorization: 'Bearer ' + key },
-        cache: 'no-store'
-      }
-    );
-    if (!existingPending.ok) {
-      return NextResponse.json({ error: 'Could not check your existing payment request.' }, { status: 503 });
-    }
-    const pendingRows = await existingPending.json();
-    if (pendingRows.length > 0) {
-      return NextResponse.json({
-        error: 'You already have a payment waiting for review. Please check its status before submitting another receipt.'
-      }, { status: 409 });
-    }
-
+    // Guest checkout: the random payment ID is the private status lookup token.
+    // A guest payment is reviewed by the administrator but does not create an account entitlement.
     const paymentId = randomUUID();
+
     const extension = receipt.type === 'image/jpeg' ? 'jpg' : receipt.type === 'image/png' ? 'png' : 'webp';
-    const receiptPath = user.id + '/' + paymentId + '.' + extension;
+    const receiptPath = 'guest/' + paymentId + '.' + extension;
     const storageHeaders = {
       apikey: key,
       Authorization: 'Bearer ' + key,
@@ -102,7 +77,7 @@ export async function POST(req: Request) {
       },
       body: JSON.stringify([{
         id: paymentId,
-        user_id: user.id,
+        user_id: null,
         customer_name: customer,
         transaction_reference: transactionId,
         receipt_path: receiptPath,
