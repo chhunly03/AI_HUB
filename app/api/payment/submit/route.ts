@@ -24,10 +24,7 @@ export async function POST(req: Request) {
   const chatId = process.env.TELEGRAM_CHAT_ID;
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const auth = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-
-  if (!url || !key || !anon || !auth) {
+  if (!url || !key) {
     return NextResponse.json({ error: 'Payment review database is not configured.' }, { status: 503 });
   }
 
