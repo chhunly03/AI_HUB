@@ -51,6 +51,25 @@ test('payment submission does not accept unauthenticated requests', async ({ req
   expect([401, 503]).toContain(response.status());
 });
 
+test('admin payment list rejects unauthenticated requests', async ({ request }) => {
+  const response = await request.get('/api/admin/payments');
+  expect(response.status()).toBe(403);
+});
+
+test('admin payment review rejects unauthenticated requests', async ({ request }) => {
+  const response = await request.post('/api/admin/payments', {
+    data: { paymentId: '00000000-0000-4000-8000-000000000000', action: 'approve' }
+  });
+  expect(response.status()).toBe(403);
+});
+
+test('legacy payment confirmation endpoint rejects requests without its secret', async ({ request }) => {
+  const response = await request.post('/api/admin/confirm-payment', {
+    data: { transactionId: 'e2e-test', amount: '2', currency: 'USD' }
+  });
+  expect(response.status()).toBe(401);
+});
+
 test('Telegram webhook rejects requests without its secret', async ({ request }) => {
   const response = await request.post('/api/telegram/webhook', { data: {} });
   expect(response.status()).toBe(401);
