@@ -17,10 +17,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Review configuration missing.' }, { status: 503 });
   }
 
-  const update = await req.json();
+  let update: any;
+  try {
+    update = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid Telegram update payload.' }, { status: 400 });
+  }
+  if (!update || typeof update !== 'object' || Array.isArray(update)) {
+    return NextResponse.json({ error: 'Invalid Telegram update payload.' }, { status: 400 });
+  }
   const query = update.callback_query;
   if (!query) return NextResponse.json({ ok: true });
 
+  if (!query || typeof query !== 'object' || typeof query.id !== 'string') {
+    return NextResponse.json({ ok: true });
+  }
   const message = query.message;
   const parts = String(query.data || '').split(':');
   const action = parts[1];
