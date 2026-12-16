@@ -69,3 +69,7 @@ The public AI quota is stored in memory per server instance and is not a globall
 ### AI provider troubleshooting
 
 After adding or changing `GEMINI_API_KEY` in Vercel, a new production deployment is required before the running functions can read it. Verify `GET /api/health` on the production domain: `dependencies.gemini` must be `true` and `ready` must be `true`. A Vercel deployment marked `Ready` only confirms the build completed; it does not validate the Gemini credential. If the health check still reports Gemini unavailable, confirm the key is non-empty, valid, and scoped to the Production environment.
+
+### Gemini model fallback
+
+The generation API tries `GEMINI_MODEL` first. If Gemini returns a temporary capacity or server error (HTTP 429 or 5xx), it tries the comma-separated models in `GEMINI_FALLBACK_MODELS`. The default fallback list is `gemini-2.5-flash,gemini-2.0-flash`. Set `GEMINI_FALLBACK_MODELS` in Vercel Production only if you want to customize that order. All models must be available to the configured Gemini API key.
