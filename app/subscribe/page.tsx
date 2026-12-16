@@ -30,7 +30,7 @@ export default function SubscribePage() {
       if (!response.ok) throw new Error(result.error || 'Could not submit payment proof.');
       setPaymentId(result.paymentId || '');
       setPaymentStatus('pending');
-      setStatus('Receipt sent for review. Your subscription is not active until the administrator checks your payment.');
+      setStatus('Receipt sent for review. Save your payment reference below and refresh the status after administrator review.');
       setName(''); setReference(''); setFile(null);
       const input = document.getElementById('receipt-file') as HTMLInputElement | null;
       if (input) input.value = '';
@@ -42,7 +42,7 @@ export default function SubscribePage() {
   return (
     <main className="wrap" style={{ maxWidth: 760, paddingTop: 48, paddingBottom: 80 }}>
       <Link href="/" style={{ color: 'inherit', textDecoration: 'none' }}>← Back to SparkTools AI</Link>
-      <p className="eyebrow" style={{ marginTop: 36 }}>SPARKTOOLS AI MEMBERSHIP</p>
+      <p className="eyebrow" style={{ marginTop: 36 }}>SPARKTOOLS AI PAYMENT</p>
       <h1 style={{ fontSize: 'clamp(2.4rem, 7vw, 4rem)', marginBottom: 8 }}>Simple monthly access.</h1>
       <p className="lead">One plan. Clear pricing. Manual payment review. No account or registration required to submit a payment receipt.</p>
       <section className="editor" style={{ marginTop: 28 }}>
@@ -52,7 +52,7 @@ export default function SubscribePage() {
         <img src={qrImage} alt="ACLEDA KHQR payment code" style={{ display: 'block', width: 'min(100%, 320px)', margin: '18px auto', borderRadius: 12, background: 'white', padding: 12 }} />
         <p className="muted">Use a KHQR-supported banking app. Check the amount and recipient before confirming your transfer.</p>
       </section>
-      {paymentId && <section className="editor" style={{ marginTop: 24 }}><h2>Payment review status</h2><p>Reference: <code>{paymentId}</code></p><p>Status: <strong>{paymentStatus.toUpperCase()}</strong></p><button type="button" onClick={async()=>{const r=await fetch("/api/payment/status?id="+encodeURIComponent(paymentId),{headers:{Authorization:"Bearer "+sessionToken}});const d=await r.json();if(r.ok)setPaymentStatus(d.status);}}>Refresh status</button></section>}
+      {paymentId && <section className="editor" style={{ marginTop: 24 }}><h2>Payment review status</h2><p>Reference: <code>{paymentId}</code></p><p>Status: <strong>{paymentStatus.toUpperCase()}</strong></p><button type="button" onClick={async()=>{const r=await fetch("/api/payment/status?id="+encodeURIComponent(paymentId),);const d=await r.json();if(r.ok)setPaymentStatus(d.status);}}>Refresh status</button></section>}
       <section className="editor" style={{ marginTop: 24 }}>
         <h2 style={{ fontSize: '1.3rem' }}>2. Send your payment receipt</h2>
         <p className="muted">Attach a screenshot of the completed bank receipt. It will be sent to our administrator's Telegram group for manual checking. No sign-in required.</p>
@@ -69,7 +69,7 @@ export default function SubscribePage() {
           <button type="submit" disabled={busy}>{busy ? 'Sending receipt…' : 'Submit payment proof'}</button>
         </form>
         {status && <p role="status" aria-live="polite" style={{ marginTop: 16 }}>{status}</p>}
-        <p className="muted" style={{ marginTop: 18 }}>Submitting a receipt does not itself confirm payment or activate your subscription. An administrator will compare the receipt with the actual bank transaction before approving or rejecting it.</p>
+        <p className="muted" style={{ marginTop: 18 }}>Submitting a receipt does not confirm payment. An administrator will compare it with the actual bank transaction before approving or rejecting it. Guest receipts are reviewed manually and are not linked to an online account.</p>
       </section>
     </main>
   );
