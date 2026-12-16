@@ -33,6 +33,8 @@ test('subscription page loads', async ({ page }) => {
   const response = await page.goto('/subscribe');
   expect(response?.status()).toBeLessThan(400);
   await expect(page.getByRole('heading', { name: /simple monthly access/i })).toBeVisible();
+  await expect(page.getByText(/no account or registration required/i)).toBeVisible();
+  await expect(page.getByText(/create an account first|please sign in/i)).toHaveCount(0);
 });
 
 test('health endpoint responds and reports AI readiness', async ({ request }) => {
@@ -45,9 +47,9 @@ test('health endpoint responds and reports AI readiness', async ({ request }) =>
   expect(typeof body.dependencies?.gemini).toBe('boolean');
 });
 
-test('payment status remains protected', async ({ request }) => {
-  const response = await request.get('/api/payment/status');
-  expect(response.status()).toBe(401);
+test('payment status does not require a login token', async ({ request }) => {
+  const response = await request.get('/api/payment/status?id=not-a-uuid');
+  expect(response.status()).not.toBe(401);
 });
 
 test('admin payment list rejects unauthenticated requests', async ({ request }) => {
