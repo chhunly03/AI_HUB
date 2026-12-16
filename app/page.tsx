@@ -149,7 +149,7 @@ export default function Home() {
         <p className="eyebrow">THE TOOLBOX</p>
         <h2>What would you like to create?</h2>
         <div className="grid">{tools.map(tool => (
-          <button key={tool.id} className={'tool ' + (active.id === tool.id ? 'selected' : '')} onClick={() => { setActive(tool); setInput(''); setResult(''); setError(''); }}>
+          <button key={tool.id} type="button" aria-pressed={active.id === tool.id} className={'tool ' + (active.id === tool.id ? 'selected' : '')} onClick={() => { setActive(tool); setInput(''); setResult(''); setError(''); }}>
             <span className="icon">{tool.icon}</span><b>{tool.name}</b><small>{tool.description}</small>
           </button>
         ))}</div>
