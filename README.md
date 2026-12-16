@@ -65,3 +65,7 @@ The health endpoint is `GET /api/health`. Its `ready` field indicates whether th
 ## Operational limitations
 
 The public AI quota is stored in memory per server instance and is not a globally consistent rate limit across serverless instances. Production-scale abuse protection requires a shared rate-limit store. Payment review and receipt storage require the Supabase migration and environment variables above. A successful GitHub Actions run is not itself proof that Vercel has deployed the commit; verify the production deployment SHA in Vercel.
+
+### AI provider troubleshooting
+
+After adding or changing `GEMINI_API_KEY` in Vercel, a new production deployment is required before the running functions can read it. Verify `GET /api/health` on the production domain: `dependencies.gemini` must be `true` and `ready` must be `true`. A Vercel deployment marked `Ready` only confirms the build completed; it does not validate the Gemini credential. If the health check still reports Gemini unavailable, confirm the key is non-empty, valid, and scoped to the Production environment.
