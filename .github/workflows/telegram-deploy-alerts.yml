@@ -1,43 +1,85 @@
 name: Telegram production deployment alert
 
 on:
-  deployment_status:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
-  deployments: read
   contents: read
 
 jobs:
   notify-production-success:
-    if: >-
-      github.event.deployment_status.state == 'success' &&
-      (github.event.deployment.environment == 'Production' ||
-       github.event.deployment.environment == 'production')
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 18
     steps:
-      - name: Validate Telegram configuration
+      - name: Validate configuration
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          if [ -z "$TELEGRAM_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
-            echo "::error::Missing TELEGRAM_TOKEN or TELEGRAM_CHAT_ID GitHub Actions secret. Add both in Settings > Secrets and variables > Actions."
-            exit 1
-          fi
+          set -euo pipefail
+          for name in VERCEL_TOKEN TELEGRAM_TOKEN TELEGRAM_CHAT_ID; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing ${name} in GitHub Actions secrets."
+              exit 1
+            fi
+          done
 
-      - name: Send production deployment success alert
+      - name: Wait for matching Vercel production deployment
+        id: deployment
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: prj_MCvyDqV6EiX3xkgqyxlABLTYPWeG
+          VERCEL_TEAM_ID: team_MeaxKeFR2ybqL2pneIhtlrMY
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          API_URL="https://api.vercel.com/v6/deployments?projectId=${VERCEL_PROJECT_ID}&target=production&limit=20&teamId=${VERCEL_TEAM_ID}"
+          for attempt in $(seq 1 45); do
+            RESPONSE=$(curl --fail --silent --show-error \
+              -H "Authorization: Bearer ${VERCEL_TOKEN}" \
+              "${API_URL}")
+            MATCH=$(echo "$RESPONSE" | jq -c --arg sha "$EXPECTED_SHA" '
+              [.deployments[]?
+               | select((.meta.githubCommitSha // .gitSource.sha // .meta.gitCommitSha // "") == $sha)]
+              | sort_by(.createdAt) | last // empty')
+            if [ -n "$MATCH" ]; then
+              STATE=$(echo "$MATCH" | jq -r '.readyState // .state // "UNKNOWN"')
+              URL=$(echo "$MATCH" | jq -r 'if .url then "https://" + .url else (.inspectorUrl // "") end')
+              if [ "$STATE" = "READY" ]; then
+                echo "url=$URL" >> "$GITHUB_OUTPUT"
+                echo "state=READY" >> "$GITHUB_OUTPUT"
+                echo "Matching production deployment is READY: $URL"
+                exit 0
+              elif [ "$STATE" = "ERROR" ] || [ "$STATE" = "CANCELED" ]; then
+                echo "::error::Matching Vercel deployment ended with state $STATE."
+                exit 1
+              fi
+              echo "Matching deployment state: $STATE (attempt $attempt/45)"
+            else
+              echo "No production deployment found for commit $EXPECTED_SHA yet (attempt $attempt/45)."
+            fi
+            sleep 20
+          done
+          echo "::error::Timed out waiting for Vercel production deployment for $EXPECTED_SHA."
+          exit 1
+
+      - name: Send Telegram production success alert
+        if: success() && steps.deployment.outputs.state == 'READY'
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           REPOSITORY: ${{ github.repository }}
-          DEPLOY_URL: ${{ github.event.deployment_status.target_url || github.event.deployment_status.environment_url || github.event.deployment.environment_url }}
-          SHA: ${{ github.event.deployment.sha }}
-          ENVIRONMENT: ${{ github.event.deployment.environment }}
+          COMMIT_SHA: ${{ github.sha }}
+          DEPLOY_URL: ${{ steps.deployment.outputs.url }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message || 'Manual workflow run' }}
         run: |
           set -euo pipefail
-          SHORT_SHA="${SHA:0:7}"
-          MESSAGE=$(printf '✅ AI_HUB production deployment successful\nRepository: %s\nEnvironment: %s\nCommit: %s\nDeployment: %s' "$REPOSITORY" "$ENVIRONMENT" "$SHORT_SHA" "${DEPLOY_URL:-URL not provided}")
+          SHORT_SHA="${COMMIT_SHA:0:7}"
+          MESSAGE=$(printf '✅ AI_HUB production deployment successful\nRepository: %s\nCommit: %s\nMessage: %s\nDeployment: %s' "$REPOSITORY" "$SHORT_SHA" "$COMMIT_MESSAGE" "${DEPLOY_URL:-URL not provided}")
           RESPONSE=$(curl --fail --silent --show-error \
             --request POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
