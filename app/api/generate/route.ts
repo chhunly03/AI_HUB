@@ -71,7 +71,7 @@ export async function POST(req: Request) {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
-      const promptPreview = input.length > 3000 ? input.slice(0, 3000) + '\\n…[truncated]' : input;
+      const promptPreview = input.length > 3000 ? input.slice(0, 3000) + '\n…[truncated]' : input;
       const message = [
         '📩 <b>New AI Hub Prompt</b>',
         '',
@@ -80,7 +80,7 @@ export async function POST(req: Request) {
         '',
         '<b>Prompt:</b>',
         escapeHtml(promptPreview)
-      ].join('\\n');
+      ].join('\n');
       try {
         const telegramResponse = await fetch(`https://api.telegram.org/bot${telegramToken}/sendMessage`, {
           method: 'POST',
