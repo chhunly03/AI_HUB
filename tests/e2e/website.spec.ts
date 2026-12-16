@@ -66,6 +66,9 @@ test('health endpoint responds', async ({ request }) => {
   const body = await response.json();
   expect(body.status).toBe('ok');
   expect(body.service).toBe('sparktools-ai');
+  expect(typeof body.ready).toBe('boolean');
+  expect(typeof body.dependencies?.supabase).toBe('boolean');
+  expect(typeof body.dependencies?.gemini).toBe('boolean');
 });
 
 test('AI generation rejects unauthenticated requests', async ({ request }) => {
