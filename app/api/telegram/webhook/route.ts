@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+
 export const runtime = 'nodejs';
 
 export async function POST(req: Request) {
@@ -8,10 +9,11 @@ export async function POST(req: Request) {
   }
 
   const token = process.env.TELEGRAM_TOKEN;
-  const destination = process.env.TELEGRAM_CHAT_ID;\n  const adminId = process.env.TELEGRAM_ADMIN_USER_ID;
-  const url = process.env.SUPABASE_URL;
+  const destination = process.env.TELEGRAM_CHAT_ID;
+  const adminId = process.env.TELEGRAM_ADMIN_USER_ID;
+  const supabaseUrl = process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!token || !destination || !adminId || !url || !serviceKey) {
+  if (!token || !destination || !adminId || !supabaseUrl || !serviceKey) {
     return NextResponse.json({ error: 'Review configuration missing.' }, { status: 503 });
   }
 
@@ -25,6 +27,7 @@ export async function POST(req: Request) {
   const paymentId = parts[2];
   const validAction =
     String(message?.chat?.id) === destination &&
+    String(query.from?.id) === adminId &&
     parts[0] === 'pay' &&
     ['approve', 'reject'].includes(action) &&
     /^[0-9a-f-]{36}$/i.test(paymentId || '');
@@ -37,27 +40,11 @@ export async function POST(req: Request) {
     });
 
   if (!validAction) {
-    await answer('Invalid payment action.', true);
+    await answer('Only the configured AI_HUB owner can review this payment.', true);
     return NextResponse.json({ ok: true });
   }
 
-  // A private admin chat is the configured destination itself. For group
-  // destinations, additionally verify that the clicker is a group admin.
-  const isPrivateAdmin = message.chat.type === 'private' && String(query.from.id) === destination;
-  if (!isPrivateAdmin) {
-    const memberResponse = await fetch(
-      'https://api.telegram.org/bot' + token + '/getChatMember?chat_id=' +
-      encodeURIComponent(destination) + '&user_id=' + encodeURIComponent(String(query.from.id))
-    );
-    const memberData = await memberResponse.json();
-    if (!memberResponse.ok || !memberData.ok ||
-        !['creator', 'administrator'].includes(memberData.result?.status)) {
-      await answer('Only the configured Telegram admin can review payments.', true);
-      return NextResponse.json({ ok: true });
-    }
-  }
-
-  const reviewResponse = await fetch(url + '/rest/v1/rpc/review_payment', {
+  const reviewResponse = await fetch(supabaseUrl + '/rest/v1/rpc/review_payment', {
     method: 'POST',
     headers: {
       apikey: serviceKey,
@@ -71,17 +58,23 @@ export async function POST(req: Request) {
       p_telegram_user_id: String(query.from.id)
     })
   });
+
   if (!reviewResponse.ok) {
     await answer('Payment already reviewed or database update failed.', true);
     return NextResponse.json({ error: 'Payment review failed.' }, { status: 409 });
   }
+
   const reviewedRows = await reviewResponse.json();
   const status = reviewedRows[0]?.review_status;
-  const paidUntil = reviewedRows[0]?.premium_until || null;
+  if (!status) {
+    await answer('Database did not return a payment status.', true);
+    return NextResponse.json({ error: 'Missing review status.' }, { status: 502 });
+  }
 
   const caption = String(message.caption || '')
     .replace(/Status: .*/, 'Status: ' + status.toUpperCase() + ' by administrator');
-  await fetch('https://api.telegram.org/bot' + token + '/editMessageCaption', {
+
+  const telegramEdit = await fetch('https://api.telegram.org/bot' + token + '/editMessageCaption', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -91,6 +84,7 @@ export async function POST(req: Request) {
       reply_markup: { inline_keyboard: [] }
     })
   });
+  if (!telegramEdit.ok) console.error('Could not update Telegram review message:', await telegramEdit.text());
 
   await answer(action === 'approve'
     ? 'Approved. Premium access enabled for 30 days.'
