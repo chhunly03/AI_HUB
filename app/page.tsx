@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import ThemeToggle from '@/components/theme-toggle';
 
 const tools = [
   { id: 'chat', name: 'AI Chat', icon: '✦', description: 'Ask questions and explore ideas.' },
@@ -166,7 +167,7 @@ export default function Home() {
     <main>
       <nav className="nav wrap">
         <a className="brand" href="#">✦ sparktools<span>.ai</span></a>
-        <div className="nav-actions"><a className="nav-link" href="#tools">Explore tools</a><a className="nav-link" href="/pricing">Pricing</a><a className="nav-link" href="/account">My workspace</a></div>
+        <div className="nav-actions"><a className="nav-link" href="#tools">Explore tools</a><a className="nav-link" href="/chat">AI chat</a><a className="nav-link" href="/prompts">Prompts</a><a className="nav-link" href="/pricing">Pricing</a><a className="nav-link" href="/account">My workspace</a><ThemeToggle /></div>
       </nav>
 
       <header className="hero wrap">
