@@ -5,25 +5,48 @@ import Link from 'next/link';
 import { createBrowserSupabase, isSupabaseConfigured } from '../../lib/supabase-browser';
 
 type SavedGeneration = { id: string; tool: string; prompt: string; result: string; created_at: string };
+type AuthUser = { id: string; email?: string };
+
+function friendlyAuthError(message: string) {
+  const text = message.toLowerCase();
+  if (text.includes('invalid login credentials')) return 'Email or password is incorrect. Check both and try again, or reset your password.';
+  if (text.includes('email not confirmed')) return 'Please confirm your email first. Use “Resend confirmation email” below if you cannot find the message.';
+  if (text.includes('user already registered')) return 'An account already exists for this email. Try signing in instead.';
+  if (text.includes('password should be at least')) return 'Your password is too short. Use at least 6 characters.';
+  if (text.includes('rate limit')) return 'Too many attempts. Please wait a little while and try again.';
+  if (text.includes('fetch failed') || text.includes('failed to fetch') || text.includes('network')) return 'Could not reach the sign-in service. Check your internet connection and try again.';
+  if (text.includes('redirect') || text.includes('not allowed')) return 'This website address is not allowed by Supabase yet. Add this site URL to Supabase Authentication → URL Configuration.';
+  return message;
+}
 
 export default function AccountPage() {
   const [supabase] = useState(() => createBrowserSupabase());
-  const [user, setUser] = useState<{ id: string; email?: string } | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [items, setItems] = useState<SavedGeneration[]>([]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'reset' | 'recovery'>('signin');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured) { setAuthReady(true); return; }
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (active) setUser(data.session?.user ? { id: data.session.user.id, email: data.session.user.email } : null);
+    supabase.auth.getSession().then(({ data, error: sessionError }) => {
+      if (!active) return;
+      if (sessionError) setError(friendlyAuthError(sessionError.message));
+      setUser(data.session?.user ? { id: data.session.user.id, email: data.session.user.email } : null);
+      setAuthReady(true);
+    }).catch(() => {
+      if (active) { setError('Could not check your sign-in session. Refresh the page and try again.'); setAuthReady(true); }
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === 'PASSWORD_RECOVERY') setMode('recovery');
       setUser(session?.user ? { id: session.user.id, email: session.user.email } : null);
+      setAuthReady(true);
     });
     return () => { active = false; data.subscription.unsubscribe(); };
   }, [supabase]);
@@ -32,32 +55,67 @@ export default function AccountPage() {
     if (!user) { setItems([]); return; }
     let active = true;
     supabase.from('ai_generations').select('id,tool,prompt,result,created_at').order('created_at', { ascending: false }).limit(50)
-      .then(({ data, error }) => {
+      .then(({ data, error: historyError }) => {
         if (!active) return;
-        if (error) setMessage('History is not ready. Please run supabase/ai_generations.sql in your Supabase SQL Editor.');
+        if (historyError) setError('Your account works, but saved history is not ready. Run supabase/ai_generations.sql in your Supabase SQL Editor.');
         else setItems(data || []);
       });
     return () => { active = false; };
   }, [supabase, user]);
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setMessage('');
+    event.preventDefault();
+    setBusy(true); setError(''); setMessage('');
     try {
-      const response = mode === 'signup'
-        ? await supabase.auth.signUp({ email: email.trim(), password })
-        : await supabase.auth.signInWithPassword({ email: email.trim(), password });
-      if (response.error) throw response.error;
-      if (mode === 'signup' && !response.data.session) setMessage('Account created. Check your email to confirm your address, then sign in.');
-      else { setMessage('You are signed in.'); setPassword(''); }
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Unable to complete sign-in.'); }
-    finally { setBusy(false); }
+      const redirectTo = typeof window !== 'undefined' ? window.location.origin + '/account' : undefined;
+      if (mode === 'reset') {
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+        if (resetError) throw resetError;
+        setMessage('If an account exists for that email, a password-reset link will arrive shortly. Check your inbox and spam folder.');
+      } else if (mode === 'recovery') {
+        const { error: updateError } = await supabase.auth.updateUser({ password });
+        if (updateError) throw updateError;
+        setPassword('');
+        setMode('signin');
+        setMessage('Your password has been updated. You can now sign in with it.');
+      } else if (mode === 'signup') {
+        const { data, error: signupError } = await supabase.auth.signUp({
+          email: email.trim(), password, options: { emailRedirectTo: redirectTo }
+        });
+        if (signupError) throw signupError;
+        setPassword('');
+        if (!data.session) setMessage('Account created. Check your email for the confirmation link, then return here to sign in.');
+        else setMessage('Your account is ready and you are signed in.');
+      } else {
+        const { error: signinError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        if (signinError) throw signinError;
+        setPassword('');
+        setMessage('You are signed in.');
+      }
+    } catch (authError) {
+      setError(friendlyAuthError(authError instanceof Error ? authError.message : 'Unable to complete this request. Please try again.'));
+    } finally { setBusy(false); }
+  }
+
+  async function resendConfirmation() {
+    if (!email.trim()) { setError('Enter your email address first.'); return; }
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const { error: resendError } = await supabase.auth.resend({ type: 'signup', email: email.trim(), options: { emailRedirectTo: window.location.origin + '/account' } });
+      if (resendError) throw resendError;
+      setMessage('If this address has a pending signup, a new confirmation email has been sent. Check your spam folder too.');
+    } catch (resendError) {
+      setError(friendlyAuthError(resendError instanceof Error ? resendError.message : 'Could not resend the confirmation email.'));
+    } finally { setBusy(false); }
   }
 
   async function deleteItem(id: string) {
-    const { error } = await supabase.from('ai_generations').delete().eq('id', id);
-    if (error) setMessage('Could not delete this saved response.');
+    const { error: deleteError } = await supabase.from('ai_generations').delete().eq('id', id);
+    if (deleteError) setError('Could not delete this saved response.');
     else setItems(current => current.filter(item => item.id !== id));
   }
+
+  const heading = mode === 'signup' ? 'Create your free account' : mode === 'reset' ? 'Reset your password' : mode === 'recovery' ? 'Choose a new password' : 'Welcome back';
 
   return (
     <main>
@@ -65,15 +123,24 @@ export default function AccountPage() {
       <section className="account-page">
         <div className="account-panel">
           <p className="eyebrow">YOUR PERSONAL WORKSPACE</p>
-          <h1>{user ? 'Your account' : 'Save your AI work'}</h1>
-          <p className="muted">{user ? user.email : 'Create a free account to keep your recent AI responses and access them later.'}</p>
-          {!user && <form className="account-form" onSubmit={submitAuth}>
+          <h1>{user ? 'Your account' : heading}</h1>
+          <p className="muted">{user ? user.email : mode === 'signup' ? 'Create an account to save your AI responses.' : mode === 'reset' ? 'Enter your account email and we will send you a reset link.' : mode === 'recovery' ? 'Use a new password for your account.' : 'Sign in to access your saved AI responses.'}</p>
+          {!authReady && <p className="muted" role="status">Checking your session…</p>}
+          {!user && authReady && <form className="account-form" onSubmit={submitAuth}>
             {!isSupabaseConfigured && <p className="error">Supabase is not configured. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to your environment.</p>}
-            <input type="email" autoComplete="email" placeholder="Email address" value={email} onChange={event => setEmail(event.target.value)} required />
-            <input type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={6} placeholder="Password (at least 6 characters)" value={password} onChange={event => setPassword(event.target.value)} required />
-            <div className="account-row"><button className="primary-button" type="submit" disabled={busy || !isSupabaseConfigured}>{busy ? 'Please wait…' : mode === 'signup' ? 'Create free account' : 'Sign in'}</button><button type="button" onClick={() => { setMode(mode === 'signup' ? 'signin' : 'signup'); setMessage(''); }}>{mode === 'signup' ? 'I already have an account' : 'Create account'}</button></div>
+            {mode !== 'recovery' && <input type="email" autoComplete="email" placeholder="Email address" value={email} onChange={event => setEmail(event.target.value)} required />}
+            {mode !== 'reset' && <input type="password" autoComplete={mode === 'recovery' || mode === 'signup' ? 'new-password' : 'current-password'} minLength={6} placeholder={mode === 'recovery' ? 'New password (at least 6 characters)' : 'Password'} value={password} onChange={event => setPassword(event.target.value)} required />}
+            <div className="account-row">
+              <button className="primary-button" type="submit" disabled={busy || !isSupabaseConfigured}>{busy ? 'Please wait…' : mode === 'signup' ? 'Create account' : mode === 'reset' ? 'Send reset link' : mode === 'recovery' ? 'Update password' : 'Sign in'}</button>
+              {mode === 'signin' && <button type="button" disabled={busy} onClick={() => { setMode('signup'); setError(''); setMessage(''); }}>Create account</button>}
+              {mode === 'signup' && <button type="button" disabled={busy} onClick={() => { setMode('signin'); setError(''); setMessage(''); }}>I already have an account</button>}
+              {mode === 'reset' && <button type="button" disabled={busy} onClick={() => { setMode('signin'); setError(''); setMessage(''); }}>Back to sign in</button>}
+              {mode === 'recovery' && <button type="button" disabled={busy} onClick={() => { setMode('signin'); setError(''); setMessage(''); }}>Cancel</button>}
+            </div>
+            {mode === 'signin' && <div className="account-row"><button type="button" disabled={busy} onClick={() => { setMode('reset'); setError(''); setMessage(''); }}>Forgot password?</button><button type="button" disabled={busy} onClick={resendConfirmation}>Resend confirmation email</button></div>}
           </form>}
-          {user && <div className="account-row"><span className="plan-pill">FREE PLAN</span><button type="button" onClick={async () => { const { error } = await supabase.auth.signOut(); setMessage(error ? error.message : 'Signed out.'); }}>Sign out</button></div>}
+          {user && <div className="account-row"><span className="plan-pill">FREE PLAN</span><button type="button" onClick={async () => { const { error: signoutError } = await supabase.auth.signOut(); if (signoutError) setError(friendlyAuthError(signoutError.message)); else { setMessage('Signed out successfully.'); setError(''); } }}>Sign out</button></div>}
+          {error && <p className="error account-message" role="alert">{error}</p>}
           {message && <p className="account-message" role="status">{message}</p>}
         </div>
         {user && <div className="account-panel"><p className="eyebrow">PRIVATE TO YOU</p><h2>Saved AI responses</h2>{items.length === 0 ? <p className="muted">No saved responses yet. Generate an answer while signed in and it will appear here.</p> : items.map(item => <article className="history-row" key={item.id}><div><b>{item.tool}</b><p>{item.prompt}</p><small>{new Date(item.created_at).toLocaleString()}</small><details><summary>View response</summary><p>{item.result}</p></details></div><button type="button" onClick={() => deleteItem(item.id)}>Delete</button></article>)}</div>}
