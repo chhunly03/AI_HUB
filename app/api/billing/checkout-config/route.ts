@@ -20,5 +20,6 @@ export async function GET() {
       business: process.env.PADDLE_BUSINESS_PRICE_ID,
     } : null,
     email: user.email,
+    userId: user.id,
   }, { headers: { 'Cache-Control': 'no-store' } });
 }
