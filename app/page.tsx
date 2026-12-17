@@ -157,7 +157,7 @@ export default function Home() {
     <main>
       <nav className="nav wrap">
         <a className="brand" href="#">✦ sparktools<span>.ai</span></a>
-        <div className="nav-actions"><a className="nav-link" href="#tools">Explore tools</a><a className="nav-link" href="/account">Login / Register</a></div>
+        <div className="nav-actions"><a className="nav-link" href="#tools">Explore tools</a><a className="nav-link" href="/account">My workspace</a></div>
       </nav>
 
       <header className="hero wrap">
