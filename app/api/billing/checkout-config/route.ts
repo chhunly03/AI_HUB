@@ -17,7 +17,7 @@ export async function GET() {
     clientToken: enabled ? process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN : null,
     prices: enabled ? {
       pro: process.env.PADDLE_PRO_PRICE_ID,
-      business: process.env.PADDLE_BUSINESS_PRICE_ID,
+      business: process.env.PADDLE_BUSINESS_PRICE_ID || null,
     } : null,
     email: user.email,
     userId: user.id,
