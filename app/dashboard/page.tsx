@@ -166,6 +166,7 @@ export default function DashboardPage() {
           <article className="dashboard-stat"><span>AI credits remaining</span><strong className="dashboard-pending">{creditInfo ? creditInfo.creditsRemaining.toLocaleString() : '—'}</strong><small>{creditInfo ? `of ${creditInfo.monthlyCredits.toLocaleString()} monthly credits` : 'Credit migration required'}</small></article>
           <article className="dashboard-stat"><span>Generations this month</span><strong className="dashboard-pending">{monthlyUsage === null ? '—' : monthlyUsage}</strong><small>Completed saved generations</small></article>
         </section>
+        <BillingPortalButton />
 
         <section className="dashboard-section dashboard-feature-links"><Link href="/documents"><span>▤</span><b>AI Document Studio</b><small>Create reports, emails, articles and export drafts.</small><i>↗</i></Link><Link href="/images"><span>▧</span><b>AI Image Studio</b><small>Generate visuals from text prompts.</small><i>↗</i></Link><Link href="/documents/pdf"><span>▤</span><b>AI PDF Assistant</b><small>Upload documents, summarize and ask questions.</small><i>↗</i></Link><Link href="/chat"><span>✦</span><b>Open AI Chat</b><small>Continue a conversation with your AI assistant.</small><i>↗</i></Link><Link href="/prompts"><span>✧</span><b>Explore prompt templates</b><small>Start faster with ready-made prompts.</small><i>↗</i></Link></section>
 
