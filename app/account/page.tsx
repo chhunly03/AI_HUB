@@ -14,7 +14,7 @@ function friendlyAuthError(message: string) {
   if (text.includes('user already registered')) return 'An account already exists for this email. Try signing in instead.';
   if (text.includes('password should be at least')) return 'Your password is too short. Use at least 6 characters.';
   if (text.includes('rate limit')) return 'Too many attempts. Please wait a little while and try again.';
-  if (text.includes('fetch failed') || text.includes('failed to fetch') || text.includes('network')) return 'Could not reach the sign-in service. Check your internet connection and try again.';
+  if (text.includes('fetch failed') || text.includes('failed to fetch') || text.includes('network') || text.includes('load failed')) return 'SparkTools could not connect to Supabase. This is usually a website configuration or service-connection issue. The site owner should check NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in the production environment, confirm the Supabase project is active, and then rebuild the site.';
   if (text.includes('redirect') || text.includes('not allowed')) return 'This website address is not allowed by Supabase yet. Add this site URL to Supabase Authentication → URL Configuration.';
   return message;
 }
@@ -32,7 +32,7 @@ export default function AccountPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!isSupabaseConfigured) { setAuthReady(true); return; }
+    if (!isSupabaseConfigured) { setError('Account sign-in is not configured on this website yet. The site owner needs to add the public Supabase URL and anon key to the production environment.'); setAuthReady(true); return; }
     let active = true;
     supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (!active) return;
@@ -120,11 +120,11 @@ export default function AccountPage() {
   return (
     <main>
       <nav className="nav wrap"><Link className="brand" href="/">✦ sparktools<span>.ai</span></Link><Link className="nav-link" href="/">Back to tools</Link></nav>
-      <section className="account-page">
+      <section className="account-page"><div className="account-intro"><span className="account-mark">✦</span><p className="eyebrow">YOUR PERSONAL WORKSPACE</p><h1>Keep your AI work in one place.</h1><p className="muted">Sign in to revisit saved responses, or create a free account to get started.</p></div>
         <div className="account-panel">
-          <p className="eyebrow">YOUR PERSONAL WORKSPACE</p>
-          <h1>{user ? 'Your account' : heading}</h1>
-          <p className="muted">{user ? user.email : mode === 'signup' ? 'Create an account to save your AI responses.' : mode === 'reset' ? 'Enter your account email and we will send you a reset link.' : mode === 'recovery' ? 'Use a new password for your account.' : 'Sign in to access your saved AI responses.'}</p>
+          <p className="eyebrow">{user ? 'ACCOUNT' : mode === 'signup' ? 'GET STARTED' : mode === 'reset' ? 'ACCOUNT RECOVERY' : 'WELCOME BACK'}</p>
+          <h2>{user ? 'Your account' : heading}</h2>
+          <p className="muted account-description">{user ? user.email : mode === 'signup' ? 'A free account keeps your AI responses safe and easy to find.' : mode === 'reset' ? 'Enter your account email and we will send you a secure reset link.' : mode === 'recovery' ? 'Choose a new password for your account.' : 'Sign in to continue to your personal workspace.'}</p>
           {!authReady && <p className="muted" role="status">Checking your session…</p>}
           {!user && authReady && <form className="account-form" onSubmit={submitAuth}>
             {!isSupabaseConfigured && <p className="error">Supabase is not configured. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to your environment.</p>}
@@ -137,11 +137,11 @@ export default function AccountPage() {
               {mode === 'reset' && <button type="button" disabled={busy} onClick={() => { setMode('signin'); setError(''); setMessage(''); }}>Back to sign in</button>}
               {mode === 'recovery' && <button type="button" disabled={busy} onClick={() => { setMode('signin'); setError(''); setMessage(''); }}>Cancel</button>}
             </div>
-            {mode === 'signin' && <div className="account-row"><button type="button" disabled={busy} onClick={() => { setMode('reset'); setError(''); setMessage(''); }}>Forgot password?</button><button type="button" disabled={busy} onClick={resendConfirmation}>Resend confirmation email</button></div>}
+            {mode === 'signin' && <div className="account-links"><button type="button" disabled={busy} onClick={() => { setMode('reset'); setError(''); setMessage(''); }}>Forgot password?</button><button type="button" disabled={busy} onClick={resendConfirmation}>Resend confirmation email</button></div>}
           </form>}
           {user && <div className="account-row"><span className="plan-pill">FREE PLAN</span><button type="button" onClick={async () => { const { error: signoutError } = await supabase.auth.signOut(); if (signoutError) setError(friendlyAuthError(signoutError.message)); else { setMessage('Signed out successfully.'); setError(''); } }}>Sign out</button></div>}
-          {error && <p className="error account-message" role="alert">{error}</p>}
-          {message && <p className="account-message" role="status">{message}</p>}
+          {error && <div className="account-alert" role="alert"><b>We couldn’t complete that request</b><p>{error}</p></div>}
+          {message && <p className="account-success" role="status">{message}</p>}
         </div>
         {user && <div className="account-panel"><p className="eyebrow">PRIVATE TO YOU</p><h2>Saved AI responses</h2>{items.length === 0 ? <p className="muted">No saved responses yet. Generate an answer while signed in and it will appear here.</p> : items.map(item => <article className="history-row" key={item.id}><div><b>{item.tool}</b><p>{item.prompt}</p><small>{new Date(item.created_at).toLocaleString()}</small><details><summary>View response</summary><p>{item.result}</p></details></div><button type="button" onClick={() => deleteItem(item.id)}>Delete</button></article>)}</div>}
       </section>
