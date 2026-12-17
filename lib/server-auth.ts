@@ -1,0 +1,120 @@
+import 'server-only';
+
+import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { cookies } from 'next/headers';
+
+const scrypt = promisify(scryptCallback);
+const COOKIE_NAME = 'sparktools_session';
+const SESSION_DAYS = 30;
+
+let db: SupabaseClient | undefined;
+
+function getDb() {
+  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error('Server auth is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
+  if (!db) db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+  return db;
+}
+
+function hashToken(token: string) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+async function hashPassword(password: string) {
+  const salt = randomBytes(16);
+  const derived = await scrypt(password, salt, 64, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }) as Buffer;
+  return `scrypt:${salt.toString('hex')}:${derived.toString('hex')}`;
+}
+
+async function verifyPassword(password: string, encoded: string) {
+  const [scheme, saltHex, hashHex] = encoded.split(':');
+  if (scheme !== 'scrypt' || !saltHex || !hashHex) return false;
+  try {
+    const expected = Buffer.from(hashHex, 'hex');
+    const actual = await scrypt(password, Buffer.from(saltHex, 'hex'), expected.length, {
+      N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024
+    }) as Buffer;
+    return expected.length === actual.length && timingSafeEqual(expected, actual);
+  } catch {
+    return false;
+  }
+}
+
+async function createSession(userId: string) {
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const { error } = await getDb().from('app_sessions').insert({
+    user_id: userId, token_hash: hashToken(token), expires_at: expiresAt
+  });
+  if (error) throw error;
+  const jar = await cookies();
+  jar.set(COOKIE_NAME, token, {
+    httpOnly: true, secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax', path: '/', expires: new Date(expiresAt)
+  });
+}
+
+export async function registerWithPassword(emailInput: string, password: string) {
+  const email = emailInput.trim().toLowerCase();
+  const passwordHash = await hashPassword(password);
+  const { data, error } = await getDb().from('app_users')
+    .insert({ email, password_hash: passwordHash })
+    .select('id,email')
+    .single();
+  if (error) {
+    if (error.code === '23505') throw new Error('An account with this email already exists.');
+    throw error;
+  }
+  await createSession(data.id);
+  return { id: data.id, email: data.email };
+}
+
+export async function loginWithPassword(emailInput: string, password: string) {
+  const email = emailInput.trim().toLowerCase();
+  const { data, error } = await getDb().from('app_users')
+    .select('id,email,password_hash')
+    .eq('email', email)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data?.password_hash || !(await verifyPassword(password, data.password_hash))) {
+    throw new Error('Email or password is incorrect.');
+  }
+  await createSession(data.id);
+  return { id: data.id, email: data.email };
+}
+
+export async function getCurrentUser() {
+  const jar = await cookies();
+  const token = jar.get(COOKIE_NAME)?.value;
+  if (!token) return null;
+  const { data, error } = await getDb().from('app_sessions')
+    .select('user_id,expires_at,app_users(id,email)')
+    .eq('token_hash', hashToken(token))
+    .gt('expires_at', new Date().toISOString())
+    .maybeSingle();
+  if (error || !data) return null;
+  const user = Array.isArray(data.app_users) ? data.app_users[0] : data.app_users;
+  if (!user) return null;
+  return { id: user.id as string, email: user.email as string };
+}
+
+export async function destroyCurrentSession() {
+  const jar = await cookies();
+  const token = jar.get(COOKIE_NAME)?.value;
+  if (token) {
+    await getDb().from('app_sessions').delete().eq('token_hash', hashToken(token));
+  }
+  jar.set(COOKIE_NAME, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
+}
+
+export async function saveGenerationForCurrentUser(tool: string, prompt: string, result: string) {
+  const user = await getCurrentUser();
+  if (!user) return;
+  const { error } = await getDb().from('ai_generations').insert({
+    user_id: user.id, tool, prompt, result: result.slice(0, 30000)
+  });
+  if (error) console.error('Could not save generation history:', error);
+}
