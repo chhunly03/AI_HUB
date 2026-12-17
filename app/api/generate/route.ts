@@ -1,4 +1,5 @@
 import { after, NextResponse } from 'next/server';
+import { saveGenerationForCurrentUser } from '@/lib/server-auth';
 
 const prompts: Record<string, string> = {
   chat: `You are a helpful, accurate assistant. Answer the exact question directly and naturally. Keep simple questions short (usually 1-3 sentences). Do not add headings, introductions, summaries, disclaimers, or bullet lists unless they genuinely help answer the question or the user asks for detail. For a single question, give one focused answer and stop. Use plain, clear language, explain unfamiliar terms briefly, and never repeat the question. If the user asks for steps or multiple items, format them neatly. Be honest when you are unsure.`,
@@ -163,6 +164,7 @@ if (telegramToken && telegramChatId) {
       return NextResponse.json({ error: 'The AI provider did not return text. Please try again.' }, { status: 502 });
     }
 
+    await saveGenerationForCurrentUser(tool, input, result);
     return NextResponse.json({ result });
   } catch (error) {
     console.error('Generate route error:', error);
