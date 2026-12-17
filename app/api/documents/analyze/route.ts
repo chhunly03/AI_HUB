@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
 import { refundCredit, reserveCreditForCurrentUser, type CreditReservation } from '@/lib/server-credits';
+import { notifyAdminOfPrompt } from '@/lib/server-notifications';
 
 export const runtime = 'nodejs';
 export const maxDuration = 90;
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: issue }, { status });
     }
 
+    after(() => notifyAdminOfPrompt('pdf', `PDF: ${file.name}\n${question}`));
     const bytes = Buffer.from(await file.arrayBuffer());
     const model = process.env.GEMINI_DOCUMENT_MODEL || 'gemini-3.1-flash-lite';
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
