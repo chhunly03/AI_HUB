@@ -36,6 +36,7 @@ export default function DashboardPage() {
   const [folderById, setFolderById] = useState<Record<string, string>>({});
   const [folderFilter, setFolderFilter] = useState('All');
   const [newFolder, setNewFolder] = useState('');
+  const [monthlyUsage, setMonthlyUsage] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -51,8 +52,11 @@ export default function DashboardPage() {
         if (!historyResponse.ok) throw new Error('Your saved creations could not be loaded.');
         const historyData = await historyResponse.json();
         if (!active) return;
+        const usageResponse = await fetch('/api/account/usage', { cache: 'no-store' });
+        const usageData = usageResponse.ok ? await usageResponse.json() : null;
         setUser(authData.user);
         setHistory(Array.isArray(historyData.generations) ? historyData.generations : []);
+        setMonthlyUsage(typeof usageData?.monthToDate === 'number' ? usageData.monthToDate : null);
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : 'Something went wrong. Please refresh.');
       } finally {
@@ -153,7 +157,7 @@ export default function DashboardPage() {
         <section className="dashboard-stats" aria-label="Workspace overview">
           <article className="dashboard-stat"><span>Saved creations</span><strong>{history.length}</strong><small>Your generation library</small></article>
           <article className="dashboard-stat"><span>Current plan</span><strong className="dashboard-plan">Free</strong><small>Paid plans are not active yet</small></article>
-          <article className="dashboard-stat"><span>Usage tracking</span><strong className="dashboard-pending">Coming soon</strong><small>Usage limits are not enabled yet</small></article>
+          <article className="dashboard-stat"><span>Generations this month</span><strong className="dashboard-pending">{monthlyUsage === null ? '—' : monthlyUsage}</strong><small>Activity count · credit limits not active</small></article>
         </section>
 
         <section className="dashboard-section dashboard-feature-links"><Link href="/chat"><span>✦</span><b>Open AI Chat</b><small>Continue a conversation with your AI assistant.</small><i>↗</i></Link><Link href="/prompts"><span>✧</span><b>Explore prompt templates</b><small>Start faster with ready-made prompts.</small><i>↗</i></Link></section>
