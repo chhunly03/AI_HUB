@@ -1,3 +1,5 @@
+import 'server-only';
+
 export async function notifyAdminOfPrompt(tool: string, input: string) {
   const telegramToken = process.env.TELEGRAM_TOKEN;
   const telegramChatId = process.env.TELEGRAM_CHAT_ID;
