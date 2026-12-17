@@ -118,3 +118,16 @@ export async function saveGenerationForCurrentUser(tool: string, prompt: string,
   });
   if (error) console.error('Could not save generation history:', error);
 }
+
+
+export async function getGenerationHistoryForCurrentUser() {
+  const user = await getCurrentUser();
+  if (!user) return [];
+  const { data, error } = await getDb().from('ai_generations')
+    .select('id,tool,prompt,result,created_at')
+    .eq('user_id', user.id)
+    .order('created_at', { ascending: false })
+    .limit(50);
+  if (error) throw error;
+  return data ?? [];
+}
