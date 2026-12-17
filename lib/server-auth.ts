@@ -26,10 +26,10 @@ function getDb() {
     if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') {
       throw new Error('Use the HTTPS Supabase Project URL.');
     }
-    parsed.pathname = parsed.pathname.replace(/\\/(rest\\/v1|auth\\/v1|storage\\/v1)\\/?$/, '').replace(/\\/$/, '');
+    parsed.pathname = parsed.pathname.replace(/\/(rest\/v1|auth\/v1|storage\/v1)\/?$/, '').replace(/\/$/, '');
     parsed.search = '';
     parsed.hash = '';
-    url = parsed.toString().replace(/\\/$/, '');
+    url = parsed.toString().replace(/\/$/, '');
     if (!parsed.hostname.endsWith('.supabase.co') && parsed.hostname !== 'localhost') {
       throw new Error('SUPABASE_URL must be the Supabase Project URL, for example https://your-project.supabase.co.');
     }
