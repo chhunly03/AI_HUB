@@ -30,7 +30,8 @@ export async function GET() {
       subscriptionStatus: credits.status,
       monthlyCredits: credits.monthly_credits,
       creditsRemaining: credits.credits_remaining,
-      limitsActive: true
+      limitsActive: true,
+      billingPortalAvailable: credits.provider === 'paddle' && Boolean(credits.provider_customer_id)
     });
   } catch (error) {
     console.error('Usage overview error:', error);
