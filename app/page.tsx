@@ -174,7 +174,7 @@ export default function Home() {
             {loading && <p className="loading-note" role="status">Your answer is on its way. This may take a few seconds.</p>}
             {error && <p className="error" role="alert">{error}</p>}
             {result && <section ref={resultRef} className="result" aria-live="polite">
-              <div className="result-title"><span>✦ Your result</span><button onClick={async () => { try { await navigator.clipboard.writeText(result); setCopied(true); } catch { setError('Unable to copy automatically. Please select and copy the response.'); } }}>{copied ? 'Copied ✓' : 'Copy'}</button></div>
+              <div className="result-title"><span>✦ AI response</span><button onClick={async () => { try { await navigator.clipboard.writeText(result); setCopied(true); } catch { setError('Unable to copy automatically. Please select and copy the response.'); } }}>{copied ? 'Copied ✓' : 'Copy'}</button></div>
               <FormattedResponse content={result}/>
             </section>}
           </div>
