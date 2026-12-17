@@ -6,7 +6,7 @@ const plans = [
     price: '$0',
     cadence: 'forever',
     description: 'Explore useful AI tools and get started at your own pace.',
-    features: ['Core AI writing and productivity tools', 'Personal account and saved history', 'Starter usage allowance'],
+    features: ['100 AI credits each month', 'Core AI writing and productivity tools', 'Personal account and saved history'],
     action: 'Start for free',
     href: '/account',
     featured: false,
@@ -16,7 +16,7 @@ const plans = [
     price: '$9.99',
     cadence: 'per month · proposed',
     description: 'For people who use AI regularly to learn, create and get work done.',
-    features: ['Higher monthly AI usage allowance', 'Expanded creative and document tools', 'More saved work and history', 'Faster support'],
+    features: ['2,000 AI credits each month', 'Expanded creative and document tools', 'More saved work and history', 'Faster support'],
     action: 'Pro plan coming soon',
     href: '/account',
     featured: true,
@@ -26,7 +26,7 @@ const plans = [
     price: '$24.99',
     cadence: 'per month · proposed',
     description: 'For teams and growing businesses that rely on AI every day.',
-    features: ['Larger shared usage allowance', 'Business-focused workflows', 'Team workspace features planned', 'Priority support'],
+    features: ['6,000 AI credits each month', 'Business-focused workflows', 'Team workspace features planned', 'Priority support'],
     action: 'Business plan coming soon',
     href: '/account',
     featured: false,
@@ -52,7 +52,7 @@ export default function PricingPage() {
         <p className="eyebrow">SIMPLE PLANS, MORE POSSIBILITIES</p>
         <h1>Make room for <span>more.</span></h1>
         <p>Start free. Upgrade when you need more room to create, explore and get things done with AI.</p>
-        <div className="pricing-note">Paid subscriptions are not available yet. Prices below are planning examples, not offers or active billing.</div>
+        <div className="pricing-note">Credit allowances are configured in the application. Paid checkout is not connected; Pro and Business prices are planning examples, not active offers or billing.</div>
       </header>
       <section className="pricing-grid wrap" aria-label="Subscription plans">
         {plans.map((plan) => (
