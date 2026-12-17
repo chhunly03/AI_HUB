@@ -384,3 +384,25 @@ html[data-theme="dark"] .image-studio-art b{color:#f2efff}
 html[data-theme="dark"] .image-studio-art small{color:#aaa5bd}
 @media(max-width:760px){.doc-studio-grid,.image-studio-preview{grid-template-columns:1fr}.doc-output{min-height:380px}.doc-empty,.doc-result{min-height:250px}.image-studio-art{min-height:240px}}
 @media(max-width:480px){.doc-brief,.doc-output{padding:16px}.doc-output-head{align-items:flex-start;flex-direction:column}.doc-mode-grid{grid-template-columns:1fr 1fr}}
+
+
+/* Subscription, credit and admin billing controls */
+.admin-billing-panel{margin-top:26px;padding:22px;background:var(--surface);border:1px solid var(--line);border-radius:15px;box-shadow:0 12px 35px #31255b08}
+.admin-billing-panel>.eyebrow{margin:0 0 7px}
+.admin-billing-panel h2{margin:0 0 18px;font:800 22px Manrope,sans-serif}
+.admin-billing-panel label{display:block;margin:0 0 7px;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:1px}
+.admin-billing-panel select,.admin-billing-panel input{width:100%;min-width:0;min-height:40px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:12px 'DM Sans',sans-serif}
+.admin-current-plan{margin:12px 0 18px;color:var(--muted);font-size:12px}
+.admin-current-plan b{color:var(--purple);text-transform:capitalize}
+.admin-control-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+.admin-action-button{padding:11px 15px;border:0;border-radius:9px;background:var(--purple);color:#fff;font:700 12px 'DM Sans',sans-serif;cursor:pointer}
+.admin-action-button:disabled{opacity:.5;cursor:not-allowed}
+.admin-action-button.secondary{background:var(--surface-soft);border:1px solid var(--line);color:var(--purple)}
+.admin-credit-adjust{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
+.admin-credit-adjust h3{margin:0;font:700 15px Manrope,sans-serif}
+.admin-success{padding:10px 12px;border-radius:8px;background:#eaf8f0;color:#176b3a;font-size:12px}
+html[data-theme="dark"] .admin-billing-panel{background:var(--surface);border-color:var(--line)}
+html[data-theme="dark"] .admin-billing-panel select,html[data-theme="dark"] .admin-billing-panel input{background:#191722;border-color:var(--line);color:var(--ink)}
+html[data-theme="dark"] .admin-action-button.secondary{background:var(--surface-soft);border-color:var(--line);color:#c4b6ff}
+html[data-theme="dark"] .admin-success{background:#173526;color:#9de1b6}
+@media(max-width:560px){.admin-billing-panel{padding:16px}.admin-control-grid{grid-template-columns:1fr}.admin-wrap .dashboard-stats{grid-template-columns:1fr}}
