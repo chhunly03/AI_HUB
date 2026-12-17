@@ -168,3 +168,37 @@ revoke all on function public.admin_adjust_ai_credits(uuid, integer, text) from 
 grant execute on function public.reserve_ai_credit(uuid, uuid) to service_role;
 grant execute on function public.refund_ai_credit(uuid, uuid) to service_role;
 grant execute on function public.admin_adjust_ai_credits(uuid, integer, text) to service_role;
+
+
+create or replace function public.admin_set_ai_plan(p_user_id uuid, p_plan text, p_status text default 'active')
+returns table(plan text, status text, monthly_credits integer, credits_remaining integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  entitlement public.app_entitlements%rowtype;
+  allowance integer;
+begin
+  if p_plan not in ('free','pro','business') or p_status not in ('active','past_due','cancelled','suspended') then
+    raise exception 'Invalid plan or subscription status';
+  end if;
+  allowance := case p_plan when 'free' then 100 when 'pro' then 2000 when 'business' then 6000 end;
+  insert into public.app_entitlements(user_id) values (p_user_id) on conflict (user_id) do nothing;
+  update public.app_entitlements
+    set plan = p_plan,
+        status = p_status,
+        monthly_credits = allowance,
+        credits_remaining = case when p_status = 'active' then allowance else credits_remaining end,
+        period_start = date_trunc('month', now()),
+        period_end = date_trunc('month', now()) + interval '1 month',
+        updated_at = now()
+    where user_id = p_user_id
+    returning * into entitlement;
+  insert into public.credit_transactions(user_id, amount, balance_after, kind, description)
+  values (p_user_id, entitlement.credits_remaining, entitlement.credits_remaining, 'admin_adjustment', 'Admin plan assignment: ' || p_plan || ' (' || p_status || ')');
+  return query select entitlement.plan, entitlement.status, entitlement.monthly_credits, entitlement.credits_remaining;
+end;
+$$;
+revoke all on function public.admin_set_ai_plan(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.admin_set_ai_plan(uuid, text, text) to service_role;
