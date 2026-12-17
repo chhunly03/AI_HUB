@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 const tools = [
   { id: 'chat', name: 'AI Chat', icon: '✦', description: 'Ask questions and explore ideas.' },
@@ -113,6 +113,12 @@ export default function Home() {
   const [copied, setCopied] = useState(false);
   const resultRef = useRef<HTMLElement>(null);
   const requestInFlight = useRef(false);
+
+  useEffect(() => {
+    const requestedTool = new URLSearchParams(window.location.search).get('tool');
+    const matchingTool = tools.find(tool => tool.id === requestedTool);
+    if (matchingTool) setActive(matchingTool);
+  }, []);
 
   async function generate() {
     const prompt = input.trim();
