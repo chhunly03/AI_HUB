@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import ThemeToggle from '@/components/theme-toggle';
 
 type User = { id: string; email: string };
 type Generation = { id: string; tool: string; prompt: string; result: string; created_at: string };
@@ -30,6 +31,11 @@ export default function DashboardPage() {
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [folders, setFolders] = useState<string[]>(['Unsorted']);
+  const [folderById, setFolderById] = useState<Record<string, string>>({});
+  const [folderFilter, setFolderFilter] = useState('All');
+  const [newFolder, setNewFolder] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -57,11 +63,56 @@ export default function DashboardPage() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    try {
+      setFavorites(JSON.parse(localStorage.getItem('sparktools-favorites') || '[]'));
+      setFolders(JSON.parse(localStorage.getItem('sparktools-folders') || '["Unsorted"]'));
+      setFolderById(JSON.parse(localStorage.getItem('sparktools-item-folders') || '{}'));
+    } catch { /* Keep defaults if local preferences are unavailable. */ }
+  }, []);
+
   const filteredHistory = useMemo(
-    () => history.filter(item => `${item.tool} ${item.prompt} ${item.result}`.toLowerCase().includes(search.trim().toLowerCase())),
-    [history, search]
+    () => history.filter(item => {
+      const matchesSearch = `${item.tool} ${item.prompt} ${item.result}`.toLowerCase().includes(search.trim().toLowerCase());
+      const matchesFolder = folderFilter === 'All' || (folderFilter === 'Favorites' ? favorites.includes(item.id) : (folderById[item.id] || 'Unsorted') === folderFilter);
+      return matchesSearch && matchesFolder;
+    }),
+    [history, search, folderFilter, favorites, folderById]
   );
   const visibleHistory = showAll ? filteredHistory : filteredHistory.slice(0, 6);
+
+  function toggleFavorite(id: string) {
+    const next = favorites.includes(id) ? favorites.filter(value => value !== id) : [...favorites, id];
+    setFavorites(next);
+    localStorage.setItem('sparktools-favorites', JSON.stringify(next));
+  }
+
+  function assignFolder(id: string, folder: string) {
+    const next = { ...folderById, [id]: folder };
+    setFolderById(next);
+    localStorage.setItem('sparktools-item-folders', JSON.stringify(next));
+  }
+
+  function addFolder() {
+    const name = newFolder.trim().slice(0, 32);
+    if (!name || folders.some(folder => folder.toLowerCase() === name.toLowerCase())) return;
+    const next = [...folders, name];
+    setFolders(next);
+    localStorage.setItem('sparktools-folders', JSON.stringify(next));
+    setFolderFilter(name);
+    setNewFolder('');
+  }
+
+  function exportResult(item: Generation) {
+    const text = `${item.tool}\n${dateLabel(item.created_at)}\n\nPrompt\n${item.prompt}\n\nResult\n${item.result}\n`;
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `sparktools-${item.tool.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${item.id.slice(0, 8)}.txt`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
 
   async function copyResult(item: Generation) {
     try {
@@ -88,7 +139,7 @@ export default function DashboardPage() {
     <main className="dashboard-page">
       <nav className="nav wrap dashboard-nav">
         <Link className="brand" href="/">✦ sparktools<span>.ai</span></Link>
-        <div className="dashboard-nav-actions"><Link href="/">AI studio</Link><Link href="/pricing">Plans</Link><button onClick={signOut}>Sign out</button></div>
+        <div className="dashboard-nav-actions"><Link href="/chat">AI chat</Link><Link href="/prompts">Prompts</Link><Link href="/">AI studio</Link><Link href="/pricing">Plans</Link><ThemeToggle /><button onClick={signOut}>Sign out</button></div>
       </nav>
 
       <div className="dashboard-wrap">
@@ -105,6 +156,8 @@ export default function DashboardPage() {
           <article className="dashboard-stat"><span>Usage tracking</span><strong className="dashboard-pending">Coming soon</strong><small>Usage limits are not enabled yet</small></article>
         </section>
 
+        <section className="dashboard-section dashboard-feature-links"><Link href="/chat"><span>✦</span><b>Open AI Chat</b><small>Continue a conversation with your AI assistant.</small><i>↗</i></Link><Link href="/prompts"><span>✧</span><b>Explore prompt templates</b><small>Start faster with ready-made prompts.</small><i>↗</i></Link></section>
+
         <section className="dashboard-section">
           <div className="dashboard-section-head"><div><p className="eyebrow">GET STARTED</p><h2>What would you like to make?</h2></div><Link href="/#tools">Explore all tools ↗</Link></div>
           <div className="dashboard-tools">{toolLinks.map(tool => <Link href={`/?tool=${tool.id}#tools`} className="dashboard-tool" key={tool.id}><span>{tool.icon}</span><div><b>{tool.name}</b><small>{tool.description}</small></div><i>↗</i></Link>)}</div>
@@ -112,8 +165,8 @@ export default function DashboardPage() {
 
         <section className="dashboard-section dashboard-history">
           <div className="dashboard-section-head"><div><p className="eyebrow">YOUR LIBRARY</p><h2>Recent creations</h2><p className="dashboard-library-subtitle">Search, revisit or copy something you have made.</p></div><span>{history.length} saved</span></div>
-          {history.length > 0 && <label className="dashboard-search"><span>⌕</span><input value={search} onChange={event => { setSearch(event.target.value); setShowAll(false); }} placeholder="Search prompts and results…" aria-label="Search saved creations" />{search && <button type="button" onClick={() => setSearch('')}>Clear</button>}</label>}
-          {visibleHistory.length === 0 ? <div className="dashboard-empty"><span>✧</span><h3>{history.length ? 'No matching creations' : 'Your library is ready.'}</h3><p>{history.length ? 'Try another search term or clear your search.' : 'When you generate something while signed in, it will be saved here for your next visit.'}</p>{history.length === 0 && <Link className="dashboard-create" href="/?tool=chat#tools">Create your first result</Link>}</div> : <><div className="dashboard-creation-list">{visibleHistory.map(item => <article className="dashboard-creation" key={item.id}><div className="dashboard-creation-main"><div className="dashboard-creation-meta"><b>{item.tool}</b><time>{dateLabel(item.created_at)}</time></div><p className="dashboard-prompt">{item.prompt}</p><p className={expandedId === item.id ? 'dashboard-result-full' : 'dashboard-result-preview'}>{item.result}</p><button className="dashboard-expand" onClick={() => setExpandedId(expandedId === item.id ? '' : item.id)}>{expandedId === item.id ? 'Show less' : 'Read full result'}</button></div><button className="dashboard-copy" onClick={() => void copyResult(item)}>{copiedId === item.id ? 'Copied ✓' : 'Copy result'}</button></article>)}</div>{filteredHistory.length > 6 && <button className="dashboard-show-all" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show recent only' : `Show all ${filteredHistory.length} matching creations`}</button>}</>}
+          {history.length > 0 && <><div className="dashboard-library-controls"><div className="dashboard-folder-tabs">{['All','Favorites',...folders].map(folder => <button className={folderFilter === folder ? 'active' : ''} key={folder} onClick={() => { setFolderFilter(folder); setShowAll(false); }}>{folder === 'Favorites' ? '★ Favorites' : folder}</button>)}</div><form className="dashboard-new-folder" onSubmit={event => { event.preventDefault(); addFolder(); }}><input value={newFolder} onChange={event => setNewFolder(event.target.value)} placeholder="New folder name" maxLength={32} aria-label="New folder name"/><button disabled={!newFolder.trim()}>＋ Add folder</button></form></div><label className="dashboard-search"><span>⌕</span><input value={search} onChange={event => { setSearch(event.target.value); setShowAll(false); }} placeholder="Search prompts and results…" aria-label="Search saved creations" />{search && <button type="button" onClick={() => setSearch('')}>Clear</button>}</label></>}
+          {visibleHistory.length === 0 ? <div className="dashboard-empty"><span>✧</span><h3>{history.length ? 'No matching creations' : 'Your library is ready.'}</h3><p>{history.length ? 'Try another search term or clear your search.' : 'When you generate something while signed in, it will be saved here for your next visit.'}</p>{history.length === 0 && <Link className="dashboard-create" href="/?tool=chat#tools">Create your first result</Link>}</div> : <><div className="dashboard-creation-list">{visibleHistory.map(item => <article className="dashboard-creation" key={item.id}><div className="dashboard-creation-main"><div className="dashboard-creation-meta"><b>{item.tool}</b><time>{dateLabel(item.created_at)}</time></div><p className="dashboard-prompt">{item.prompt}</p><p className={expandedId === item.id ? 'dashboard-result-full' : 'dashboard-result-preview'}>{item.result}</p><button className="dashboard-expand" onClick={() => setExpandedId(expandedId === item.id ? '' : item.id)}>{expandedId === item.id ? 'Show less' : 'Read full result'}</button></div><div className="dashboard-item-actions"><button className="dashboard-favorite" onClick={() => toggleFavorite(item.id)}>{favorites.includes(item.id) ? '★ Saved' : '☆ Favorite'}</button><select aria-label="Choose folder" value={folderById[item.id] || 'Unsorted'} onChange={event => assignFolder(item.id, event.target.value)}>{folders.map(folder => <option key={folder} value={folder}>{folder}</option>)}</select><button className="dashboard-copy" onClick={() => void copyResult(item)}>{copiedId === item.id ? 'Copied ✓' : 'Copy'}</button><button className="dashboard-export" onClick={() => exportResult(item)}>Export .txt</button></div></article>)}</div>{filteredHistory.length > 6 && <button className="dashboard-show-all" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show recent only' : `Show all ${filteredHistory.length} matching creations`}</button>}</>}
         </section>
 
         <section className="dashboard-bottom">
