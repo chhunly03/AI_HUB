@@ -67,6 +67,16 @@ begin
   end if;
 
   if now() >= entitlement.period_end then
+    -- Free credits renew automatically. Paid plans must be renewed by a verified
+    -- payment event or an explicit administrator action; never silently renew paid access.
+    if entitlement.plan <> 'free' then
+      update public.app_entitlements
+        set status = 'past_due', credits_remaining = 0, updated_at = now()
+        where user_id = p_user_id
+        returning * into entitlement;
+      return query select false, entitlement.plan, entitlement.credits_remaining, entitlement.monthly_credits, 'subscription_expired';
+      return;
+    end if;
     grant_amount := entitlement.monthly_credits;
     update public.app_entitlements
       set credits_remaining = grant_amount,
