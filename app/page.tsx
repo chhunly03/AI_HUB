@@ -115,9 +115,12 @@ export default function Home() {
   const requestInFlight = useRef(false);
 
   useEffect(() => {
-    const requestedTool = new URLSearchParams(window.location.search).get('tool');
+    const params = new URLSearchParams(window.location.search);
+    const requestedTool = params.get('tool');
     const matchingTool = tools.find(tool => tool.id === requestedTool);
     if (matchingTool) setActive(matchingTool);
+    const template = params.get('template');
+    if (template) setInput(template);
   }, []);
 
   async function generate() {
