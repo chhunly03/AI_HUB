@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import ThemeToggle from '@/components/theme-toggle';
+import BillingPortalButton from '@/components/billing-portal-button';
 
 type User = { id: string; email: string };
 type Generation = { id: string; tool: string; prompt: string; result: string; created_at: string };
@@ -16,7 +17,8 @@ const toolLinks = [
   { id: 'ideas', name: 'Business Name Ideas', icon: '✧', description: 'Discover memorable brand names.' },
   { id: 'social', name: 'Social Media Assistant', icon: '◎', description: 'Plan posts and captions.' },
   { id: 'documents', name: 'Document Studio', icon: '▤', description: 'Create and export useful documents.' },
-  { id: 'images', name: 'Image Studio', icon: '▧', description: 'Explore the upcoming AI image workspace.' }
+  { id: 'images', name: 'Image Studio', icon: '▧', description: 'Generate visuals from text prompts.' },
+  { id: 'pdf', name: 'PDF Assistant', icon: '▤', description: 'Upload a PDF and ask questions.' }
 ];
 
 function dateLabel(value: string) {
@@ -165,7 +167,7 @@ export default function DashboardPage() {
           <article className="dashboard-stat"><span>Generations this month</span><strong className="dashboard-pending">{monthlyUsage === null ? '—' : monthlyUsage}</strong><small>Completed saved generations</small></article>
         </section>
 
-        <section className="dashboard-section dashboard-feature-links"><Link href="/documents"><span>▤</span><b>AI Document Studio</b><small>Create reports, emails, articles and export drafts.</small><i>↗</i></Link><Link href="/images"><span>▧</span><b>AI Image Studio</b><small>Explore the upcoming image creation workspace.</small><i>↗</i></Link><Link href="/chat"><span>✦</span><b>Open AI Chat</b><small>Continue a conversation with your AI assistant.</small><i>↗</i></Link><Link href="/prompts"><span>✧</span><b>Explore prompt templates</b><small>Start faster with ready-made prompts.</small><i>↗</i></Link></section>
+        <section className="dashboard-section dashboard-feature-links"><Link href="/documents"><span>▤</span><b>AI Document Studio</b><small>Create reports, emails, articles and export drafts.</small><i>↗</i></Link><Link href="/images"><span>▧</span><b>AI Image Studio</b><small>Generate visuals from text prompts.</small><i>↗</i></Link><Link href="/documents/pdf"><span>▤</span><b>AI PDF Assistant</b><small>Upload documents, summarize and ask questions.</small><i>↗</i></Link><Link href="/chat"><span>✦</span><b>Open AI Chat</b><small>Continue a conversation with your AI assistant.</small><i>↗</i></Link><Link href="/prompts"><span>✧</span><b>Explore prompt templates</b><small>Start faster with ready-made prompts.</small><i>↗</i></Link></section>
 
         <section className="dashboard-section">
           <div className="dashboard-section-head"><div><p className="eyebrow">GET STARTED</p><h2>What would you like to make?</h2></div><Link href="/#tools">Explore all tools ↗</Link></div>
