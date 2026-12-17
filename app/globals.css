@@ -67,3 +67,47 @@
 .account-panel .error{margin:0;padding:12px 14px}
 .history-row{align-items:flex-start}
 @media(max-width:560px){.account-page{width:calc(100% - 28px);margin:26px auto 52px}.account-panel{padding:22px 18px}.account-links{flex-direction:column;gap:8px}.account-row{align-items:stretch}.account-row button{flex:1}.account-intro h1{font-size:29px}}
+
+
+/* Simple, polished authentication flow */
+.auth-page{min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#f0edff 0%,#fbfaff 48%,#fbfaff 100%)}
+.auth-nav{height:78px}
+.auth-layout{width:min(100% - 36px,480px);margin:36px auto 80px}
+.auth-heading{text-align:center;margin:0 auto 26px;max-width:440px}
+.auth-logo{display:grid;place-items:center;width:50px;height:50px;margin:0 auto 16px;border-radius:16px;background:#7658e8;color:#fff;font-size:26px;box-shadow:0 8px 22px #7658e833}
+.auth-heading .eyebrow{margin:0 0 10px}
+.auth-heading h1{font:800 clamp(29px,5vw,38px)/1.14 Manrope,sans-serif;letter-spacing:-1.3px;margin:0 0 11px}
+.auth-heading>.muted{font-size:14px;margin:0}
+.auth-card{padding:32px;background:#fff;border:1px solid #e9e6f2;border-radius:20px;box-shadow:0 18px 55px #31255b12}
+.auth-card-head{margin-bottom:25px}
+.auth-card-head .eyebrow{margin:0 0 9px}
+.auth-card-head h2{font:800 25px/1.2 Manrope,sans-serif;letter-spacing:-.7px;margin:0 0 8px}
+.auth-card-head .muted{font-size:13px;margin:0}
+.auth-form{display:grid;gap:16px}
+.auth-field{display:grid;gap:8px;color:#39364c;font-size:13px;font-weight:700}
+.auth-field input{width:100%;height:51px;padding:0 15px;border:1px solid #e4e1ed;border-radius:11px;background:#fff;color:var(--ink);font:15px 'DM Sans',sans-serif;transition:border-color .15s,box-shadow .15s}
+.auth-field input::placeholder{color:#aaa7b7}
+.auth-field input:focus{outline:none;border-color:#9b88ef;box-shadow:0 0 0 4px #7658e81a}
+.auth-forgot{justify-self:end;margin-top:-8px;padding:2px 0;border:0;background:none;color:#6b55cb;font:600 12px 'DM Sans',sans-serif;cursor:pointer}
+.auth-submit{display:flex;justify-content:center;align-items:center;gap:10px;width:100%;min-height:51px;margin-top:2px;border:0;border-radius:11px;background:linear-gradient(135deg,#8065ec,#694ed5);color:#fff;font:700 15px 'DM Sans',sans-serif;box-shadow:0 7px 16px #7658e82b;cursor:pointer;transition:transform .15s,box-shadow .15s,opacity .15s}
+.auth-submit:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 10px 22px #7658e83b}
+.auth-submit:disabled{opacity:.65;cursor:wait}
+.auth-spinner{width:15px;height:15px;border:2px solid #ffffff70;border-top-color:#fff;border-radius:50%;animation:auth-spin .7s linear infinite}
+@keyframes auth-spin{to{transform:rotate(360deg)}}
+.auth-switch{margin:3px 0 0;text-align:center;color:var(--muted);font-size:13px}
+.auth-switch button{padding:0;border:0;background:none;color:#6650c7;font:700 13px 'DM Sans',sans-serif;cursor:pointer}
+.auth-resend{justify-self:center;border:0;background:none;color:#77758b;font:500 12px 'DM Sans',sans-serif;cursor:pointer}
+.auth-resend:hover,.auth-switch button:hover,.auth-forgot:hover{text-decoration:underline}
+.auth-privacy{margin:22px 0 0;padding-top:16px;border-top:1px solid #f0eef5;text-align:center;color:#9693a3;font-size:11px;line-height:1.5}
+.auth-loading{margin:0;padding:12px;border-radius:10px;background:#f7f5ff;color:#6b55cb;text-align:center;font-size:13px}
+.auth-account-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.auth-secondary{padding:10px 14px;border:1px solid var(--line);border-radius:9px;background:white;color:var(--ink);font:600 13px 'DM Sans',sans-serif;cursor:pointer}
+.auth-history{margin-top:28px;padding-top:22px;border-top:1px solid var(--line)}
+.auth-history-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+.auth-history-heading h3{margin:0;font:700 17px Manrope,sans-serif}
+.auth-history-heading span{color:var(--muted);font-size:12px}
+.auth-history>.muted{font-size:13px}
+.auth-history .history-row:last-child{border-bottom:1px solid var(--line)}
+.auth-card .account-alert{margin-top:16px}
+.auth-card .account-success{margin-top:16px}
+@media(max-width:560px){.auth-nav{height:66px}.auth-layout{width:calc(100% - 28px);margin:22px auto 50px}.auth-card{padding:24px 19px;border-radius:17px}.auth-heading h1{font-size:30px}.auth-privacy{margin-top:18px}}
