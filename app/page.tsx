@@ -1,7 +1,6 @@
 'use client';
 
 import { useRef, useState, type ReactNode } from 'react';
-import { createBrowserSupabase } from '../lib/supabase-browser';
 
 const tools = [
   { id: 'chat', name: 'AI Chat', icon: '✦', description: 'Ask questions and explore ideas.' },
@@ -112,7 +111,6 @@ export default function Home() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [supabase] = useState(() => createBrowserSupabase());
   const resultRef = useRef<HTMLElement>(null);
   const requestInFlight = useRef(false);
 
@@ -143,12 +141,7 @@ export default function Home() {
       setInput('');
       window.requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
 
-      // Saving history is optional and must never delay or fail a successful AI response.
-      void supabase.auth.getSession().then(({ data: sessionData }) => {
-        const userId = sessionData.session?.user?.id;
-        if (!userId) return;
-        return supabase.from('ai_generations').insert({ user_id: userId, tool: selectedTool, prompt, result: generatedText });
-      }).catch(saveError => console.warn('Could not save AI history:', saveError));
+
     } catch (e) {
       setError(e instanceof Error && e.name === 'AbortError'
         ? 'This request took too long. Please try again.'
@@ -164,7 +157,7 @@ export default function Home() {
     <main>
       <nav className="nav wrap">
         <a className="brand" href="#">✦ sparktools<span>.ai</span></a>
-        <div className="nav-actions"><a className="nav-link" href="#tools">Explore tools</a><a className="nav-link" href="/account">My workspace</a></div>
+        <div className="nav-actions"><a className="nav-link" href="#tools">Explore tools</a></div>
       </nav>
 
       <header className="hero wrap">
