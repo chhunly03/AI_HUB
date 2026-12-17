@@ -34,7 +34,9 @@ export async function reserveCreditForCurrentUser(): Promise<CreditReservation |
   if (!row?.allowed) {
     const issue = row?.reason === 'insufficient_credits'
       ? 'You have used all your monthly AI credits. Upgrade your plan or wait for your monthly renewal.'
-      : 'Your subscription is not active. Please contact support.';
+      : row?.reason === 'subscription_expired'
+        ? 'Your paid subscription period has ended. Renew your plan to continue generating.'
+        : 'Your subscription is not active. Please contact support.';
     const error = new Error(issue);
     (error as Error & { code?: string; creditsRemaining?: number }).code = row?.reason || 'credit_denied';
     (error as Error & { code?: string; creditsRemaining?: number }).creditsRemaining = Number(row?.credits_remaining ?? 0);
