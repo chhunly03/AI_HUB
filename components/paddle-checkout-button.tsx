@@ -19,7 +19,6 @@ let paddleInitialized = false;
 export default function PaddleCheckoutButton({ plan, label }: { plan: Plan; label: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [ready, setReady] = useState(false);
 
   async function checkout() {
     if (busy) return;
@@ -38,7 +37,6 @@ export default function PaddleCheckoutButton({ plan, label }: { plan: Plan; labe
         if (config.environment === 'sandbox') window.Paddle.Environment.set('sandbox');
         window.Paddle.Initialize({ token: config.clientToken });
         paddleInitialized = true;
-        setReady(true);
       }
       window.Paddle.Checkout.open({
         items: [{ priceId, quantity: 1 }],
