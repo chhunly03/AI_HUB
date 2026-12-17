@@ -406,3 +406,22 @@ html[data-theme="dark"] .admin-billing-panel select,html[data-theme="dark"] .adm
 html[data-theme="dark"] .admin-action-button.secondary{background:var(--surface-soft);border-color:var(--line);color:#c4b6ff}
 html[data-theme="dark"] .admin-success{background:#173526;color:#9de1b6}
 @media(max-width:560px){.admin-billing-panel{padding:16px}.admin-control-grid{grid-template-columns:1fr}.admin-wrap .dashboard-stats{grid-template-columns:1fr}}
+
+
+/* Phase 1 AI tools and billing */
+.image-studio-workspace{display:grid;grid-template-columns:minmax(280px,.82fr) minmax(0,1.18fr);gap:22px;padding-bottom:70px;align-items:start}
+.image-prompt-panel,.image-result-panel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px;min-width:0}
+.image-prompt-panel label,.doc-brief input[type=file]+label{display:block;font-size:10px;font-weight:700;letter-spacing:1px;margin-bottom:10px}
+.image-prompt-panel textarea{width:100%;min-height:180px;resize:vertical;border:1px solid var(--line);border-radius:10px;padding:14px;font:14px/1.6 'DM Sans';color:var(--ink)}
+.image-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0}
+.image-controls label{margin:0}
+.image-controls select,.doc-brief input[type=file]{max-width:100%;border:1px solid var(--line);border-radius:8px;padding:10px;background:#fff;color:var(--ink)}
+.generated-image{display:block;width:100%;height:auto;max-height:760px;object-fit:contain;border-radius:12px;background:#f4f2fa}
+.image-download,.billing-portal-action button{border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--purple);padding:10px 13px;font-weight:700;cursor:pointer}
+.doc-brief input[type=file]{width:100%;margin:10px 0 18px}
+.pdf-file-name{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.billing-portal-action{margin:0 0 24px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:14px}
+.billing-portal-action small,.billing-inline-error{color:#b42335;font-size:12px}
+.billing-portal-action button:disabled{opacity:.6;cursor:wait}
+.billing-inline-error{margin:8px 0 0}
+@media(max-width:760px){.image-studio-workspace{grid-template-columns:1fr}.billing-portal-action{align-items:flex-start;flex-direction:column}}
