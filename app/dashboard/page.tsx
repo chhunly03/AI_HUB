@@ -7,12 +7,13 @@ type User = { id: string; email: string };
 type Generation = { id: string; tool: string; prompt: string; result: string; created_at: string };
 
 const toolLinks = [
-  { name: 'AI Chat', icon: '✦', description: 'Explore ideas and get answers.' },
-  { name: 'AI Writer', icon: '✍', description: 'Create polished written content.' },
-  { name: 'Email Generator', icon: '✉', description: 'Draft clear, professional emails.' },
-  { name: 'Text Summarizer', icon: '▤', description: 'Get the key points from long text.' },
-  { name: 'Translator', icon: '文', description: 'Translate while preserving tone.' },
-  { name: 'Social Media Assistant', icon: '◎', description: 'Plan posts and captions.' }
+  { id: 'chat', name: 'AI Chat', icon: '✦', description: 'Explore ideas and get answers.' },
+  { id: 'write', name: 'AI Writer', icon: '✍', description: 'Create polished written content.' },
+  { id: 'email', name: 'Email Generator', icon: '✉', description: 'Draft clear, professional emails.' },
+  { id: 'summarize', name: 'Text Summarizer', icon: '▤', description: 'Get the key points from long text.' },
+  { id: 'translate', name: 'Translator', icon: '文', description: 'Translate while preserving tone.' },
+  { id: 'ideas', name: 'Business Name Ideas', icon: '✧', description: 'Discover memorable brand names.' },
+  { id: 'social', name: 'Social Media Assistant', icon: '◎', description: 'Plan posts and captions.' }
 ];
 
 function dateLabel(value: string) {
@@ -26,6 +27,9 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState('');
+  const [search, setSearch] = useState('');
+  const [expandedId, setExpandedId] = useState('');
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -53,7 +57,11 @@ export default function DashboardPage() {
     return () => { active = false; };
   }, []);
 
-  const recent = useMemo(() => history.slice(0, 6), [history]);
+  const filteredHistory = useMemo(
+    () => history.filter(item => `${item.tool} ${item.prompt} ${item.result}`.toLowerCase().includes(search.trim().toLowerCase())),
+    [history, search]
+  );
+  const visibleHistory = showAll ? filteredHistory : filteredHistory.slice(0, 6);
 
   async function copyResult(item: Generation) {
     try {
@@ -74,7 +82,7 @@ export default function DashboardPage() {
     }
   }
 
-  if (loading) return <main className="dashboard-page"><div className="dashboard-loading">Loading your workspace…</div></main>;
+  if (loading) return <main className="dashboard-page"><div className="dashboard-loading"><span className="dashboard-loader" />Preparing your workspace…</div></main>;
 
   return (
     <main className="dashboard-page">
@@ -85,30 +93,31 @@ export default function DashboardPage() {
 
       <div className="dashboard-wrap">
         <header className="dashboard-welcome">
-          <div><p className="eyebrow">YOUR WORKSPACE</p><h1>Welcome back{user ? ',' : ''}<br /><span>{user?.email ?? 'creator'}.</span></h1><p className="muted">Your ideas, drafts and AI creations — all in one place.</p></div>
-          <Link className="dashboard-create" href="/">✦ Create something</Link>
+          <div><p className="eyebrow">YOUR WORKSPACE</p><h1>Welcome back,<br /><span>{user?.email ?? 'creator'}.</span></h1><p className="muted">A clear space for your ideas, drafts and AI creations.</p></div>
+          <Link className="dashboard-create" href="/?tool=chat#tools">✦ Create something</Link>
         </header>
 
         {error && <p className="dashboard-error" role="alert">{error}</p>}
 
         <section className="dashboard-stats" aria-label="Workspace overview">
-          <article className="dashboard-stat"><span>Saved creations</span><strong>{history.length}</strong><small>Your generation history</small></article>
-          <article className="dashboard-stat"><span>Current plan</span><strong className="dashboard-plan">Free</strong><small>Billing is not active yet</small></article>
-          <article className="dashboard-stat"><span>Usage tracking</span><strong className="dashboard-pending">Coming next</strong><small>No quota is currently displayed</small></article>
+          <article className="dashboard-stat"><span>Saved creations</span><strong>{history.length}</strong><small>Your generation library</small></article>
+          <article className="dashboard-stat"><span>Current plan</span><strong className="dashboard-plan">Free</strong><small>Paid plans are not active yet</small></article>
+          <article className="dashboard-stat"><span>Usage tracking</span><strong className="dashboard-pending">Coming soon</strong><small>Usage limits are not enabled yet</small></article>
         </section>
 
         <section className="dashboard-section">
-          <div className="dashboard-section-head"><div><p className="eyebrow">GET STARTED</p><h2>Pick up where inspiration starts.</h2></div><Link href="/">View all tools ↗</Link></div>
-          <div className="dashboard-tools">{toolLinks.map(tool => <Link href="/" className="dashboard-tool" key={tool.name}><span>{tool.icon}</span><div><b>{tool.name}</b><small>{tool.description}</small></div><i>↗</i></Link>)}</div>
+          <div className="dashboard-section-head"><div><p className="eyebrow">GET STARTED</p><h2>What would you like to make?</h2></div><Link href="/#tools">Explore all tools ↗</Link></div>
+          <div className="dashboard-tools">{toolLinks.map(tool => <Link href={`/?tool=${tool.id}#tools`} className="dashboard-tool" key={tool.id}><span>{tool.icon}</span><div><b>{tool.name}</b><small>{tool.description}</small></div><i>↗</i></Link>)}</div>
         </section>
 
         <section className="dashboard-section dashboard-history">
-          <div className="dashboard-section-head"><div><p className="eyebrow">YOUR LIBRARY</p><h2>Recent creations</h2></div><span>{history.length} saved</span></div>
-          {recent.length === 0 ? <div className="dashboard-empty"><span>✧</span><h3>Your library is ready.</h3><p>When you generate something while signed in, it will be saved here for your next visit.</p><Link className="dashboard-create" href="/">Create your first result</Link></div> : <div className="dashboard-creation-list">{recent.map(item => <article className="dashboard-creation" key={item.id}><div className="dashboard-creation-main"><div className="dashboard-creation-meta"><b>{item.tool}</b><time>{dateLabel(item.created_at)}</time></div><p className="dashboard-prompt">{item.prompt}</p><p className="dashboard-result-preview">{item.result}</p></div><button onClick={() => void copyResult(item)}>{copiedId === item.id ? 'Copied ✓' : 'Copy result'}</button></article>)}</div>}
+          <div className="dashboard-section-head"><div><p className="eyebrow">YOUR LIBRARY</p><h2>Recent creations</h2><p className="dashboard-library-subtitle">Search, revisit or copy something you have made.</p></div><span>{history.length} saved</span></div>
+          {history.length > 0 && <label className="dashboard-search"><span>⌕</span><input value={search} onChange={event => { setSearch(event.target.value); setShowAll(false); }} placeholder="Search prompts and results…" aria-label="Search saved creations" />{search && <button type="button" onClick={() => setSearch('')}>Clear</button>}</label>}
+          {visibleHistory.length === 0 ? <div className="dashboard-empty"><span>✧</span><h3>{history.length ? 'No matching creations' : 'Your library is ready.'}</h3><p>{history.length ? 'Try another search term or clear your search.' : 'When you generate something while signed in, it will be saved here for your next visit.'}</p>{history.length === 0 && <Link className="dashboard-create" href="/?tool=chat#tools">Create your first result</Link>}</div> : <><div className="dashboard-creation-list">{visibleHistory.map(item => <article className="dashboard-creation" key={item.id}><div className="dashboard-creation-main"><div className="dashboard-creation-meta"><b>{item.tool}</b><time>{dateLabel(item.created_at)}</time></div><p className="dashboard-prompt">{item.prompt}</p><p className={expandedId === item.id ? 'dashboard-result-full' : 'dashboard-result-preview'}>{item.result}</p><button className="dashboard-expand" onClick={() => setExpandedId(expandedId === item.id ? '' : item.id)}>{expandedId === item.id ? 'Show less' : 'Read full result'}</button></div><button className="dashboard-copy" onClick={() => void copyResult(item)}>{copiedId === item.id ? 'Copied ✓' : 'Copy result'}</button></article>)}</div>{filteredHistory.length > 6 && <button className="dashboard-show-all" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show recent only' : `Show all ${filteredHistory.length} matching creations`}</button>}</>}
         </section>
 
         <section className="dashboard-bottom">
-          <div><p className="eyebrow">ACCOUNT</p><h2>Everything is just getting started.</h2><p className="muted">Your account and saved creations are ready. Subscription billing, detailed usage limits and account recovery are planned next.</p></div>
+          <div><p className="eyebrow">YOUR ACCOUNT</p><h2>Your workspace, growing with you.</h2><p className="muted">Your account and saved creations are ready. Subscription billing, detailed usage limits and account recovery are planned next.</p></div>
           <Link href="/pricing">Explore plans ↗</Link>
         </section>
       </div>
