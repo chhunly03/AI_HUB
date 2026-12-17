@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type ReactNode } from 'react';
+import { createBrowserSupabase } from '../lib/supabase-browser';
 
 const tools = [
   { id: 'chat', name: 'AI Chat', icon: '✦', description: 'Ask questions and explore ideas.' },
@@ -111,6 +112,7 @@ export default function Home() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [supabase] = useState(() => createBrowserSupabase());
   const resultRef = useRef<HTMLElement>(null);
 
   async function generate() {
@@ -124,7 +126,12 @@ export default function Home() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Request failed.');
-      setResult(data.result || 'No response was generated.');
+      const generatedText = data.result || 'No response was generated.';
+      setResult(generatedText);
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData.session?.user) {
+        await supabase.from('ai_generations').insert({ user_id: sessionData.session.user.id, tool: active.id, prompt: input.trim(), result: generatedText });
+      }
       setInput('');
       setCopied(false);
       window.requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
@@ -137,7 +144,7 @@ export default function Home() {
     <main>
       <nav className="nav wrap">
         <a className="brand" href="#">✦ sparktools<span>.ai</span></a>
-        <div className="nav-actions"><a className="nav-link" href="#tools">Explore tools</a></div>
+        <div className="nav-actions"><a className="nav-link" href="#tools">Explore tools</a><a className="nav-link" href="/account">My workspace</a></div>
       </nav>
 
       <header className="hero wrap">
