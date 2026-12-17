@@ -62,7 +62,7 @@ export async function refundCredit(reservation: CreditReservation | null) {
 
 export async function getCreditSummary(userId: string) {
   const { data, error } = await database().from('app_entitlements')
-    .select('plan,status,monthly_credits,credits_remaining,period_start,period_end')
+    .select('plan,status,monthly_credits,credits_remaining,period_start,period_end,provider,provider_customer_id')
     .eq('user_id', userId)
     .maybeSingle();
   if (error) throw error;
