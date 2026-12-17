@@ -14,6 +14,7 @@ declare global {
 }
 
 type Plan = 'pro' | 'business';
+let paddleInitialized = false;
 
 export default function PaddleCheckoutButton({ plan, label }: { plan: Plan; label: string }) {
   const [busy, setBusy] = useState(false);
@@ -33,9 +34,10 @@ export default function PaddleCheckoutButton({ plan, label }: { plan: Plan; labe
       if (!config.enabled || !window.Paddle) throw new Error('Paid checkout is not ready. The administrator must finish Paddle setup.');
       const priceId = config.prices?.[plan];
       if (typeof priceId !== 'string' || !priceId.startsWith('pri_')) throw new Error('This plan does not have a valid Paddle price configured.');
-      if (!ready) {
+      if (!paddleInitialized) {
         if (config.environment === 'sandbox') window.Paddle.Environment.set('sandbox');
         window.Paddle.Initialize({ token: config.clientToken });
+        paddleInitialized = true;
         setReady(true);
       }
       window.Paddle.Checkout.open({
