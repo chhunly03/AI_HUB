@@ -114,30 +114,50 @@ export default function Home() {
   const [copied, setCopied] = useState(false);
   const [supabase] = useState(() => createBrowserSupabase());
   const resultRef = useRef<HTMLElement>(null);
+  const requestInFlight = useRef(false);
 
   async function generate() {
-    if (!input.trim()) return;
-    setLoading(true); setError(''); setResult('');
+    const prompt = input.trim();
+    const selectedTool = active.id;
+    if (!prompt || requestInFlight.current) return;
+    requestInFlight.current = true;
+    setLoading(true);
+    setError('');
+    setResult('');
+    setCopied(false);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 55000);
     try {
       const response = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tool: active.id, input })
+        body: JSON.stringify({ tool: selectedTool, input: prompt }),
+        signal: controller.signal,
+        cache: 'no-store'
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Request failed.');
-      const generatedText = data.result || 'No response was generated.';
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : `AI request failed (${response.status}). Please try again.`);
+      if (typeof data.result !== 'string' || !data.result.trim()) throw new Error('The AI returned an empty response. Please try again.');
+      const generatedText = data.result.trim();
       setResult(generatedText);
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (sessionData.session?.user) {
-        await supabase.from('ai_generations').insert({ user_id: sessionData.session.user.id, tool: active.id, prompt: input.trim(), result: generatedText });
-      }
       setInput('');
-      setCopied(false);
       window.requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+
+      // Saving history is optional and must never delay or fail a successful AI response.
+      void supabase.auth.getSession().then(({ data: sessionData }) => {
+        const userId = sessionData.session?.user?.id;
+        if (!userId) return;
+        return supabase.from('ai_generations').insert({ user_id: userId, tool: selectedTool, prompt, result: generatedText });
+      }).catch(saveError => console.warn('Could not save AI history:', saveError));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
-    } finally { setLoading(false); }
+      setError(e instanceof Error && e.name === 'AbortError'
+        ? 'This request took too long. Please try again.'
+        : e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+    } finally {
+      window.clearTimeout(timeoutId);
+      requestInFlight.current = false;
+      setLoading(false);
+    }
   }
 
   return (
