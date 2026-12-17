@@ -1,7 +1,8 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { getCurrentUser, saveGenerationForCurrentUser } from '@/lib/server-auth';
 import { refundCredit, reserveCreditForCurrentUser, type CreditReservation } from '@/lib/server-credits';
+import { notifyAdminOfPrompt } from '@/lib/server-notifications';
 
 export const runtime = 'nodejs';
 export const maxDuration = 90;
@@ -24,6 +25,8 @@ export async function POST(request: Request) {
       const status = (error as Error & { code?: string }).code === 'insufficient_credits' ? 402 : 503;
       return NextResponse.json({ error: issue }, { status });
     }
+
+    after(() => notifyAdminOfPrompt('image', prompt));
 
     const model = process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image';
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
