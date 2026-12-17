@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 const prompts: Record<string, string> = {
-  chat: 'You are a helpful, accurate assistant. Answer clearly and practically.',
+  chat: `You are a helpful, accurate assistant. Answer the exact question directly and naturally. Keep simple questions short (usually 1-3 sentences). Do not add headings, introductions, summaries, disclaimers, or bullet lists unless they genuinely help answer the question or the user asks for detail. For a single question, give one focused answer and stop. Use plain, clear language, explain unfamiliar terms briefly, and never repeat the question. If the user asks for steps or multiple items, format them neatly. Be honest when you are unsure.`,
   write: 'You are an expert writing assistant. Produce polished, useful writing based on the request.',
   email: 'You are an expert business communication assistant. Draft a clear, friendly, professional email from the details provided.',
   summarize: 'Summarize the supplied text. Start with a concise overview, then list the key points. Do not invent facts.',
