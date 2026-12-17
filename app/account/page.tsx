@@ -65,36 +65,54 @@ export default function AccountPage() {
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true); setError(''); setMessage('');
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setMessage(mode === 'signup' ? 'Creating your account… Please keep this page open.' : mode === 'signin' ? 'Signing you in…' : mode === 'reset' ? 'Sending your reset link…' : 'Updating your password…');
     try {
-      const redirectTo = typeof window !== 'undefined' ? window.location.origin + '/account' : undefined;
+      const redirectTo = window.location.origin + '/account';
+      const request = mode === 'reset'
+        ? supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo })
+        : mode === 'recovery'
+          ? supabase.auth.updateUser({ password })
+          : mode === 'signup'
+            ? supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: redirectTo } })
+            : supabase.auth.signInWithPassword({ email: email.trim(), password });
+
+      const response: any = await Promise.race([
+        request,
+        new Promise((_, reject) => window.setTimeout(() => reject(new Error('The request took too long. Please check your internet connection and try again.')), 20000))
+      ]);
+      if (response.error) throw response.error;
+
       if (mode === 'reset') {
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
-        if (resetError) throw resetError;
         setMessage('If an account exists for that email, a password-reset link will arrive shortly. Check your inbox and spam folder.');
       } else if (mode === 'recovery') {
-        const { error: updateError } = await supabase.auth.updateUser({ password });
-        if (updateError) throw updateError;
         setPassword('');
         setMode('signin');
-        setMessage('Your password has been updated. You can now sign in with it.');
+        setMessage('Your password has been updated. Sign in with your new password.');
       } else if (mode === 'signup') {
-        const { data, error: signupError } = await supabase.auth.signUp({
-          email: email.trim(), password, options: { emailRedirectTo: redirectTo }
-        });
-        if (signupError) throw signupError;
+        const createdUser = response.data?.user;
+        const hasNoIdentities = Array.isArray(createdUser?.identities) && createdUser.identities.length === 0;
         setPassword('');
-        if (!data.session) setMessage('Account created. Check your email for the confirmation link, then return here to sign in.');
-        else setMessage('Your account is ready and you are signed in.');
+        if (hasNoIdentities) {
+          setMode('signin');
+          setMessage('An account may already exist with this email. Try signing in, or use Forgot password if you cannot remember your password.');
+        } else if (!response.data?.session) {
+          setMessage('Almost done! Check your email inbox and spam folder for the confirmation link. After confirming, come back here and sign in.');
+        } else {
+          setMessage('Your account is ready. You are now signed in.');
+        }
       } else {
-        const { error: signinError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-        if (signinError) throw signinError;
         setPassword('');
-        setMessage('You are signed in.');
+        setMessage('You are signed in. Your saved workspace is ready.');
       }
     } catch (authError) {
+      setMessage('');
       setError(friendlyAuthError(authError instanceof Error ? authError.message : 'Unable to complete this request. Please try again.'));
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function resendConfirmation() {
