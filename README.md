@@ -73,3 +73,13 @@ After adding or changing `GEMINI_API_KEY` in Vercel, a new production deployment
 ### Gemini model fallback
 
 The generation API tries `GEMINI_MODEL` first. If Gemini returns a temporary capacity or server error (HTTP 429 or 5xx), it tries the comma-separated models in `GEMINI_FALLBACK_MODELS`. The default fallback list is `gemini-2.5-flash,gemini-2.0-flash`. Set `GEMINI_FALLBACK_MODELS` in Vercel Production only if you want to customize that order. All models must be available to the configured Gemini API key.
+
+## User accounts and saved AI history
+
+The account workspace at `/account` uses Supabase Auth. Users can create an account, sign in, view their own saved generations, and delete saved items.
+
+Before enabling this feature, run `supabase/ai_generations.sql` in the Supabase SQL Editor. The migration enables row-level security and restricts reads, inserts, and deletes to the signed-in user's own rows.
+
+Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in the local `.env.local` file and in the Vercel project environment. Configure Supabase Auth email settings and the allowed redirect URLs for the local and production domains.
+
+Generated responses are saved only for signed-in users. The current generation endpoint also sends submitted prompts to the configured Telegram administrator as disclosed in the homepage privacy notice. Do not use this feature for sensitive personal or confidential information until that data flow is redesigned.
