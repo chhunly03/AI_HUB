@@ -92,3 +92,61 @@ Existing account-free generation is intentionally preserved. Credit enforcement 
 - Confirm a non-admin receives 403 from admin billing endpoints.
 - Confirm guest generation remains unchanged.
 - Complete Paddle sandbox checkout and webhook lifecycle tests before considering paid checkout ready.
+
+
+## Phase 1 feature setup
+
+### Gemini Image Studio
+- Configure `GEMINI_API_KEY` and optionally `GEMINI_IMAGE_MODEL=gemini-3.1-flash-image`.
+- The `/images` page generates an image from a text prompt and supports aspect ratios and local download.
+- Image generation reserves one credit for signed-in users and refunds it on provider failure.
+- Generated image bytes are returned to the browser; this release does not provide permanent image hosting or a cloud image library.
+- Check Gemini model availability, quotas and billing for your Google AI project before enabling the feature publicly.
+
+### AI PDF Assistant
+- The `/documents/pdf` page accepts PDF files up to 8 MB and sends the file to Gemini for analysis.
+- The file is processed in the request and is not persisted by this feature. Do not upload confidential documents.
+- One credit is reserved for signed-in users and refunded when analysis fails.
+- Gemini prompt and PDF processing costs are separate from the SparkTools credit count; monitor provider usage.
+
+### Paddle sandbox and live setup
+The application now includes:
+- Authenticated checkout initialization from the pricing page.
+- A server-side Paddle webhook endpoint at `/api/billing/paddle-webhook`.
+- Paddle signature verification with a five-minute timestamp tolerance.
+- Idempotent payment/status event RPCs in `supabase/paddle_billing.sql`.
+- A customer portal endpoint at `/api/billing/portal` for invoices, payment methods and subscription management.
+
+Apply the additional SQL migration `supabase/paddle_billing.sql` after `supabase/saas_credits.sql`. Configure the following server environment variables privately:
+
+```env
+BILLING_PROVIDER=paddle
+BILLING_SELLER_COUNTRY=KH
+PADDLE_ENVIRONMENT=sandbox
+PADDLE_API_KEY=
+NEXT_PUBLIC_PADDLE_CLIENT_TOKEN=
+PADDLE_WEBHOOK_SECRET=
+PADDLE_PRO_PRICE_ID=
+PADDLE_BUSINESS_PRICE_ID=
+```
+
+Use Paddle sandbox credentials and create recurring monthly price IDs for the two paid plans. Set the notification destination to `https://YOUR_DOMAIN/api/billing/paddle-webhook` and subscribe to at least:
+- `transaction.completed`
+- `subscription.canceled`
+- `subscription.past_due`
+
+The API key needs permission to create customer portal sessions (`customer_portal_session.write`). Store the API key and webhook secret only in server environment variables. The client token and price IDs are intended for checkout initialization; never expose the API key or webhook secret.
+
+The webhook only grants or renews credits after a signed `transaction.completed` event containing the app user ID, mapped recurring price, Paddle customer/subscription IDs and billing period. It handles cancellation and past-due status events. Other event types are acknowledged without changing entitlements. Test the exact event payloads in Paddle sandbox before live use.
+
+**Important:** Paddle checkout is not production-ready until both SQL migrations are applied, credentials and price IDs are configured, the notification destination is verified, and the complete sandbox subscription lifecycle has been tested. Live processing additionally requires Paddle approval. A successful redirect alone never grants a paid plan.
+
+### Billing portal
+Signed-in customers with a Paddle customer ID can use **Manage billing & invoices** from the dashboard. The portal link is created on demand and is not stored because Paddle links are temporary.
+
+### Remaining launch checks
+- Verify the Gemini image model and image response shape against the active API key/model in a real staging environment.
+- Test PDF upload size limits and supported PDF documents.
+- Test Paddle sandbox initial payment, renewal, duplicate webhook delivery, cancellation, failed payment and portal link creation.
+- Confirm Paddle price IDs exactly match the prices displayed on the pricing page.
+- Add permanent image storage only after selecting a storage provider and retention policy.
