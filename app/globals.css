@@ -111,3 +111,30 @@
 .auth-card .account-alert{margin-top:16px}
 .auth-card .account-success{margin-top:16px}
 @media(max-width:560px){.auth-nav{height:66px}.auth-layout{width:calc(100% - 28px);margin:22px auto 50px}.auth-card{padding:24px 19px;border-radius:17px}.auth-heading h1{font-size:30px}.auth-privacy{margin-top:18px}}
+
+/* Subscription plans — clearly marked as pre-launch until billing is connected */
+.pricing-page{min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#f0edff 0%,#fbfaff 42%,#fbfaff 100%)}
+.pricing-hero{width:min(760px,calc(100% - 36px));margin:58px auto 38px;text-align:center}
+.pricing-hero h1{font:800 clamp(38px,6vw,58px)/1.08 Manrope,sans-serif;letter-spacing:-2px;margin:16px 0}
+.pricing-hero h1 span{color:var(--purple)}
+.pricing-hero>p:not(.eyebrow){max-width:560px;margin:0 auto;color:var(--muted);font-size:16px;line-height:1.8}
+.pricing-note{display:inline-block;margin-top:20px;padding:11px 14px;border:1px solid #e6e0fa;border-radius:10px;background:#fff;color:#6553a6;font-size:12px;line-height:1.6}
+.pricing-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch;padding-bottom:46px}
+.pricing-card{position:relative;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:17px;padding:25px 22px;box-shadow:0 12px 34px #31255b08}
+.pricing-card.featured{border:2px solid #9a86ef;box-shadow:0 16px 40px #7658e81a}
+.pricing-badge{position:absolute;top:-12px;right:18px;padding:6px 10px;border-radius:99px;background:var(--purple);color:#fff;font-size:9px;font-weight:800;letter-spacing:1px}
+.pricing-name{margin:0 0 12px;font:800 17px Manrope,sans-serif}
+.pricing-price{font:800 34px Manrope,sans-serif;letter-spacing:-1px}
+.pricing-price small{display:block;margin-top:4px;color:var(--muted);font:500 11px 'DM Sans',sans-serif;letter-spacing:0}
+.pricing-description{min-height:68px;color:var(--muted);font-size:13px;line-height:1.7}
+.pricing-card ul{list-style:none;padding:16px 0 20px;margin:0;border-top:1px solid var(--line);flex:1}
+.pricing-card li{position:relative;padding:7px 0 7px 22px;color:#514e63;font-size:12px;line-height:1.6}
+.pricing-card li:before{content:'✓';position:absolute;left:0;color:var(--purple);font-weight:800}
+.pricing-action{display:block;padding:13px 12px;border:1px solid #e5e1ef;border-radius:10px;text-align:center;text-decoration:none;color:var(--ink);font-size:12px;font-weight:800}
+.pricing-action.primary-action{background:var(--purple);border-color:var(--purple);color:white}
+.pricing-faq{max-width:700px;padding:22px 0 60px;text-align:center}
+.pricing-faq h2{font:800 25px Manrope,sans-serif;letter-spacing:-.6px}
+.pricing-faq p{color:var(--muted);font-size:13px;line-height:1.8}
+.pricing-faq a{display:inline-block;margin-top:10px;color:var(--purple);font-size:13px;font-weight:700;text-decoration:none}
+.pricing-page .footer a{color:var(--muted);text-decoration:none}
+@media(max-width:760px){.pricing-grid{grid-template-columns:1fr;max-width:480px}.pricing-description{min-height:0}.pricing-hero{margin-top:36px}}
