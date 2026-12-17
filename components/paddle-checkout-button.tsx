@@ -35,7 +35,20 @@ export default function PaddleCheckoutButton({ plan, label }: { plan: Plan; labe
       if (typeof priceId !== 'string' || !priceId.startsWith('pri_')) throw new Error('This plan does not have a valid Paddle price configured.');
       if (!paddleInitialized) {
         if (config.environment === 'sandbox') window.Paddle.Environment.set('sandbox');
-        window.Paddle.Initialize({ token: config.clientToken });
+        window.Paddle.Initialize({
+          token: config.clientToken,
+          eventCallback: (event: any) => {
+            if (event?.name === 'checkout.error' || event?.name === 'checkout.warning') {
+              console.error('[PADDLE BILLING] Checkout diagnostic:', {
+                name: event.name,
+                type: event.type,
+                code: event.code,
+                detail: event.detail,
+                documentation_url: event.documentation_url,
+              });
+            }
+          },
+        });
         paddleInitialized = true;
       }
       window.Paddle.Checkout.open({
