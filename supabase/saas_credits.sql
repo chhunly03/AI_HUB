@@ -212,3 +212,24 @@ end;
 $$;
 revoke all on function public.admin_set_ai_plan(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.admin_set_ai_plan(uuid, text, text) to service_role;
+
+
+-- Automatically provision the Free entitlement for accounts registered after migration.
+create or replace function public.create_default_ai_entitlement()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.app_entitlements(user_id)
+  values (new.id)
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists app_users_create_ai_entitlement on public.app_users;
+create trigger app_users_create_ai_entitlement
+after insert on public.app_users
+for each row execute function public.create_default_ai_entitlement();
