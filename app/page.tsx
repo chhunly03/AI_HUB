@@ -157,7 +157,7 @@ export default function Home() {
     <main>
       <nav className="nav wrap">
         <a className="brand" href="#">✦ sparktools<span>.ai</span></a>
-        <div className="nav-actions"><a className="nav-link" href="#tools">Explore tools</a><a className="nav-link" href="/account">My workspace</a></div>
+        <div className="nav-actions"><a className="nav-link" href="#tools">Explore tools</a><a className="nav-link" href="/pricing">Pricing</a><a className="nav-link" href="/account">My workspace</a></div>
       </nav>
 
       <header className="hero wrap">
@@ -202,7 +202,7 @@ export default function Home() {
           </div>
         </div>
       </section>
-      <footer className="wrap footer"><span>✦ sparktools.ai</span><span>Free AI tools · No account required</span></footer>
+      <footer className="wrap footer"><span>✦ sparktools.ai</span><span>Free AI tools · <a href="/pricing">Plans</a> · <a href="/account">Your workspace</a></span></footer>
     </main>
   );
 }
