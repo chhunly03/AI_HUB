@@ -8,7 +8,8 @@ const tools = [
   { id: 'email', name: 'Email Generator', icon: '✉', description: 'Write polished professional emails.' },
   { id: 'summarize', name: 'Text Summarizer', icon: '▤', description: 'Find the key points in long text.' },
   { id: 'translate', name: 'Translator', icon: '文', description: 'Translate while preserving tone.' },
-  { id: 'ideas', name: 'Business Name Ideas', icon: '✧', description: 'Discover memorable brand names.' }
+  { id: 'ideas', name: 'Business Name Ideas', icon: '✧', description: 'Discover memorable brand names.' },
+  { id: 'social', name: 'Social Media Assistant', icon: '◎', description: 'Create posts, captions and short-form video scripts.' }
 ];
 const examples: Record<string, string> = {
   chat: 'Explain compound interest with a simple example.',
@@ -16,7 +17,8 @@ const examples: Record<string, string> = {
   email: 'Write a polite email asking a client to confirm our Friday meeting.',
   summarize: 'Paste the text you want summarized here.',
   translate: 'Translate to Khmer: Welcome to our website. We are happy to help you.',
-  ideas: 'Suggest 12 modern brand names for an eco-friendly skincare business.'
+  ideas: 'Suggest 12 modern brand names for an eco-friendly skincare business.',
+  social: 'Create a 7-day Instagram content plan for a small coffee shop. Include engaging captions, calls to action, and relevant hashtags.'
 };
 
 // Render a safe, readable subset of Markdown without injecting HTML.
@@ -141,7 +143,7 @@ export default function Home() {
       <header className="hero wrap">
         <p className="eyebrow">YOUR EVERYDAY AI TOOLKIT</p>
         <h1>Make more possible<br/><span>with AI.</span></h1>
-        <p className="lead">Six focused AI tools for writing, thinking and getting work done.</p>
+        <p className="lead">Practical AI tools for learning, creating content, and growing your business.</p>
         <a className="primary" href="#tools">Explore the tools ↓</a>
       </header>
 
