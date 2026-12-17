@@ -90,25 +90,25 @@ export default function AccountPage() {
       <section className="auth-layout">
         <div className="auth-heading">
           <span className="auth-logo">✦</span>
-          <p className="eyebrow">YOUR SPARKTOOLS ACCOUNT</p>
-          <h1>{user ? 'Welcome back.' : 'Your work, all in one place.'}</h1>
-          <p className="muted">Create an account to keep your AI generation history private and accessible when you return.</p>
+          <p className="eyebrow">YOUR CREATIVE WORKSPACE</p>
+          <h1>{user ? 'Welcome back.' : 'A space for everything you create.'}</h1>
+          <p className="muted">Sign in or create a free account to keep your AI creations saved and ready whenever you return.</p>
         </div>
 
         <div className="auth-card">
           {loading ? <p className="auth-loading">Loading your account…</p> : user ? (
             <>
               <div className="auth-card-head">
-                <p className="eyebrow">SIGNED IN</p>
+                <p className="eyebrow">WORKSPACE</p>
                 <h2>{user.email}</h2>
-                <p className="muted">Your AI generations are saved to this account when you are signed in.</p>
+                <p className="muted">Your creations are saved here whenever you use SparkTools while signed in.</p>
               </div>
               <div className="auth-account-actions">
-                <Link className="auth-secondary" href="/">Create with AI</Link>
+                <Link className="auth-secondary" href="/">Open AI studio</Link>
                 <button className="auth-secondary" onClick={logout} disabled={busy}>{busy ? 'Signing out…' : 'Sign out'}</button>
               </div>
               <div className="auth-history">
-                <div className="auth-history-heading"><h3>Your generation history</h3><span>{history.length} saved</span></div>
+                <div className="auth-history-heading"><h3>Your recent creations</h3><span>{history.length} saved</span></div>
                 {history.length === 0 ? <p className="muted">No saved generations yet. Create something while signed in and it will appear here.</p> : history.map(item => (
                   <article className="history-row" key={item.id}>
                     <div><b>{item.tool}</b><p>{item.prompt}</p><small>{new Date(item.created_at).toLocaleString()}</small></div>
@@ -120,9 +120,9 @@ export default function AccountPage() {
           ) : (
             <>
               <div className="auth-card-head">
-                <p className="eyebrow">{mode === 'login' ? 'WELCOME BACK' : 'GET STARTED'}</p>
-                <h2>{mode === 'login' ? 'Sign in to your account' : 'Create your account'}</h2>
-                <p className="muted">{mode === 'login' ? 'Continue to your saved AI generation history.' : 'Use your email and a strong password to get started.'}</p>
+                <p className="eyebrow">{mode === 'login' ? 'GOOD TO SEE YOU AGAIN' : 'START CREATING'}</p>
+                <h2>{mode === 'login' ? 'Welcome back' : 'Create your free account'}</h2>
+                <p className="muted">{mode === 'login' ? 'Sign in to pick up where you left off.' : 'Create your personal space and keep your AI work in one place.'}</p>
               </div>
               <form className="auth-form" onSubmit={submit}>
                 <label className="auth-field">Email address
