@@ -58,8 +58,7 @@ export function getBillingProviderConfig() {
         process.env.PADDLE_API_KEY &&
         process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN &&
         process.env.PADDLE_WEBHOOK_SECRET &&
-        process.env.PADDLE_PRO_PRICE_ID &&
-        process.env.PADDLE_BUSINESS_PRICE_ID
+        process.env.PADDLE_PRO_PRICE_ID
       ),
     },
   };
