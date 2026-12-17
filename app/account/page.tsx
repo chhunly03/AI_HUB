@@ -14,6 +14,7 @@ function friendlyAuthError(message: string) {
   if (text.includes('user already registered')) return 'An account already exists for this email. Try signing in instead.';
   if (text.includes('password should be at least')) return 'Your password is too short. Use at least 6 characters.';
   if (text.includes('rate limit')) return 'Too many attempts. Please wait a little while and try again.';
+  if (text.includes('took too long') || text.includes('timeout')) return 'The connection is taking longer than expected. Please try again in a moment.';
   if (text.includes('fetch failed') || text.includes('failed to fetch') || text.includes('network') || text.includes('load failed')) return 'SparkTools could not connect to Supabase. This is usually a website configuration or service-connection issue. The site owner should check NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in the production environment, confirm the Supabase project is active, and then rebuild the site.';
   if (text.includes('redirect') || text.includes('not allowed')) return 'This website address is not allowed by Supabase yet. Add this site URL to Supabase Authentication → URL Configuration.';
   return message;
