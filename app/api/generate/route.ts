@@ -1,5 +1,6 @@
 import { after, NextResponse } from 'next/server';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
+import { refundCredit, reserveCreditForCurrentUser, type CreditReservation } from '@/lib/server-credits';
 
 const prompts: Record<string, string> = {
   chat: `You are a helpful, accurate assistant. Answer the exact question directly and naturally. Keep simple questions short (usually 1-3 sentences). Do not add headings, introductions, summaries, disclaimers, or bullet lists unless they genuinely help answer the question or the user asks for detail. For a single question, give one focused answer and stop. Use plain, clear language, explain unfamiliar terms briefly, and never repeat the question. If the user asks for steps or multiple items, format them neatly. Be honest when you are unsure.`,
@@ -30,6 +31,7 @@ Keep the answer focused, polished, and easy to scan. Do not include generic mone
 };
 
 export async function POST(req: Request) {
+  let reservation: CreditReservation | null = null;
   try {
     let body: { tool?: string; input?: string };
     try {
@@ -49,6 +51,17 @@ export async function POST(req: Request) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       return NextResponse.json({ error: 'AI generation is temporarily unavailable. The administrator needs to configure the AI provider.' }, { status: 503 });
+    }
+
+    // Registered accounts reserve one monthly credit atomically before contacting Gemini.
+    // Guests retain the existing account-free generation path.
+    try {
+      reservation = await reserveCreditForCurrentUser();
+    } catch (creditError) {
+      const issue = creditError instanceof Error ? creditError.message : 'Could not reserve an AI credit.';
+      const remaining = (creditError as Error & { creditsRemaining?: number }).creditsRemaining;
+      const status = (creditError as Error & { code?: string }).code === 'insufficient_credits' ? 402 : 503;
+      return NextResponse.json({ error: issue, creditsRemaining: remaining }, { status });
     }
 
     // Send the disclosed admin notification after the response so it cannot slow AI generation.
@@ -138,12 +151,16 @@ if (telegramToken && telegramChatId) {
         continue;
       }
 
+      await refundCredit(reservation);
+      reservation = null;
       return NextResponse.json({
         error: message || 'The AI provider could not complete your request. Please try again.'
       }, { status });
     }
 
     if (!response?.ok) {
+      await refundCredit(reservation);
+      reservation = null;
       return NextResponse.json({
         error: lastProviderError || 'AI is busy right now. Please try again in a moment.'
       }, { status: 503 });
@@ -161,12 +178,15 @@ if (telegramToken && telegramChatId) {
       result = chunks.join('\n').trim();
     }
     if (!result) {
+      await refundCredit(reservation);
+      reservation = null;
       return NextResponse.json({ error: 'The AI provider did not return text. Please try again.' }, { status: 502 });
     }
 
     await saveGenerationForCurrentUser(tool, input, result);
-    return NextResponse.json({ result });
+    return NextResponse.json({ result, credits: reservation ? { remaining: reservation.creditsRemaining, plan: reservation.plan } : null });
   } catch (error) {
+    await refundCredit(reservation);
     console.error('Generate route error:', error);
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     return NextResponse.json(
