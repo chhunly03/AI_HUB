@@ -39,6 +39,7 @@ export default function DashboardPage() {
   const [folderFilter, setFolderFilter] = useState('All');
   const [newFolder, setNewFolder] = useState('');
   const [monthlyUsage, setMonthlyUsage] = useState<number | null>(null);
+  const [creditInfo, setCreditInfo] = useState<{ plan: string; creditsRemaining: number; monthlyCredits: number; subscriptionStatus: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -59,6 +60,7 @@ export default function DashboardPage() {
         setUser(authData.user);
         setHistory(Array.isArray(historyData.generations) ? historyData.generations : []);
         setMonthlyUsage(typeof usageData?.monthToDate === 'number' ? usageData.monthToDate : null);
+        if (usageData && typeof usageData.creditsRemaining === 'number') setCreditInfo({ plan: usageData.plan, creditsRemaining: usageData.creditsRemaining, monthlyCredits: usageData.monthlyCredits, subscriptionStatus: usageData.subscriptionStatus });
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : 'Something went wrong. Please refresh.');
       } finally {
@@ -158,8 +160,9 @@ export default function DashboardPage() {
 
         <section className="dashboard-stats" aria-label="Workspace overview">
           <article className="dashboard-stat"><span>Saved creations</span><strong>{history.length}</strong><small>Your generation library</small></article>
-          <article className="dashboard-stat"><span>Current plan</span><strong className="dashboard-plan">Free</strong><small>Paid plans are not active yet</small></article>
-          <article className="dashboard-stat"><span>Generations this month</span><strong className="dashboard-pending">{monthlyUsage === null ? '—' : monthlyUsage}</strong><small>Activity count · credit limits not active</small></article>
+          <article className="dashboard-stat"><span>Current plan</span><strong className="dashboard-plan">{creditInfo?.plan ? creditInfo.plan.charAt(0).toUpperCase() + creditInfo.plan.slice(1) : '—'}</strong><small>Subscription: {creditInfo?.subscriptionStatus || 'Loading'}</small></article>
+          <article className="dashboard-stat"><span>AI credits remaining</span><strong className="dashboard-pending">{creditInfo ? creditInfo.creditsRemaining.toLocaleString() : '—'}</strong><small>{creditInfo ? `of ${creditInfo.monthlyCredits.toLocaleString()} monthly credits` : 'Credit migration required'}</small></article>
+          <article className="dashboard-stat"><span>Generations this month</span><strong className="dashboard-pending">{monthlyUsage === null ? '—' : monthlyUsage}</strong><small>Completed saved generations</small></article>
         </section>
 
         <section className="dashboard-section dashboard-feature-links"><Link href="/documents"><span>▤</span><b>AI Document Studio</b><small>Create reports, emails, articles and export drafts.</small><i>↗</i></Link><Link href="/images"><span>▧</span><b>AI Image Studio</b><small>Explore the upcoming image creation workspace.</small><i>↗</i></Link><Link href="/chat"><span>✦</span><b>Open AI Chat</b><small>Continue a conversation with your AI assistant.</small><i>↗</i></Link><Link href="/prompts"><span>✧</span><b>Explore prompt templates</b><small>Start faster with ready-made prompts.</small><i>↗</i></Link></section>
