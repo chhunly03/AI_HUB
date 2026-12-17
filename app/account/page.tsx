@@ -101,6 +101,7 @@ export default function AccountPage() {
                 <p className="muted">Your creations are saved here whenever you use SparkTools while signed in.</p>
               </div>
               <div className="auth-account-actions">
+                <Link className="auth-secondary" href="/dashboard">Open dashboard</Link>
                 <Link className="auth-secondary" href="/">Open AI studio</Link>
                 <button className="auth-secondary" onClick={logout} disabled={busy}>{busy ? 'Signing out…' : 'Sign out'}</button>
               </div>
