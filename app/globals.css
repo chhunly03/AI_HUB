@@ -314,3 +314,17 @@ html[data-theme="dark"] .chat-transcript{background:#1c1926;border-color:var(--l
 @media(max-width:900px){.template-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.chat-layout{grid-template-columns:210px minmax(0,1fr);gap:14px}}
 @media(max-width:650px){.feature-nav-actions{gap:9px}.feature-nav-actions a{font-size:10px}.feature-hero{padding:42px 0 30px}.template-grid{grid-template-columns:1fr}.template-card p{min-height:0}.chat-layout{display:flex;flex-direction:column;width:calc(100% - 28px);margin-top:8px}.chat-sidebar{order:2;padding:12px}.chat-sidebar>.eyebrow{margin:12px 0 7px}.chat-main{order:1}.chat-transcript{min-height:380px;max-height:55vh;padding:15px}.chat-heading{align-items:flex-start;flex-direction:column}.chat-welcome{margin:48px auto}.chat-message{max-width:95%}.dashboard-feature-links{grid-template-columns:1fr}.dashboard-item-actions{width:100%}.dashboard-item-actions>*{flex:1}.dashboard-nav-actions{gap:8px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+
+.admin-wrap{width:min(900px,calc(100% - 40px));margin:65px auto 90px}
+.admin-wrap>.eyebrow{margin:0 0 10px}
+.admin-wrap h1{font:800 clamp(32px,5vw,46px) Manrope,sans-serif;letter-spacing:-1.5px;margin:0 0 8px}
+.admin-wrap>.muted{margin:0 0 28px}
+.admin-note{margin-top:22px;padding:15px 17px;border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:12px;line-height:1.7}
+.admin-state{padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:12px;color:var(--muted)}
+html[data-theme="dark"] .template-icon,html[data-theme="dark"] .dashboard-feature-links>a>span{background:#342c4d;color:#c2b4ff}
+html[data-theme="dark"] .dashboard-folder-tabs button.active{background:#342c4d;border-color:#66569a;color:#d4caff}
+html[data-theme="dark"] .dashboard-folder-tabs button{background:var(--surface);border-color:var(--line);color:var(--muted)}
+html[data-theme="dark"] .dashboard-item-actions button,html[data-theme="dark"] .dashboard-item-actions select,html[data-theme="dark"] .dashboard-new-folder button{background:var(--surface-soft);border-color:var(--line);color:var(--ink)}
+html[data-theme="dark"] .chat-message.user{background:#6d55d4}
+@media(max-width:600px){.admin-wrap{width:calc(100% - 28px);margin:38px auto 60px}.feature-nav-actions .theme-toggle{padding:7px}.dashboard-item-actions{gap:5px}}
