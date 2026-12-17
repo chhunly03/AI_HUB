@@ -52,7 +52,7 @@ export default function PaddleCheckoutButton({ plan, label }: { plan: Plan; labe
   }
 
   return <>
-    <Script src="https://cdn.paddle.com/paddle/v2/paddle.js" strategy="afterInteractive" onLoad={() => setReady(true)} />
+    <Script src="https://cdn.paddle.com/paddle/v2/paddle.js" strategy="afterInteractive" />
     <button className="pricing-action primary-action" type="button" onClick={() => void checkout()} disabled={busy}>
       {busy ? 'Opening secure checkout…' : label}
     </button>
