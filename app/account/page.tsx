@@ -54,10 +54,7 @@ export default function AccountPage() {
       if (!response.ok) throw new Error(data.error || 'Could not complete your request.');
       setUser(data.user);
       setPassword('');
-      setMessage(mode === 'register' ? 'Your account has been created.' : 'You are now signed in.');
-      const historyResponse = await fetch('/api/account/history', { cache: 'no-store' });
-      const historyData = await historyResponse.json();
-      setHistory(Array.isArray(historyData.generations) ? historyData.generations : []);
+      window.location.assign('/dashboard');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
     } finally {
