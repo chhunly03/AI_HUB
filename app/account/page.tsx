@@ -13,7 +13,7 @@ function friendlyAuthError(message: string) {
   if (text.includes('email not confirmed')) return 'Please confirm your email first. Use “Resend confirmation email” below if you cannot find the message.';
   if (text.includes('user already registered')) return 'An account already exists for this email. Try signing in instead.';
   if (text.includes('password should be at least')) return 'Your password is too short. Use at least 6 characters.';
-  if (text.includes('rate limit')) return 'Too many attempts. Please wait a little while and try again.';
+  if (text.includes('rate limit') || text.includes('too many requests')) return 'Sign-in is temporarily unavailable. Please try again shortly.';
   if (text.includes('took too long') || text.includes('timeout')) return 'The connection is taking longer than expected. Please try again in a moment.';
   if (text.includes('fetch failed') || text.includes('failed to fetch') || text.includes('network') || text.includes('load failed')) return 'SparkTools could not connect to Supabase. The site owner should check the Supabase URL and public anon key in the production environment.';
   if (text.includes('redirect') || text.includes('not allowed')) return 'This website address is not allowed by Supabase yet. Add this site URL to Supabase Authentication → URL Configuration.';
