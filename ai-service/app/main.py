@@ -1,6 +1,12 @@
 from datetime import datetime, timezone
 from typing import Literal
-from fastapi import FastAPI, HTTPException
+import asyncio
+import json
+import os
+import uuid
+from aiokafka import AIOKafkaConsumer
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ConfigDict
 from app.zones.engine import Candle, analyze_zones
 from app.forecast import generate_forecasts
@@ -54,3 +60,48 @@ def forecast(request: ForecastRequest):
         return generate_forecasts([item.model_dump() for item in request.candles], request.symbol.upper(), request.timeframe)
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/v1/market/stream")
+async def market_stream(symbol: str = Query(min_length=3, max_length=20), timeframe: str = Query(default="5m")):
+    normalized = symbol.strip().upper()
+    if normalized == "BTCUSD":
+        normalized = "BTCUSDT"
+    if not normalized.isalnum() or timeframe not in {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "1d"}:
+        raise HTTPException(status_code=400, detail="Unsupported market symbol or timeframe.")
+    bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS")
+    if not bootstrap:
+        raise HTTPException(status_code=503, detail="Kafka market stream is not configured.")
+    async def events():
+        consumer = AIOKafkaConsumer(
+            "market.candles", bootstrap_servers=bootstrap,
+            group_id=f"sparktools-chart-{uuid.uuid4().hex}",
+            auto_offset_reset="latest", enable_auto_commit=False,
+            consumer_timeout_ms=15000,
+        )
+        try:
+            await consumer.start()
+            yield "event: connected\\ndata: " + json.dumps({"symbol": normalized, "timeframe": timeframe, "transport": "Kafka"}) + "\\n\\n"
+            while True:
+                try:
+                    batches = await consumer.getmany(timeout_ms=1000, max_records=200)
+                    for _, records in batches.items():
+                        for record in records:
+                            try:
+                                item = json.loads(record.value)
+                                if item.get("symbol") != normalized or item.get("timeframe") != timeframe:
+                                    continue
+                                yield "event: candle\\ndata: " + json.dumps(item, separators=(",", ":")) + "\\n\\n"
+                            except (ValueError, TypeError):
+                                continue
+                    if not batches:
+                        yield ": keep-alive\\n\\n"
+                except asyncio.CancelledError:
+                    raise
+        finally:
+            await consumer.stop()
+    return StreamingResponse(events(), media_type="text/event-stream", headers={
+        "Cache-Control": "no-cache, no-transform",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no",
+    })
