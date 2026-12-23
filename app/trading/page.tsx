@@ -1,81 +1,211 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ThemeToggle from '@/components/theme-toggle';
 
-type Market = 'crypto' | 'stocks' | 'forex';
+type Market = 'crypto' | 'stocks' | 'forex' | 'commodities' | 'indices' | 'etfs';
+type Role = 'user' | 'assistant';
 type FlowSignal = 'bullish' | 'bearish' | 'neutral' | 'caution';
 type FlowStep = { stage: string; title: string; detail: string; signal: FlowSignal };
-type Analysis = { answer: string; flow: FlowStep[]; marketData: { symbol: string; market: Market; timeframe: string; source: string } };
+type MarketQuote = { symbol: string; name?: string; price: number; currency: string; changePercent?: number; high?: number; low?: number; volume?: number; asOf?: string; source: string };
+type Message = { id: string; role: Role; content: string; createdAt: string; flow?: FlowStep[]; quote?: MarketQuote | null };
+type Conversation = { id: string; title: string; messages: Message[]; updatedAt: string };
+
+const marketOptions: { id: Market; label: string; placeholder: string; examples: string[] }[] = [
+  { id: 'crypto', label: '₿ Crypto', placeholder: 'BTCUSDT', examples: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] },
+  { id: 'stocks', label: 'US & Global stocks', placeholder: 'AAPL or 0700.HK', examples: ['AAPL', 'NVDA', '0700.HK'] },
+  { id: 'forex', label: 'Forex', placeholder: 'EUR/USD', examples: ['EUR/USD', 'GBP/USD', 'USD/JPY'] },
+  { id: 'commodities', label: 'Commodities', placeholder: 'GOLD, SILVER, WTI', examples: ['GOLD', 'SILVER', 'WTI'] },
+  { id: 'indices', label: 'Global indices', placeholder: '^GSPC, ^NDX, ^HSI', examples: ['^GSPC', '^NDX', '^HSI'] },
+  { id: 'etfs', label: 'ETFs', placeholder: 'SPY, QQQ, GLD', examples: ['SPY', 'QQQ', 'GLD'] }
+];
 
 const starters = [
-  'Analyze this setup and explain the bullish and bearish scenarios. I will provide current market data below.',
-  'Help me build a trading plan with entry conditions, invalidation, stop-loss logic and risk/reward considerations.',
-  'Explain how to combine price action, RSI, EMA and MACD for this asset.',
-  'What should I check before entering a trade on this symbol?'
+  'Give me a market overview and explain both bullish and bearish scenarios.',
+  'Help me create a trading plan with confirmation, invalidation and risk management.',
+  'Explain the trend, momentum and important technical indicators.',
+  'Compare the risks of entering now versus waiting for confirmation.'
 ];
+
+function makeConversation(): Conversation {
+  return { id: crypto.randomUUID(), title: 'New conversation', messages: [], updatedAt: new Date().toISOString() };
+}
 
 export default function TradingAnalystPage() {
   const [market, setMarket] = useState<Market>('crypto');
   const [symbol, setSymbol] = useState('BTCUSDT');
   const [timeframe, setTimeframe] = useState('1h');
-  const [question, setQuestion] = useState(starters[0]);
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [question, setQuestion] = useState('');
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeId, setActiveId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [historyReady, setHistoryReady] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
 
-  async function analyze() {
-    if (!symbol.trim() || !question.trim() || busy) return;
-    setBusy(true); setError(''); setAnalysis(null);
+  const activeConversation = useMemo(() => conversations.find(item => item.id === activeId) || null, [conversations, activeId]);
+  const messages = activeConversation?.messages || [];
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      let local: Conversation[] = [];
+      try { local = JSON.parse(localStorage.getItem('sparktools-trading-chats') || '[]'); } catch { local = []; }
+      if (!cancelled && Array.isArray(local) && local.length) {
+        setConversations(local);
+        setActiveId(local[0].id);
+      }
+      try {
+        const response = await fetch('/api/trading/conversations', { cache: 'no-store' });
+        if (response.ok) {
+          const data = await response.json();
+          if (!cancelled && Array.isArray(data.conversations) && data.conversations.length) {
+            setConversations(data.conversations);
+            setActiveId(data.conversations[0].id);
+          }
+        }
+      } catch { /* Browser-local history remains available. */ }
+      if (!cancelled) setHistoryReady(true);
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!historyReady) return;
+    localStorage.setItem('sparktools-trading-chats', JSON.stringify(conversations));
+  }, [conversations, historyReady]);
+
+  useEffect(() => {
+    if (historyReady && activeConversation) {
+      const timer = window.setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 80);
+      return () => window.clearTimeout(timer);
+    }
+  }, [messages.length, busy, historyReady, activeId]);
+
+  const persistConversation = useCallback(async (conversation: Conversation) => {
+    try {
+      await fetch('/api/trading/conversations', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(conversation), keepalive: true
+      });
+    } catch { /* Local history is the fallback when cloud sync is unavailable. */ }
+  }, []);
+
+  function updateConversation(conversation: Conversation) {
+    setConversations(previous => [conversation, ...previous.filter(item => item.id !== conversation.id)].slice(0, 30));
+    void persistConversation(conversation);
+  }
+
+  function newChat() {
+    const conversation = makeConversation();
+    setConversations(previous => [conversation, ...previous].slice(0, 30));
+    setActiveId(conversation.id);
+    setError('');
+  }
+
+  async function sendMessage(text = question) {
+    const content = text.trim();
+    if (!content || busy) return;
+    const conversation = activeConversation || makeConversation();
+    const userMessage: Message = { id: crypto.randomUUID(), role: 'user', content, createdAt: new Date().toISOString() };
+    const priorMessages = conversation.messages.slice(-16);
+    const updated: Conversation = {
+      ...conversation,
+      title: conversation.messages.length ? conversation.title : content.slice(0, 52),
+      messages: [...conversation.messages, userMessage],
+      updatedAt: new Date().toISOString()
+    };
+    setConversations(previous => [updated, ...previous.filter(item => item.id !== updated.id)]);
+    setActiveId(updated.id);
+    setQuestion('');
+    setBusy(true);
+    setError('');
     try {
       const response = await fetch('/api/trading/analyze', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ market, symbol, timeframe, question }), cache: 'no-store'
+        body: JSON.stringify({ market, symbol, timeframe, question: content, history: priorMessages.map(({ role, content: message }) => ({ role, content: message })) }),
+        cache: 'no-store'
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Could not analyze this market.');
-      setAnalysis(data);
+      if (!response.ok) throw new Error(data.error || 'Could not reach the AI analyst.');
+      const assistantMessage: Message = {
+        id: crypto.randomUUID(), role: 'assistant', content: data.answer,
+        createdAt: new Date().toISOString(), flow: data.flow, quote: data.quote || null
+      };
+      const completed = { ...updated, messages: [...updated.messages, assistantMessage], updatedAt: new Date().toISOString() };
+      updateConversation(completed);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
     } finally { setBusy(false); }
   }
 
-  function changeMarket(next: Market) {
-    setMarket(next);
-    setSymbol(next === 'crypto' ? 'BTCUSDT' : next === 'stocks' ? 'AAPL' : 'EUR/USD');
-    setAnalysis(null); setError('');
+  async function deleteConversation(id: string) {
+    setConversations(previous => previous.filter(item => item.id !== id));
+    try { await fetch('/api/trading/conversations?id=' + encodeURIComponent(id), { method: 'DELETE' }); } catch {}
+    if (activeId === id) {
+      const next = conversations.find(item => item.id !== id);
+      if (next) setActiveId(next.id);
+      else { const fresh = makeConversation(); setConversations([fresh]); setActiveId(fresh.id); }
+    }
   }
+
+  const selectedMarket = marketOptions.find(item => item.id === market)!;
 
   return <main className="trading-page">
     <nav className="nav wrap feature-nav"><Link className="brand" href="/">✦ sparktools<span>.ai</span></Link><div className="feature-nav-actions"><Link href="/dashboard">Workspace</Link><Link href="/chat">AI chat</Link><Link href="/pricing">Plans</Link><ThemeToggle /></div></nav>
     <header className="trading-hero wrap">
-      <p className="eyebrow">SPARKTOOLS AI · AI TRADING ANALYST</p>
-      <h1>Think clearly.<br/><span>Trade informed.</span></h1>
-      <p>Chat directly with your AI trading analyst about crypto, stocks and forex. No Twelve Data key or external market-analysis service is required.</p>
-      <div className="trading-disclaimer">AI analysis is educational, not a trade instruction. No guaranteed returns, broker connection or automatic trade execution.</div>
+      <p className="eyebrow">SPARKTOOLS AI · GLOBAL TRADING ANALYST</p>
+      <h1>Your markets.<br/><span>One AI conversation.</span></h1>
+      <p>Chat naturally with your analyst across crypto, global stocks, forex, commodities, indices and ETFs. Ask follow-up questions without losing the conversation.</p>
+      <div className="trading-disclaimer">Educational analysis only — not a trade instruction. Quotes are indicative and may be delayed. No broker connection or automatic trade execution.</div>
     </header>
-    <section className="trading-workspace wrap">
-      <div className="trading-controls panel-surface">
-        <p className="eyebrow">START AN ANALYSIS</p>
-        <label>ASSET CLASS</label>
-        <div className="trading-market-tabs">{(['crypto','stocks','forex'] as Market[]).map(item => <button key={item} className={market === item ? 'active' : ''} onClick={() => changeMarket(item)}>{item === 'crypto' ? '₿ Crypto' : item === 'stocks' ? 'US Stocks' : 'Forex'}</button>)}</div>
-        <label htmlFor="trading-symbol">SYMBOL</label>
-        <input id="trading-symbol" value={symbol} onChange={e => setSymbol(e.target.value)} placeholder={market === 'crypto' ? 'BTCUSDT' : market === 'stocks' ? 'AAPL' : 'EUR/USD'} maxLength={24}/>
-        <label htmlFor="trading-timeframe">TIMEFRAME</label>
-        <select id="trading-timeframe" value={timeframe} onChange={e => setTimeframe(e.target.value)}><option value="15m">15 minutes</option><option value="1h">1 hour</option><option value="4h">4 hours</option><option value="1d">1 day</option></select>
-        <label htmlFor="trading-question">CHAT WITH YOUR AI ANALYST</label>
-        <textarea id="trading-question" value={question} onChange={e => setQuestion(e.target.value)} maxLength={4000} placeholder="Ask about a setup, strategy, trend, risk, or paste current price and indicator readings…"/>
-        <div className="trading-starters">{starters.map(item => <button key={item} onClick={() => setQuestion(item)}>{item}</button>)}</div>
-        <button className="trading-submit" onClick={() => void analyze()} disabled={busy || !symbol.trim() || !question.trim()}>{busy ? 'AI analyst is thinking…' : 'Ask AI Analyst ✦'}</button>
-        {error && <p className="dashboard-error" role="alert">{error}</p>}
-        <small className="trading-source-note">AI-only mode: no live market feed or external data API. For precise technical analysis, include current price, chart details, news or indicator values in your message.</small>
-      </div>
-      <div className="trading-results">
-        {!analysis && <div className="trading-empty panel-surface"><span>⌁</span><h2>Your AI analyst is ready.</h2><p>Choose an asset and timeframe, then ask about a strategy, market setup or trading risk.</p><p>The analyst will be transparent about missing live data and will never invent prices or indicator readings.</p></div>}
-        {analysis && <><section className="trading-flow panel-surface" aria-label="Trading decision flow"><div className="trading-flow-heading"><div><p className="eyebrow">VISUAL DECISION MAP</p><h2>Trading analysis flow</h2></div><span>AI-generated · based on supplied context</span></div><div className="trading-flow-steps">{analysis.flow.map((step, index) => <div className="trading-flow-item" key={`${step.stage}-${index}`}><div className={`trading-flow-node ${step.signal}`}><span className="trading-flow-index">{index + 1}</span><b>{step.title}</b><small>{step.detail}</small><em>{step.signal}</em></div>{index < analysis.flow.length - 1 && <span className="trading-flow-arrow" aria-hidden="true">→</span>}</div>)}</div><p className="trading-flow-footnote">Follow the sequence from market context to risk checks. A flow step is not a live trading signal.</p></section><article className="trading-answer panel-surface"><div className="trading-answer-head"><div><p className="eyebrow">AI ANALYST · {analysis.marketData.market.toUpperCase()} · {analysis.marketData.timeframe}</p><h2>{analysis.marketData.symbol}</h2></div><button onClick={() => navigator.clipboard.writeText(analysis.answer)}>Copy analysis</button></div><pre>{analysis.answer}</pre></article></>}
-      </div>
+    <section className="trading-chat-layout wrap">
+      <aside className="trading-history panel-surface">
+        <button className="trading-new-chat" onClick={newChat}>＋ New chat</button>
+        <p className="eyebrow">YOUR CONVERSATIONS</p>
+        <div className="trading-history-list">
+          {conversations.map(item => <div className={'trading-history-row' + (item.id === activeId ? ' active' : '')} key={item.id}>
+            <button onClick={() => { setActiveId(item.id); setError(''); }}>{item.title || 'New conversation'}<small>{item.messages.length} messages</small></button>
+            <button className="trading-delete-chat" aria-label="Delete conversation" onClick={() => void deleteConversation(item.id)}>×</button>
+          </div>)}
+          {!conversations.length && <p className="trading-history-empty">Your new conversations will appear here.</p>}
+        </div>
+        <small className="trading-source-note">Signed-in users can sync chat history to their account when the cloud chat migration is enabled. Guest history stays in this browser.</small>
+      </aside>
+      <section className="trading-chat-main panel-surface">
+        <div className="trading-chat-toolbar">
+          <div><p className="eyebrow">LIVE MARKET CONTEXT</p><strong>Global market assistant</strong></div>
+          <label>TIMEFRAME <select value={timeframe} onChange={e => setTimeframe(e.target.value)}><option value="15m">15m</option><option value="1h">1h</option><option value="4h">4h</option><option value="1d">1D</option><option value="1wk">1W</option><option value="1mo">1M</option></select></label>
+        </div>
+        <div className="trading-asset-controls">
+          <label>MARKET <select value={market} onChange={e => { const next = e.target.value as Market; setMarket(next); setSymbol(marketOptions.find(item => item.id === next)!.examples[0]); }} >{marketOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+          <label>SYMBOL / TICKER <input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder={selectedMarket.placeholder} maxLength={30}/></label>
+          <div className="trading-symbol-examples">{selectedMarket.examples.map(item => <button key={item} onClick={() => setSymbol(item)}>{item}</button>)}</div>
+        </div>
+        <div className="trading-messages" aria-live="polite">
+          {!messages.length && <div className="trading-chat-welcome"><span>✦</span><h2>What would you like to understand?</h2><p>Ask about a symbol, market move, trading setup or risk. The analyst checks an available public quote and keeps your previous messages in context.</p><div className="trading-prompt-grid">{starters.map(item => <button key={item} onClick={() => void sendMessage(item)}>{item}</button>)}</div></div>}
+          {messages.map(message => <article className={'trading-message ' + message.role} key={message.id}>
+            <div className="trading-message-avatar">{message.role === 'assistant' ? '✦' : 'You'}</div>
+            <div className="trading-message-body">
+              <div className="trading-message-meta">{message.role === 'assistant' ? 'SPARKTOOLS AI' : 'YOU'} <time>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div>
+              {message.quote && <div className="trading-quote-strip"><b>{message.quote.symbol}</b><strong>{message.quote.currency} {message.quote.price.toLocaleString(undefined, { maximumFractionDigits: 6 })}</strong><span className={message.quote.changePercent === undefined ? '' : message.quote.changePercent >= 0 ? 'positive' : 'negative'}>{message.quote.changePercent === undefined ? 'Change n/a' : (message.quote.changePercent > 0 ? '+' : '') + message.quote.changePercent.toFixed(2) + '%'}</span><small>Source: {message.quote.source} · {message.quote.asOf ? new Date(message.quote.asOf).toLocaleString() : 'time unavailable'}</small></div>}
+              {message.flow?.length ? <section className="trading-flow" aria-label="Trading decision flow"><div className="trading-flow-heading"><div><p className="eyebrow">VISUAL DECISION MAP</p><h3>Analysis flow</h3></div><span>Context-based · not a signal</span></div><div className="trading-flow-steps">{message.flow.map((step, index) => <div className="trading-flow-item" key={step.stage + index}><div className={'trading-flow-node ' + step.signal}><span className="trading-flow-index">{index + 1}</span><b>{step.title}</b><small>{step.detail}</small><em>{step.signal}</em></div>{index < message.flow!.length - 1 && <span className="trading-flow-arrow">→</span>}</div>)}</div></section> : null}
+              <pre>{message.content}</pre>
+              {message.role === 'assistant' && <button className="trading-copy" onClick={() => void navigator.clipboard.writeText(message.content)}>Copy response</button>}
+            </div>
+          </article>)}
+          {busy && <div className="trading-thinking"><span className="trading-thinking-dot"/> Checking market context and preparing a reply…</div>}
+          <div ref={bottomRef}/>
+        </div>
+        {error && <p className="dashboard-error trading-chat-error" role="alert">{error}</p>}
+        <form className="trading-composer" onSubmit={e => { e.preventDefault(); void sendMessage(); }}>
+          <textarea value={question} onChange={e => setQuestion(e.target.value)} maxLength={5000} rows={3} placeholder={'Message your analyst about ' + symbol + '…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendMessage(); } }} />
+          <div><small>Enter to send · Shift + Enter for a new line · Never share broker passwords or API secrets.</small><button type="submit" disabled={busy || !question.trim() || !symbol.trim()}>{busy ? 'Thinking…' : 'Send message ↑'}</button></div>
+        </form>
+      </section>
     </section>
-    <footer className="wrap footer"><span>✦ sparktools.ai</span><span>AI-generated educational analysis. Verify market data independently.</span></footer>
+    <footer className="wrap footer"><span>✦ sparktools.ai</span><span>Verify quotes independently before making financial decisions.</span></footer>
   </main>;
 }
