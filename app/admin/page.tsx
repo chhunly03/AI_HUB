@@ -8,7 +8,12 @@ type Account = { id: string; email: string; created_at: string; app_entitlements
 type UserRow = { id: string; email: string; created_at: string; app_entitlements?: Account['app_entitlements'] };
 
 export default function AdminPage() {
-  const [data, setData] = useState<{ users: number; generations: number } | null>(null);
+  const [data, setData] = useState<{
+    users: number; generations: number; newUsersThisMonth: number; generationsToday: number;
+    generationsThisMonth: number; activePaidAccounts: number; creditsRemaining: number;
+    plans: { free: number; pro: number; business: number; other: number };
+    recentActivity: { date: string; generations: number }[];
+  } | null>(null);
   const [accounts, setAccounts] = useState<UserRow[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [plan, setPlan] = useState('free');
@@ -60,9 +65,29 @@ export default function AdminPage() {
   const entitlement = Array.isArray(selected?.app_entitlements) ? selected?.app_entitlements[0] : selected?.app_entitlements;
 
   return <main className="feature-page"><nav className="nav wrap feature-nav"><Link className="brand" href="/">✦ sparktools<span>.ai</span></Link><div className="feature-nav-actions"><Link href="/dashboard">Workspace</Link><ThemeToggle/></div></nav>
-    <div className="admin-wrap"><p className="eyebrow">ADMINISTRATION</p><h1>Platform overview</h1><p className="muted">Private operational metrics and account entitlement controls.</p>
+    <div className="admin-wrap"><p className="eyebrow">ADMINISTRATION</p><h1>Platform overview</h1><p className="muted">Private operational metrics, account growth, AI usage and entitlement controls.</p>
       {loading ? <p className="admin-state">Loading platform metrics…</p> : error && !data ? <p className="dashboard-error" role="alert">{error}</p> : <>
-        <div className="dashboard-stats"><article className="dashboard-stat"><span>Registered accounts</span><strong>{data?.users ?? 0}</strong><small>Total accounts created</small></article><article className="dashboard-stat"><span>AI generations</span><strong>{data?.generations ?? 0}</strong><small>Total saved generations</small></article></div>
+        <div className="dashboard-stats admin-analytics-stats">
+          <article className="dashboard-stat"><span>Registered accounts</span><strong>{data?.users.toLocaleString() ?? 0}</strong><small>+{data?.newUsersThisMonth ?? 0} this month</small></article>
+          <article className="dashboard-stat"><span>AI generations</span><strong>{data?.generations.toLocaleString() ?? 0}</strong><small>{data?.generationsToday ?? 0} today</small></article>
+          <article className="dashboard-stat"><span>Generations this month</span><strong>{data?.generationsThisMonth.toLocaleString() ?? 0}</strong><small>Month to date</small></article>
+          <article className="dashboard-stat"><span>Active paid accounts</span><strong>{data?.activePaidAccounts.toLocaleString() ?? 0}</strong><small>{data?.creditsRemaining.toLocaleString() ?? 0} credits remaining</small></article>
+        </div>
+        <div className="admin-analytics-grid">
+          <section className="admin-billing-panel admin-chart-panel"><p className="eyebrow">AI ACTIVITY</p><h2>Last 7 days</h2>
+            <div className="admin-activity-bars">{(data?.recentActivity || []).map(day => {
+              const maximum = Math.max(1, ...(data?.recentActivity || []).map(item => item.generations));
+              const width = Math.max(day.generations > 0 ? 4 : 0, Math.round(day.generations / maximum * 100));
+              return <div className="admin-activity-row" key={day.date}><time>{new Date(day.date + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', timeZone: 'UTC' })}</time><div className="admin-activity-track"><span style={{ width: width + '%' }} /></div><b>{day.generations}</b></div>;
+            })}</div>
+          </section>
+          <section className="admin-billing-panel admin-plan-panel"><p className="eyebrow">PLAN DISTRIBUTION</p><h2>Accounts by plan</h2>
+            <div className="admin-plan-row"><span>Free</span><b>{data?.plans.free ?? 0}</b></div>
+            <div className="admin-plan-row"><span>Pro</span><b>{data?.plans.pro ?? 0}</b></div>
+            <div className="admin-plan-row"><span>Business</span><b>{data?.plans.business ?? 0}</b></div>
+            {(data?.plans.other ?? 0) > 0 && <div className="admin-plan-row"><span>Other</span><b>{data?.plans.other}</b></div>}
+          </section>
+        </div>
         <section className="admin-billing-panel"><p className="eyebrow">SUBSCRIPTION & CREDIT MANAGEMENT</p><h2>Manage an account</h2><label htmlFor="admin-account">ACCOUNT</label><select id="admin-account" value={selectedId} onChange={event => setSelectedId(event.target.value)}>{accounts.map(account => <option key={account.id} value={account.id}>{account.email} · {account.id.slice(0,8)}</option>)}</select>
           {selected && <p className="admin-current-plan">Current: <b>{entitlement?.plan || 'free'}</b> · {entitlement?.credits_remaining ?? 100} / {entitlement?.monthly_credits ?? 100} credits · {entitlement?.status || 'active'}</p>}
           <div className="admin-control-grid"><div><label htmlFor="admin-plan">PLAN</label><select id="admin-plan" value={plan} onChange={event => setPlan(event.target.value)}><option value="free">Free · 100 credits</option><option value="pro">Pro · 2,000 credits</option><option value="business">Business · 6,000 credits</option></select></div><div><label htmlFor="admin-status">STATUS</label><select id="admin-status" value={status} onChange={event => setStatus(event.target.value)}><option value="active">Active</option><option value="past_due">Past due</option><option value="cancelled">Cancelled</option><option value="suspended">Suspended</option></select></div></div>
