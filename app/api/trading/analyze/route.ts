@@ -74,7 +74,7 @@ Important: You have no live market-data connection. Do not infer or fabricate cu
     }
 
     let rawOutput = typeof data?.output_text === 'string' ? data.output_text.trim() : '';
-    if (!answer) {
+    if (!rawOutput) {
       rawOutput = (data?.steps || [])
         .filter((step: any) => step?.type === 'model_output')
         .flatMap((step: any) => step.content || [])
@@ -88,7 +88,7 @@ Important: You have no live market-data connection. Do not infer or fabricate cu
 
     let parsed: any = null;
     try {
-      const cleaned = rawOutput.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, '').trim();
+      const cleaned = rawOutput.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
       parsed = JSON.parse(cleaned);
     } catch {
       parsed = null;
