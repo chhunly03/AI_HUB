@@ -92,9 +92,6 @@ export default function TradingAnalystPage() {
 
   useEffect(() => {
     if (!historyReady || !symbol.trim()) return;
-    const key = market + ':' + symbol.trim().toUpperCase() + ':' + timeframe;
-    if (automaticAnalysisKey.current === key) return;
-    automaticAnalysisKey.current = key;
     const controller = new AbortController();
     setAutomaticAnalysis(null);
     setAutomaticAnalysisError('');
@@ -106,7 +103,7 @@ export default function TradingAnalystPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             market, symbol, timeframe,
-            question: 'Automatically analyze the latest verified candles for the selected market and timeframe. Give a concise BUY, SELL or WAIT assessment. Explain trend, momentum, volume, confirmation, invalidation and risk. If evidence is mixed or data is unavailable, choose WAIT. Do not invent price levels or probabilities.',
+            question: 'Analyze ONLY the newest verified candles for the currently selected ' + timeframe + ' timeframe. Give a clear BUY, SELL or WAIT decision for this timeframe. Explain the latest candle, trend, momentum, volume, confirmation, invalidation and risk. Never reuse an older timeframe analysis. If the evidence is mixed, candle data is stale, or confirmation is missing, choose WAIT. Do not invent prices or probabilities.',
             history: []
           }),
           cache: 'no-store',
@@ -121,6 +118,7 @@ export default function TradingAnalystPage() {
             createdAt: new Date().toISOString(), flow: data.flow,
             quote: data.quote || null, setup: data.setup || undefined
           });
+          setAutomaticAnalysisError('');
         }
       } catch (error) {
         if (!controller.signal.aborted) setAutomaticAnalysisError(error instanceof Error ? error.message : 'Automatic market analysis failed.');
@@ -129,7 +127,9 @@ export default function TradingAnalystPage() {
       }
     }
     void analyzeSelectedMarket();
-    return () => controller.abort();
+    const refreshMs = timeframe === '1s' ? 30_000 : timeframe === '1m' ? 60_000 : timeframe === '3m' ? 180_000 : timeframe === '5m' ? 300_000 : 300_000;
+    const timer = window.setInterval(() => { if (!controller.signal.aborted) void analyzeSelectedMarket(); }, refreshMs);
+    return () => { window.clearInterval(timer); controller.abort(); };
   }, [historyReady, market, symbol, timeframe]);
 
   useEffect(() => {
@@ -149,7 +149,8 @@ export default function TradingAnalystPage() {
       .catch(error => { if (!controller.signal.aborted) setForecastError(error instanceof Error ? error.message : 'Forecast request failed.'); })
       .finally(() => { if (!controller.signal.aborted) setForecastLoading(false); });
     void loadForecast();
-    const timer = window.setInterval(() => { if (!controller.signal.aborted) void loadForecast(); }, 5 * 60 * 1000);
+    const refreshMs = timeframe === '1s' ? 15_000 : timeframe === '1m' ? 30_000 : timeframe === '3m' ? 60_000 : timeframe === '5m' ? 120_000 : 5 * 60 * 1000;
+    const timer = window.setInterval(() => { if (!controller.signal.aborted) void loadForecast(); }, refreshMs);
     return () => { window.clearInterval(timer); controller.abort(); };
   }, [historyReady, market, symbol, timeframe]);
 
