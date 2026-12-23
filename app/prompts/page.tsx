@@ -18,6 +18,16 @@ const categories = [
     { title: 'Study guide', tool: 'write', description: 'Create structured revision notes.', prompt: 'Create a study guide for [subject/topic]. Organize it into key concepts, definitions, examples, common mistakes and five review questions.' },
     { title: 'Summarize text', tool: 'summarize', description: 'Extract key ideas from long material.', prompt: 'Summarize the following text into its main points, important details and practical takeaways: [paste text]' }
   ]},
+  { name: 'Development', items: [
+    { title: 'Debug my code', tool: 'code', description: 'Find the cause and suggest a safe fix.', prompt: 'Review this code in [language/framework]. Explain the root cause of any bugs, edge cases and security concerns, then provide a corrected version and a short explanation: [paste code]' },
+    { title: 'Explain code', tool: 'code', description: 'Understand unfamiliar code step by step.', prompt: 'Explain this code to me step by step. Describe its inputs, outputs, important functions, dependencies and possible edge cases: [paste code]' },
+    { title: 'Design an API', tool: 'code', description: 'Plan a clean REST API.', prompt: 'Design a REST API for [feature] using [technology]. Include endpoints, request and response examples, validation, error handling, authentication considerations and database entities.' }
+  ]},
+  { name: 'Productivity', items: [
+    { title: 'Improve grammar', tool: 'grammar', description: 'Polish writing while preserving meaning.', prompt: 'Correct grammar, spelling and clarity while preserving my original meaning and tone. Return the polished text first: [paste text]' },
+    { title: 'Learn a topic', tool: 'study', description: 'Get a beginner-friendly lesson and quiz.', prompt: 'Teach me [topic] step by step as a beginner. Include a simple explanation, practical example, common mistakes and five quiz questions with an answer key.' },
+    { title: '30-day business launch', tool: 'business', description: 'Turn an idea into a validation plan.', prompt: 'Create a 30-day launch and validation plan for [business idea] targeting [customers] in [market]. Include weekly milestones, low-cost experiments, marketing channels, costs to investigate and success measures.' }
+  ]},
   { name: 'Social media', items: [
     { title: 'Weekly content plan', tool: 'social', description: 'Plan a week of useful social posts.', prompt: 'Create a seven-day social media content plan for [brand] targeting [audience]. Include a post idea, caption, format and call to action for each day.' },
     { title: 'Product description', tool: 'write', description: 'Describe a product with customer benefits.', prompt: 'Write a persuasive but accurate product description for [product], aimed at [audience]. Highlight benefits, key features and a clear call to action. Do not invent specifications.' }
