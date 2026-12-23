@@ -399,14 +399,44 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       addPriceLine(item.lower as number, horizon + ' LOWER RANGE', '#64748b', 3);
       addPriceLine(item.upper as number, horizon + ' UPPER RANGE', '#64748b', 3);
     });
-    const shortPath = (forecastData?.forecast_path || []).filter(point => Number.isFinite(point.time) && Number.isFinite(point.predicted_mid) && Number.isFinite(point.lower) && Number.isFinite(point.upper) && point.lower <= point.predicted_mid && point.predicted_mid <= point.upper).sort((a,b) => a.time-b.time);
-    if (shortPath.length === 5 && chartRef.current && chartLibRef.current?.LineSeries) {
+    const lastActual = candles[candles.length - 1];
+    const shortPath = (forecastData?.forecast_path || [])
+      .map(point => ({
+        ...point,
+        // Lightweight Charts expects Unix seconds, not milliseconds.
+        time: point.time > 10_000_000_000 ? Math.floor(point.time / 1000) : Math.floor(point.time),
+      }))
+      .filter(point =>
+        Number.isFinite(point.time) &&
+        Number.isFinite(point.predicted_mid) &&
+        Number.isFinite(point.lower) &&
+        Number.isFinite(point.upper) &&
+        point.lower <= point.predicted_mid &&
+        point.predicted_mid <= point.upper
+      )
+      .sort((a,b) => a.time-b.time)
+      .filter((point,index,array) => index === 0 || point.time > array[index-1].time);
+    // The chart may receive a newer live candle while the server is still
+    // calculating a forecast from the previous snapshot. Never pass an
+    // out-of-order timestamp to Lightweight Charts: it throws at setData().
+    const forecastIsAhead = shortPath.length === 5 &&
+      shortPath[0].time > lastActual.time &&
+      shortPath.every((point,index) => index === 0 || point.time > shortPath[index-1].time);
+    if (forecastIsAhead && chartRef.current && chartLibRef.current?.LineSeries) {
       const pathSeries = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a78bfa', lineWidth: 3, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: true, title: 'AI 5m SCENARIO' });
-      pathSeries.setData([{ time: candles[candles.length-1].time as any, value: candles[candles.length-1].close }, ...shortPath.map(point => ({ time: point.time as any, value: point.predicted_mid }))]);
-      lineSeriesRef.current.push(pathSeries);
-      // Include the future timestamps in the visible viewport so the dashed
-      // projection is not clipped beyond the last real candle.
-      chartRef.current.timeScale().fitContent();
+      const pathData = [
+        { time: lastActual.time as any, value: lastActual.close },
+        ...shortPath.map(point => ({ time: point.time as any, value: point.predicted_mid })),
+      ];
+      try {
+        pathSeries.setData(pathData);
+        lineSeriesRef.current.push(pathSeries);
+        // Include future timestamps in the viewport without altering candle data.
+        chartRef.current.timeScale().fitContent();
+      } catch (error) {
+        chartRef.current.removeSeries(pathSeries);
+        console.warn('Skipped stale or invalid AI forecast path:', error);
+      }
     }
     if (showAiOverlays) {
       if (zoneAnalysis) {
