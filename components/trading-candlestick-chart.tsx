@@ -44,6 +44,9 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const lineSeriesRef = useRef<any[]>([]);
   const priceLinesRef = useRef<any[]>([]);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
+  const drawingModeRef = useRef<'none' | 'horizontal'>('none');
+  const hasSetDataRef = useRef(false);
+  const lastCandleTimeRef = useRef<number | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
   const [source, setSource] = useState('');
   const [dataAsOf, setDataAsOf] = useState<number | null>(null);
@@ -73,6 +76,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   useEffect(() => {
     try { localStorage.setItem(drawingKey, JSON.stringify(drawings)); } catch { /* Private browsing may disable storage. */ }
   }, [drawingKey, drawings]);
+
+  useEffect(() => { drawingModeRef.current = drawingMode; }, [drawingMode]);
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -107,8 +112,10 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       candleSeriesRef.current = candleSeries;
       volumeSeriesRef.current = volumeSeries;
 
+      hasSetDataRef.current = false;
+      lastCandleTimeRef.current = null;
       clickHandler = (param: any) => {
-        if (drawingMode !== 'horizontal' || !param.point || !candleSeriesRef.current) return;
+        if (drawingModeRef.current !== 'horizontal' || !param.point || !candleSeriesRef.current) return;
         const price = candleSeriesRef.current.coordinateToPrice(param.point.y);
         if (typeof price !== 'number' || !Number.isFinite(price)) return;
         setDrawings(previous => [...previous, { id: crypto.randomUUID(), price, label: 'Manual level', color: '#f5c451' }]);
@@ -177,10 +184,28 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
 
   useEffect(() => {
     if (!chartRef.current || !candleSeriesRef.current || !candles.length) return;
-    candleSeriesRef.current.setData(candles.map(c => ({ time: c.time as any, open: c.open, high: c.high, low: c.low, close: c.close })));
-    volumeSeriesRef.current?.setData(candles.map(c => ({ time: c.time as any, value: c.volume || 0, color: c.close >= c.open ? 'rgba(22,163,106,.42)' : 'rgba(225,77,90,.42)' })));
+    const candleData = (c: Candle) => ({ time: c.time as any, open: c.open, high: c.high, low: c.low, close: c.close });
+    const volumeData = (c: Candle) => ({ time: c.time as any, value: c.volume || 0, color: c.close >= c.open ? 'rgba(22,163,106,.42)' : 'rgba(225,77,90,.42)' });
+    const previousTime = lastCandleTimeRef.current;
+    const latest = candles[candles.length - 1];
+    if (!hasSetDataRef.current || previousTime === null || latest.time < previousTime) {
+      candleSeriesRef.current.setData(candles.map(candleData));
+      volumeSeriesRef.current?.setData(candles.map(volumeData));
+      hasSetDataRef.current = true;
+      chartRef.current.timeScale().fitContent();
+    } else {
+      const overlap = candles.find(c => c.time === previousTime);
+      if (overlap) {
+        candleSeriesRef.current.update(candleData(overlap));
+        volumeSeriesRef.current?.update(volumeData(overlap));
+      }
+      candles.filter(c => c.time > previousTime).forEach(c => {
+        candleSeriesRef.current.update(candleData(c));
+        volumeSeriesRef.current?.update(volumeData(c));
+      });
+    }
+    lastCandleTimeRef.current = latest.time;
     volumeSeriesRef.current?.applyOptions({ visible: showVolume });
-    chartRef.current.timeScale().fitContent();
   }, [candles, showVolume]);
 
   const stats = useMemo<Stats | null>(() => {
