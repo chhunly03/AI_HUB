@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 type TradeSetup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
 type Zone = { id: string; kind: string; lower: number; upper: number; status: string; score: number; evidence?: string[]; touches?: number; timeframe?: string; origin_time?: number };
-type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null; forecast?: ForecastPayload | null };
+type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null; forecast?: ForecastPayload | null; forecastLoading?: boolean; forecastError?: string };
 type ApiPayload = { error?: string; candles?: Candle[]; source?: string; liveQuote?: { price: number; source: string; asOf: string } | null };
 type ForecastItem = { horizon: string; status: string; bias?: string; reference_price?: number; predicted_mid?: number; lower?: number; upper?: number; predicted_return_pct?: number; validation_samples?: number; directional_hit_rate?: number | null; validation_mae_return_pct?: number | null; target_at?: number; forecast_id?: string };
 type ForecastPathPoint = { step: number; time: number; predicted_mid: number; lower: number; upper: number; validation_samples: number };
@@ -39,7 +39,7 @@ function analyzerMarket(market: string, symbol: string) {
   return null;
 }
 
-export default function TradingCandlestickChart({ market, symbol, timeframe, setup = null, forecast = null }: Props) {
+export default function TradingCandlestickChart({ market, symbol, timeframe, setup = null, forecast = null, forecastLoading = false, forecastError = '' }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<any>(null);
   const chartLibRef = useRef<any>(null);
