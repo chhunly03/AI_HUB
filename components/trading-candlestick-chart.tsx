@@ -127,7 +127,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         rightPriceScale: { borderColor: 'rgba(148,163,184,.18)', scaleMargins: { top: .08, bottom: .23 } },
         timeScale: { borderColor: 'rgba(148,163,184,.18)', timeVisible: true, secondsVisible: false, rightOffset: 14, barSpacing: 7, minBarSpacing: 2, tickMarkFormatter: (time: any) => { if (typeof time !== 'number') return String(time); const date = new Date(time * 1000); return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Phnom_Penh', ...(timeframe === '1d' || timeframe === '1w' ? { day: '2-digit', month: 'short' } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) }).format(date); } },
         crosshair: { mode: lib.CrosshairMode.Normal, vertLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' }, horzLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' } },
-        handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+        handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
         handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true, axisDoubleClickReset: true }
       });
       candleSeries = chart.addSeries(lib.CandlestickSeries, {
@@ -538,7 +538,27 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
 
   function removeDrawing(id: string) { setDrawings(previous => previous.filter(item => item.id !== id)); }
   function clearDrawings() { setDrawings([]); }
-  function resetZoom() { chartRef.current?.timeScale().fitContent(); chartRef.current?.timeScale().applyOptions({ rightOffset: 14 }); chartRef.current?.priceScale('right').applyOptions({ autoScale: true }); }
+  function zoomTime(factor: number) {
+    const scale = chartRef.current?.timeScale();
+    const range = scale?.getVisibleLogicalRange();
+    if (!scale || !range) return;
+    const center = (range.from + range.to) / 2;
+    const half = Math.max(5, ((range.to - range.from) * factor) / 2);
+    scale.setVisibleLogicalRange({ from: center - half, to: center + half });
+  }
+  function zoomPrice(factor: number) {
+    const scale = chartRef.current?.priceScale('right');
+    const range = scale?.getVisiblePriceRange?.();
+    if (!scale || !range) return;
+    const center = (range.minValue + range.maxValue) / 2;
+    const half = ((range.maxValue - range.minValue) * factor) / 2;
+    scale.setVisiblePriceRange({ minValue: center - half, maxValue: center + half });
+  }
+  function resetZoom() {
+    chartRef.current?.timeScale().fitContent();
+    chartRef.current?.timeScale().applyOptions({ rightOffset: 14 });
+    chartRef.current?.priceScale('right').applyOptions({ autoScale: true });
+  }
   function createSimulatedPosition(side: 'buy' | 'sell') {
     if (!stats) return;
     const entry = stats.price;
@@ -622,6 +642,10 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       {fiveMinuteSignal && <b className={fiveMinuteSignal.side}>{fiveMinuteSignal.title}</b>}
     </div>
     <div className="professional-chart-toolbar">
+      <button type="button" onClick={()=>zoomTime(0.7)} title="Zoom in horizontally">＋ Time</button>
+      <button type="button" onClick={()=>zoomTime(1.4)} title="Zoom out horizontally">－ Time</button>
+      <button type="button" onClick={()=>zoomPrice(0.7)} title="Zoom in vertically">＋ Price</button>
+      <button type="button" onClick={()=>zoomPrice(1.4)} title="Zoom out vertically">－ Price</button>
       <button type="button" className={showVolume?'active':''} onClick={()=>setShowVolume(v=>!v)}>Volume</button>
       <button type="button" className={showAdvancedAnalysis?'active':''} onClick={()=>setShowAdvancedAnalysis(v=>!v)}>{showAdvancedAnalysis ? 'Hide analysis tools' : 'Advanced analysis'}</button>
       <button type="button" onClick={resetZoom}>Reset zoom</button>
