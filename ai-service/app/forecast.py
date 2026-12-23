@@ -125,6 +125,43 @@ def _evaluate_due(conn: sqlite3.Connection, symbol: str, timeframe: str, bars: l
     return evaluated
 
 
+def _short_horizon_path(bars: list[Bar], candle_seconds: int) -> list[dict]:
+    """Direct, independently trained 1..5 candle forecasts for a dashed chart path."""
+    if candle_seconds != 300 or len(bars) < 350:
+        return []
+    points = []
+    for step in range(1, 6):
+        samples = list(range(60, len(bars) - step))
+        if len(samples) < 80:
+            return []
+        rows = [_features(bars, i) for i in samples]
+        labels = [math.log(bars[i + step].close / bars[i].close) for i in samples]
+        split = max(30, int(len(samples) * 0.8))
+        residuals = []
+        for j in range(split, len(samples)):
+            matured = [k for k, idx in enumerate(samples[:j]) if idx + step <= samples[j]]
+            if len(matured) < 30:
+                continue
+            fitted = _fit_predict([rows[k] for k in matured], [labels[k] for k in matured], rows[j])
+            residuals.append(labels[j] - fitted)
+        if len(residuals) < 20:
+            return []
+        train = [k for k, idx in enumerate(samples) if idx + step <= len(bars) - 1]
+        if len(train) < 30:
+            return []
+        predicted = max(-0.05, min(0.05, _fit_predict([rows[k] for k in train], [labels[k] for k in train], _features(bars, len(bars)-1)))
+        residuals.sort()
+        low_residual = residuals[max(0, int(0.10 * (len(residuals)-1)))]
+        high_residual = residuals[min(len(residuals)-1, int(0.90 * (len(residuals)-1)))]
+        base = bars[-1].close
+        points.append({"step": step, "time": bars[-1].time + step * candle_seconds,
+            "predicted_mid": base * math.exp(predicted),
+            "lower": base * math.exp(max(-0.08, min(0.08, predicted + low_residual))),
+            "upper": base * math.exp(max(-0.08, min(0.08, predicted + high_residual))),
+            "validation_samples": len(residuals)})
+    return points
+
+
 def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe: str) -> dict:
     bars = sorted((Bar(int(c["time"]),float(c["open"]),float(c["high"]),float(c["low"]),float(c["close"]),float(c.get("volume",0))) for c in raw_candles), key=lambda b:b.time)
     if len(bars) < 350:
@@ -220,5 +257,7 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
         "recent_error_fraction":recent_mae,"baseline_error_fraction":baseline_mae,"model_drift_detected":drift_detected,
         "forecast_accuracy_note":"Directional hit rate and error are walk-forward diagnostics, not guaranteed future accuracy. Residual ranges are empirical intervals, not calibrated probabilities.",
         "forecasts":output,
+        "forecast_path": _short_horizon_path(bars, seconds),
+        "path_note": "Five direct 5-minute horizon models with chronological walk-forward residual ranges; scenario only, not a guaranteed trajectory.",
         "method":"Ridge regression trained on lagged OHLCV returns, volatility, EMA spread, RSI, volume z-score and candle shape. Training labels are admitted only after their future horizon has elapsed."
     }
