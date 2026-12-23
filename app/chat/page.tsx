@@ -6,6 +6,16 @@ import ThemeToggle from '@/components/theme-toggle';
 
 type Message = { role: 'user' | 'assistant'; content: string };
 type SavedChat = { id: string; title: string; messages: Message[]; updatedAt: string };
+type SpeechRecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
 
 export default function ChatWorkspacePage() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -14,6 +24,9 @@ export default function ChatWorkspacePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [activeId, setActiveId] = useState('');
+  const [listening, setListening] = useState(false);
+  const [speechLanguage, setSpeechLanguage] = useState('en-US');
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -53,6 +66,43 @@ export default function ChatWorkspacePage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
     } finally { setBusy(false); }
+  }
+
+  function toggleVoiceInput() {
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const speechWindow = window as Window & {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const SpeechRecognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setError('Voice input is not supported in this browser. Try Chrome or use the keyboard.');
+      return;
+    }
+    const recognition = new SpeechRecognition();
+    recognition.lang = speechLanguage;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = event => {
+      const transcript = Array.from(event.results).map(item => item[0].transcript).join(' ').trim();
+      if (transcript) setInput(current => [current.trim(), transcript].filter(Boolean).join(' '));
+    };
+    recognition.onerror = () => {
+      setError('Voice input could not be captured. Check your microphone permission and try again.');
+      setListening(false);
+    };
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    setError('');
+    setListening(true);
+    try { recognition.start(); }
+    catch {
+      setListening(false);
+      setError('Could not start voice input. Please try again.');
+    }
   }
 
   async function attachTextFile(event: React.ChangeEvent<HTMLInputElement>) {
@@ -99,7 +149,7 @@ export default function ChatWorkspacePage() {
         <div className="chat-transcript">{messages.length === 0 ? <div className="chat-welcome"><span>✦</span><h2>What can I help you with?</h2><p>Start a conversation. Ask follow-up questions to keep exploring.</p><div className="chat-suggestions">{['Help me plan a project','Explain a difficult topic','Improve this piece of writing'].map(value => <button key={value} onClick={() => setInput(value)}>{value} ↗</button>)}</div></div> : messages.map((message,index) => <article className={'chat-message ' + message.role} key={index}><b>{message.role === 'user' ? 'You' : 'SparkTools AI'}</b><p>{message.content}</p></article>)}
           {busy && <div className="chat-thinking"><span className="dashboard-loader"/>Thinking…</div>}<div ref={endRef}/></div>
         {error && <p className="dashboard-error" role="alert">{error}</p>}
-        <div className="chat-composer"><textarea value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); } }} placeholder="Message SparkTools AI…" maxLength={12000} disabled={busy}/><div><label className="chat-attach">＋ Attach text file<input type="file" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv" onChange={event => void attachTextFile(event)} disabled={busy}/></label><small>Enter to send · Shift + Enter for a new line</small><button onClick={() => void send()} disabled={busy || !input.trim()}>{busy ? 'Thinking…' : 'Send message ↑'}</button></div></div>
+        <div className="chat-composer"><textarea value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); } }} placeholder="Message SparkTools AI…" maxLength={12000} disabled={busy}/><div><label className="chat-attach">＋ Attach text file<input type="file" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv" onChange={event => void attachTextFile(event)} disabled={busy}/></label><select className="chat-speech-language" aria-label="Voice input language" value={speechLanguage} onChange={event => setSpeechLanguage(event.target.value)} disabled={listening}><option value="en-US">English voice</option><option value="km-KH">Khmer voice</option></select><button className="chat-voice" onClick={toggleVoiceInput} disabled={busy}>{listening ? 'Stop recording ■' : 'Voice input 🎙'}</button><small>Enter to send · Shift + Enter for a new line</small><button onClick={() => void send()} disabled={busy || !input.trim()}>{busy ? 'Thinking…' : 'Send message ↑'}</button></div></div>
         <p className="chat-disclosure">Privacy notice: Prompts sent here are also sent to the site administrator via Telegram, as disclosed on the AI studio. Do not include passwords, payment details or sensitive personal information.</p>
       </section>
     </div>
