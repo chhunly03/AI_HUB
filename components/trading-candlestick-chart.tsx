@@ -125,7 +125,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         layout: { background: { type: lib.ColorType.Solid, color: '#080D24' }, textColor: '#aab4ce', fontFamily: 'Inter, ui-sans-serif, system-ui', fontSize: 11 },
         grid: { vertLines: { color: 'rgba(148,163,184,.07)' }, horzLines: { color: 'rgba(148,163,184,.10)' } },
         rightPriceScale: { borderColor: 'rgba(148,163,184,.18)', scaleMargins: { top: .08, bottom: .23 } },
-        timeScale: { borderColor: 'rgba(148,163,184,.18)', timeVisible: true, secondsVisible: false, rightOffset: 5, barSpacing: 8, minBarSpacing: 2, tickMarkFormatter: (time: any) => { if (typeof time !== 'number') return String(time); const date = new Date(time * 1000); return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Phnom_Penh', ...(timeframe === '1d' || timeframe === '1w' ? { day: '2-digit', month: 'short' } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) }).format(date); } },
+        timeScale: { borderColor: 'rgba(148,163,184,.18)', timeVisible: true, secondsVisible: false, rightOffset: 14, barSpacing: 7, minBarSpacing: 2, tickMarkFormatter: (time: any) => { if (typeof time !== 'number') return String(time); const date = new Date(time * 1000); return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Phnom_Penh', ...(timeframe === '1d' || timeframe === '1w' ? { day: '2-digit', month: 'short' } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) }).format(date); } },
         crosshair: { mode: lib.CrosshairMode.Normal, vertLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' }, horzLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' } },
         handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
         handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true, axisDoubleClickReset: true }
@@ -431,8 +431,9 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       try {
         pathSeries.setData(pathData);
         lineSeriesRef.current.push(pathSeries);
-        // Include future timestamps in the viewport without altering candle data.
-        chartRef.current.timeScale().fitContent();
+        // Keep the user's current zoom and scroll position. Forecast points are
+        // stored at their future timestamps, so they remain available when the
+        // user scrolls back to the live edge instead of forcing a recenter.
       } catch (error) {
         chartRef.current.removeSeries(pathSeries);
         console.warn('Skipped stale or invalid AI forecast path:', error);
@@ -529,7 +530,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
 
   function removeDrawing(id: string) { setDrawings(previous => previous.filter(item => item.id !== id)); }
   function clearDrawings() { setDrawings([]); }
-  function resetZoom() { chartRef.current?.timeScale().fitContent(); chartRef.current?.priceScale('right').applyOptions({ autoScale: true }); }
+  function resetZoom() { chartRef.current?.timeScale().fitContent(); chartRef.current?.timeScale().applyOptions({ rightOffset: 14 }); chartRef.current?.priceScale('right').applyOptions({ autoScale: true }); }
   function createSimulatedPosition(side: 'buy' | 'sell') {
     if (!stats) return;
     const entry = stats.price;
