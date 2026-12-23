@@ -81,7 +81,7 @@ async def market_stream(symbol: str = Query(min_length=3, max_length=20), timefr
         )
         try:
             await consumer.start()
-            yield "event: connected\\ndata: " + json.dumps({"symbol": normalized, "timeframe": timeframe, "transport": "Kafka"}) + "\\n\\n"
+            yield "event: connected\ndata: " + json.dumps({"symbol": normalized, "timeframe": timeframe, "transport": "Kafka"}) + "\n\n"
             while True:
                 try:
                     batches = await consumer.getmany(timeout_ms=1000, max_records=200)
@@ -91,11 +91,11 @@ async def market_stream(symbol: str = Query(min_length=3, max_length=20), timefr
                                 item = json.loads(record.value)
                                 if item.get("symbol") != normalized or item.get("timeframe") != timeframe:
                                     continue
-                                yield "event: candle\\ndata: " + json.dumps(item, separators=(",", ":")) + "\\n\\n"
+                                yield "event: candle\ndata: " + json.dumps(item, separators=(",", ":")) + "\n\n"
                             except (ValueError, TypeError):
                                 continue
                     if not batches:
-                        yield ": keep-alive\\n\\n"
+                        yield ": keep-alive\n\n"
                 except asyncio.CancelledError:
                     raise
         finally:
