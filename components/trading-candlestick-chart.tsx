@@ -459,7 +459,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       <button type="button" className={showAiOverlays?'active':''} onClick={()=>setShowAiOverlays(v=>!v)}>AI overlays</button>
       <button type="button" className={drawingMode==='horizontal'?'active':''} onClick={()=>setDrawingMode(v=>v==='horizontal'?'none':'horizontal')}>＋ Horizontal line</button>
       <button type="button" onClick={clearDrawings}>Clear drawings</button>
-    </div>
+    </div>}
     {drawingMode==='horizontal' && <p className="trading-chart-state">Click on the chart to place a saved horizontal price level.</p>}
     <div className="professional-chart-readout">{hover ? <span>Crosshair · {hover.time} · Close {hover.price}</span> : <span>Crosshair ready · Scroll to zoom · Drag to pan</span>}<span>{zoneAnalysisAt ? 'Zone analysis '+new Date(zoneAnalysisAt).toLocaleTimeString() : 'Zone engine not connected'}</span></div>
     {loading && !candles.length ? <div className="trading-chart-state">Loading verified market candles…</div> : error && !candles.length ? <div className="trading-chart-state error">{error}</div> : <div ref={hostRef} className="professional-chart-canvas" role="img" aria-label={symbol+' interactive candlestick chart'} />}
