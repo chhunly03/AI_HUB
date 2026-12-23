@@ -1,65 +1,187 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 type TradeSetup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
+type Zone = { id: string; kind: string; lower: number; upper: number; status: string; score: number; evidence?: string[]; touches?: number; timeframe?: string; origin_time?: number };
 type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null };
 type ApiPayload = { error?: string; candles?: Candle[]; source?: string };
+type Drawing = { id: string; price: number; label: string; color: string };
+type Stats = { price: number; change: number; high: number; low: number; volume: number; rsi: number | null; ema20: number | null; ema50: number | null; trend: 'Bullish' | 'Bearish' | 'Sideways'; atr: number };
+
 async function readApiPayload(response: Response): Promise<ApiPayload> {
   const body = await response.text();
-  try {
-    return JSON.parse(body) as ApiPayload;
-  } catch {
+  try { return JSON.parse(body) as ApiPayload; }
+  catch {
     if (body.trimStart().startsWith('<!DOCTYPE') || body.trimStart().startsWith('<html')) {
-      throw new Error(`Chart API returned an HTML page (HTTP ${response.status}). Restart the Next.js dev server and confirm app/api/trading/chart/route.ts exists.`);
+      throw new Error(`Chart API returned an HTML page (HTTP ${response.status}). Restart Next.js and check app/api/trading/chart/route.ts.`);
     }
-    throw new Error('Chart API returned an invalid response. Please restart the dev server and try again.');
+    throw new Error('Chart API returned an invalid response.');
   }
 }
 
-type Stats = { price: number; change: number; high: number; low: number; volume: number; rsi: number | null; ema20: number | null; ema50: number | null; trend: 'Bullish' | 'Bearish' | 'Sideways'; atr: number };
+function zoneColor(kind: string) {
+  if (kind.includes('supply') || kind.includes('bearish')) return '#ef5265';
+  if (kind.includes('fvg')) return '#a78bfa';
+  if (kind.includes('liquidity')) return '#f5c451';
+  if (kind.includes('order_block')) return '#60a5fa';
+  return '#31c48d';
+}
+
+function analyzerMarket(market: string, symbol: string) {
+  if (market === 'forex') return 'forex';
+  if (market === 'crypto') return 'crypto';
+  if (market === 'commodities') return /WTI|OIL|CL=F|BRENT/i.test(symbol) ? 'oil' : 'gold';
+  return null;
+}
 
 export default function TradingCandlestickChart({ market, symbol, timeframe, setup = null }: Props) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<any>(null);
+  const candleSeriesRef = useRef<any>(null);
+  const volumeSeriesRef = useRef<any>(null);
+  const lineSeriesRef = useRef<any[]>([]);
+  const priceLinesRef = useRef<any[]>([]);
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
   const [source, setSource] = useState('');
+  const [dataAsOf, setDataAsOf] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [entry, setEntry] = useState('');
-  const [takeProfit, setTakeProfit] = useState('');
-  const [stopLoss, setStopLoss] = useState('');
-  const [side, setSide] = useState<'long' | 'short'>('long');
+  const [zoneError, setZoneError] = useState('');
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [zoneAnalysisAt, setZoneAnalysisAt] = useState('');
+  const [selectedZone, setSelectedZone] = useState<Zone | null>(null);
+  const [showVolume, setShowVolume] = useState(true);
+  const [showFib, setShowFib] = useState(true);
+  const [showAiOverlays, setShowAiOverlays] = useState(true);
+  const [drawingMode, setDrawingMode] = useState<'none' | 'horizontal'>('none');
+  const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [hover, setHover] = useState<{ time: string; price: string } | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+
+  const drawingKey = `sparktools-chart-drawings:${market}:${symbol.toUpperCase()}:${timeframe}`;
 
   useEffect(() => {
-    if (!setup || setup.bias === 'wait' || setup.entry === null || setup.takeProfit === null || setup.stopLoss === null) {
-      setEntry(''); setTakeProfit(''); setStopLoss('');
-      return;
-    }
-    setSide(setup.bias);
-    setEntry(String(setup.entry));
-    setTakeProfit(String(setup.takeProfit));
-    setStopLoss(String(setup.stopLoss));
-  }, [setup]);
+    try {
+      const saved = JSON.parse(localStorage.getItem(drawingKey) || '[]');
+      setDrawings(Array.isArray(saved) ? saved.filter((x: any) => Number.isFinite(x.price) && typeof x.id === 'string') : []);
+    } catch { setDrawings([]); }
+  }, [drawingKey]);
+
+  useEffect(() => {
+    try { localStorage.setItem(drawingKey, JSON.stringify(drawings)); } catch { /* Private browsing may disable storage. */ }
+  }, [drawingKey, drawings]);
+
+  useEffect(() => {
+    if (!hostRef.current) return;
+    let disposed = false;
+    let chart: any;
+    let candleSeries: any;
+    let volumeSeries: any;
+    let clickHandler: any;
+    let crosshairHandler: any;
+
+    void import('lightweight-charts').then((lib) => {
+      if (disposed || !hostRef.current) return;
+      chart = lib.createChart(hostRef.current, {
+        autoSize: true,
+        layout: { background: { type: lib.ColorType.Solid, color: '#080D24' }, textColor: '#aab4ce', fontFamily: 'Inter, ui-sans-serif, system-ui', fontSize: 11 },
+        grid: { vertLines: { color: 'rgba(148,163,184,.07)' }, horzLines: { color: 'rgba(148,163,184,.10)' } },
+        rightPriceScale: { borderColor: 'rgba(148,163,184,.18)', scaleMargins: { top: .08, bottom: .23 } },
+        timeScale: { borderColor: 'rgba(148,163,184,.18)', timeVisible: true, secondsVisible: false, rightOffset: 5, barSpacing: 8, minBarSpacing: 2 },
+        crosshair: { mode: lib.CrosshairMode.Normal, vertLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' }, horzLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' } },
+        handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+        handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true, axisDoubleClickReset: true }
+      });
+      candleSeries = chart.addSeries(lib.CandlestickSeries, {
+        upColor: '#16a36a', downColor: '#e14d5a', borderUpColor: '#16a36a', borderDownColor: '#e14d5a',
+        wickUpColor: '#16a36a', wickDownColor: '#e14d5a', priceLineVisible: true, lastValueVisible: true
+      });
+      volumeSeries = chart.addSeries(lib.HistogramSeries, {
+        priceFormat: { type: 'volume' }, priceScaleId: '', lastValueVisible: false, priceLineVisible: false
+      });
+      volumeSeries.priceScale().applyOptions({ scaleMargins: { top: .82, bottom: 0 } });
+      chartRef.current = chart;
+      candleSeriesRef.current = candleSeries;
+      volumeSeriesRef.current = volumeSeries;
+
+      clickHandler = (param: any) => {
+        if (drawingMode !== 'horizontal' || !param.point || !candleSeriesRef.current) return;
+        const price = candleSeriesRef.current.coordinateToPrice(param.point.y);
+        if (typeof price !== 'number' || !Number.isFinite(price)) return;
+        setDrawings(previous => [...previous, { id: crypto.randomUUID(), price, label: 'Manual level', color: '#f5c451' }]);
+        setDrawingMode('none');
+      };
+      crosshairHandler = (param: any) => {
+        if (!param?.point || !param?.time || !candleSeriesRef.current) { setHover(null); return; }
+        const candle = param.seriesData?.get(candleSeriesRef.current);
+        if (!candle) { setHover(null); return; }
+        const date = typeof param.time === 'number' ? new Date(param.time * 1000) : null;
+        setHover({ time: date ? date.toLocaleString() : String(param.time), price: Number(candle.close).toLocaleString(undefined, { maximumFractionDigits: 6 }) });
+      };
+      chart.subscribeClick(clickHandler);
+      chart.subscribeCrosshairMove(crosshairHandler);
+      resizeObserverRef.current = new ResizeObserver(entries => {
+        const width = entries[0]?.contentRect.width;
+        if (width && chart) chart.applyOptions({ width });
+      });
+      resizeObserverRef.current.observe(hostRef.current);
+      if (candles.length) chart.timeScale().fitContent();
+    }).catch(() => setError('The interactive chart library could not be loaded. Please reinstall dependencies and restart Next.js.'));
+
+    return () => {
+      disposed = true;
+      resizeObserverRef.current?.disconnect();
+      resizeObserverRef.current = null;
+      if (chart && clickHandler) chart.unsubscribeClick(clickHandler);
+      if (chart && crosshairHandler) chart.unsubscribeCrosshairMove(crosshairHandler);
+      chart?.remove();
+      chartRef.current = null;
+      candleSeriesRef.current = null;
+      volumeSeriesRef.current = null;
+    };
+  // Chart is created once per instrument/timeframe. Data is applied in a separate effect.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [market, symbol, timeframe]);
 
   useEffect(() => {
     if (!symbol.trim()) return;
     const controller = new AbortController();
+    let firstLoad = true;
     async function load() {
-      setLoading(true); setError('');
+      if (firstLoad) setLoading(true);
       try {
         const response = await fetch('/api/trading/chart?market=' + encodeURIComponent(market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe), { cache: 'no-store', signal: controller.signal });
         const data = await readApiPayload(response);
         if (!response.ok) throw new Error(data.error || 'Chart data is unavailable.');
-        const nextCandles: Candle[] = data.candles || [];
-        setCandles(nextCandles); setSource(data.source || 'Public market data');
+        const next = (data.candles || []).filter(c => [c.time,c.open,c.high,c.low,c.close].every(Number.isFinite)).sort((a,b) => a.time-b.time);
+        if (!next.length) throw new Error('The selected provider returned no valid candles.');
+        setCandles(next);
+        setSource(data.source || 'Public market data');
+        setDataAsOf(next[next.length - 1].time);
+        setLastUpdated(Date.now());
+        setError('');
       } catch (e) {
-        if (!controller.signal.aborted) { setCandles([]); setError(e instanceof Error ? e.message : 'Chart data is unavailable.'); }
-      } finally { if (!controller.signal.aborted) setLoading(false); }
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Chart data is unavailable.');
+      } finally {
+        firstLoad = false;
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
     void load();
     const refresh = window.setInterval(() => { if (!controller.signal.aborted) void load(); }, 30_000);
     return () => { window.clearInterval(refresh); controller.abort(); };
-  }, [market, symbol, timeframe, setup]);
+  }, [market, symbol, timeframe]);
+
+  useEffect(() => {
+    if (!chartRef.current || !candleSeriesRef.current || !candles.length) return;
+    candleSeriesRef.current.setData(candles.map(c => ({ time: c.time as any, open: c.open, high: c.high, low: c.low, close: c.close })));
+    volumeSeriesRef.current?.setData(candles.map(c => ({ time: c.time as any, value: c.volume || 0, color: c.close >= c.open ? 'rgba(22,163,106,.42)' : 'rgba(225,77,90,.42)' })));
+    volumeSeriesRef.current?.applyOptions({ visible: showVolume });
+    chartRef.current.timeScale().fitContent();
+  }, [candles, showVolume]);
 
   const stats = useMemo<Stats | null>(() => {
     if (!candles.length) return null;
@@ -74,128 +196,121 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     let rsi: number | null = null;
     if (closes.length > 14) {
       let gains = 0, losses = 0;
-      for (let i = closes.length - 14; i < closes.length; i++) {
-        const delta = closes[i] - closes[i - 1];
-        if (delta > 0) gains += delta; else losses -= delta;
-      }
+      for (let i = closes.length - 14; i < closes.length; i++) { const delta = closes[i] - closes[i - 1]; if (delta > 0) gains += delta; else losses -= delta; }
       const averageGain = gains / 14, averageLoss = losses / 14;
       rsi = averageLoss === 0 ? 100 : 100 - (100 / (1 + averageGain / averageLoss));
     }
     const ema20 = ema(20), ema50 = ema(50);
-    const trend = ema20 !== null && ema50 !== null && latest.close > ema20 && ema20 > ema50
-      ? 'Bullish' : ema20 !== null && ema50 !== null && latest.close < ema20 && ema20 < ema50 ? 'Bearish' : 'Sideways';
-    const ranges = candles.slice(-15).map((c, i, arr) => {
-      const previous = arr[i - 1]?.close ?? c.close;
-      return Math.max(c.high - c.low, Math.abs(c.high - previous), Math.abs(c.low - previous));
-    });
-    return {
-      price: latest.close,
-      change: first.close ? ((latest.close - first.close) / first.close) * 100 : 0,
-      high: Math.max(...candles.map(c => c.high)),
-      low: Math.min(...candles.map(c => c.low)),
-      volume: latest.volume || 0, rsi, ema20, ema50, trend,
-      atr: ranges.reduce((sum, value) => sum + value, 0) / Math.max(1, ranges.length)
-    };
+    const trend = ema20 !== null && ema50 !== null && latest.close > ema20 && ema20 > ema50 ? 'Bullish' : ema20 !== null && ema50 !== null && latest.close < ema20 && ema20 < ema50 ? 'Bearish' : 'Sideways';
+    const ranges = candles.slice(-15).map((c, i, arr) => { const previous = arr[i - 1]?.close ?? c.close; return Math.max(c.high-c.low, Math.abs(c.high-previous), Math.abs(c.low-previous)); });
+    return { price: latest.close, change: first.close ? ((latest.close-first.close)/first.close)*100 : 0, high: Math.max(...candles.map(c=>c.high)), low: Math.min(...candles.map(c=>c.low)), volume: latest.volume || 0, rsi, ema20, ema50, trend, atr: ranges.reduce((a,b)=>a+b,0)/Math.max(1,ranges.length) };
   }, [candles]);
 
-  const chart = useMemo(() => {
-    if (!candles.length) return null;
-    const width = 1400, height = 620, left = 22, right = 92, top = 28, bottom = 52;
-    const entryValue = Number(entry), tpValue = Number(takeProfit), slValue = Number(stopLoss);
-    const hasPlan = entry !== '' && takeProfit !== '' && stopLoss !== '' &&
-      [entryValue, tpValue, slValue].every(Number.isFinite) &&
-      (side === 'long' ? tpValue > entryValue && slValue < entryValue : tpValue < entryValue && slValue > entryValue);
-    const values = candles.flatMap(c => [c.high, c.low]);
-    if (hasPlan) values.push(entryValue, tpValue, slValue);
-    const rawMin = Math.min(...values), rawMax = Math.max(...values);
-    const pad = (rawMax - rawMin || rawMax * .01) * .09;
-    const min = rawMin - pad, max = rawMax + pad;
-    const y = (value: number) => top + (max - value) / (max - min) * (height - top - bottom);
-    const plotWidth = width - left - right;
-    const step = plotWidth / candles.length;
-    const bodyWidth = Math.max(3, Math.min(10, step * .66));
-    const bars = candles.map((c, i) => {
-      const x = left + i * step + step / 2;
-      const bullish = c.close >= c.open;
-      const topY = y(Math.max(c.open, c.close));
-      return { x, wickY: y(c.high), wickHeight: Math.max(1, y(c.low) - y(c.high)), bodyY: topY, bodyHeight: Math.max(1.6, Math.abs(y(c.open) - y(c.close))), bodyWidth, bullish, candle: c };
-    });
-    const volumeMax = Math.max(1, ...candles.map(c => c.volume || 0));
-    const volumeBars = candles.map((c, i) => ({ x: left + i * step + step / 2, h: ((c.volume || 0) / volumeMax) * 52, bullish: c.close >= c.open }));
-    const swingHighIndex = candles.reduce((best, candle, index, all) => candle.high > all[best].high ? index : best, 0);
-    const swingLowIndex = candles.reduce((best, candle, index, all) => candle.low < all[best].low ? index : best, 0);
-    const swingHigh = candles[swingHighIndex].high;
-    const swingLow = candles[swingLowIndex].low;
-    const downSwing = swingHighIndex < swingLowIndex;
-    const fibRatios = [0, .236, .382, .5, .618, .786, 1];
-    const fibLevels = fibRatios.map(ratio => ({
-      ratio,
-      value: downSwing ? swingHigh - (swingHigh - swingLow) * ratio : swingLow + (swingHigh - swingLow) * ratio
-    }));
-    const trendStart = downSwing
-      ? { x: left + swingHighIndex * step + step / 2, y: y(swingHigh) }
-      : { x: left + swingLowIndex * step + step / 2, y: y(swingLow) };
-    const trendEnd = downSwing
-      ? { x: left + swingLowIndex * step + step / 2, y: y(swingLow) }
-      : { x: left + swingHighIndex * step + step / 2, y: y(swingHigh) };
-    const trendSlope = (trendEnd.y - trendStart.y) / Math.max(1, trendEnd.x - trendStart.x);
-    const projectedTrendY = trendEnd.y + trendSlope * (left + plotWidth - trendEnd.x);
-    return { width, height, left, right, top, bottom, min, max, y, bars, volumeBars, bodyWidth, step, plotWidth, hasPlan, entryValue, tpValue, slValue, fibLevels, trendStart, trendEnd, projectedTrendY, downSwing };
-  }, [candles, entry, takeProfit, stopLoss, side]);
+  const addPriceLine = useCallback((price: number, title: string, color: string, lineStyle = 2) => {
+    if (!candleSeriesRef.current || !Number.isFinite(price)) return;
+    const line = candleSeriesRef.current.createPriceLine({ price, color, lineWidth: 1, lineStyle, axisLabelVisible: true, title });
+    priceLinesRef.current.push(line);
+  }, []);
 
+  useEffect(() => {
+    if (!candleSeriesRef.current || !candles.length) return;
+    priceLinesRef.current.forEach(line => candleSeriesRef.current.removePriceLine(line));
+    priceLinesRef.current = [];
+    lineSeriesRef.current.forEach(series => chartRef.current?.removeSeries(series));
+    lineSeriesRef.current = [];
+    if (showFib) {
+      const highIndex = candles.reduce((best,c,i,all) => c.high > all[best].high ? i : best,0);
+      const lowIndex = candles.reduce((best,c,i,all) => c.low < all[best].low ? i : best,0);
+      const high = candles[highIndex].high, low = candles[lowIndex].low;
+      const down = highIndex < lowIndex;
+      [0,.236,.382,.5,.618,.786,1].forEach(r => {
+        const price = down ? high-(high-low)*r : low+(high-low)*r;
+        addPriceLine(price, (r*100).toFixed(1)+'% Fib', r >= .618 && r <= .786 ? '#d8c58b' : '#8290a8', 3);
+      });
+    }
+    if (showAiOverlays) {
+      zones.slice(0, 30).forEach(zone => {
+        const color = zoneColor(zone.kind);
+        addPriceLine(zone.lower, zone.kind.replaceAll('_',' ').toUpperCase()+' L', color, 2);
+        addPriceLine(zone.upper, zone.kind.replaceAll('_',' ').toUpperCase()+' H', color, 2);
+      });
+      if (setup && setup.bias !== 'wait') {
+        if (setup.entry !== null) addPriceLine(setup.entry, 'AI ENTRY', '#36c9bd', 0);
+        if (setup.stopLoss !== null) addPriceLine(setup.stopLoss, 'AI STOP', '#ef5265', 0);
+        if (setup.takeProfit !== null) addPriceLine(setup.takeProfit, 'AI TARGET', '#31c48d', 0);
+      }
+    }
+    drawings.forEach(drawing => addPriceLine(drawing.price, drawing.label, drawing.color, 0));
+  }, [candles, zones, setup, showFib, showAiOverlays, drawings, addPriceLine]);
+
+  useEffect(() => {
+    const selectedMarket = analyzerMarket(market, symbol);
+    if (!selectedMarket || !['5m','15m','1h','4h','1d'].includes(timeframe)) { setZones([]); setZoneError(''); return; }
+    const controller = new AbortController();
+    let initial = true;
+    async function loadZones() {
+      try {
+        const response = await fetch('/api/future-trade-zones?market='+selectedMarket+'&symbol='+encodeURIComponent(symbol)+'&timeframe='+timeframe,{cache:'no-store',signal:controller.signal});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Zone analysis is unavailable.');
+        setZones(Array.isArray(data.zones) ? data.zones : []);
+        setZoneAnalysisAt(data.analysis_at || '');
+        setZoneError('');
+      } catch(e) {
+        if (!controller.signal.aborted) setZoneError(e instanceof Error ? e.message : 'Zone analysis is unavailable.');
+      }
+      initial = false;
+    }
+    void loadZones();
+    const refresh = window.setInterval(() => { if (!controller.signal.aborted) void loadZones(); }, 60_000);
+    return () => { window.clearInterval(refresh); controller.abort(); };
+  }, [market, symbol, timeframe]);
+
+  const stale = dataAsOf ? (Date.now()/1000-dataAsOf) > (timeframe === '5m' ? 15*60 : timeframe === '15m' ? 45*60 : timeframe === '1h' ? 3*3600 : timeframe === '4h' ? 12*3600 : 48*3600) : false;
   const priceLabel = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 6 });
-  return <section className="trading-chart-panel trading-chart-terminal">
+
+  function removeDrawing(id: string) { setDrawings(previous => previous.filter(item => item.id !== id)); }
+  function clearDrawings() { setDrawings([]); }
+  function resetZoom() { chartRef.current?.timeScale().fitContent(); chartRef.current?.priceScale('right').applyOptions({ autoScale: true }); }
+
+  return <section className="trading-chart-panel trading-chart-terminal professional-trading-desk">
     <div className="trading-chart-head">
-      <div><p className="eyebrow">LIVE MARKET · {market.toUpperCase()}</p><h3>{symbol.toUpperCase()} <span>{timeframe}</span></h3><small>{source || 'Public market feed'} · {candles.length} candles · may be delayed</small></div>
+      <div><p className="eyebrow">MARKET TERMINAL · {market.toUpperCase()}</p><h3>{symbol.toUpperCase()} <span>{timeframe.toUpperCase()}</span></h3><small>{source || 'Waiting for market provider'} · {candles.length} candles · {lastUpdated ? 'Updated '+new Date(lastUpdated).toLocaleTimeString() : 'Not updated'}</small></div>
       <div className="trading-chart-legend"><span><i className="buy"/> BULLISH</span><span><i className="sell"/> BEARISH</span></div>
     </div>
+    {stale && <div className="trading-chart-state warning">Market candles may be stale. Latest candle: {dataAsOf ? new Date(dataAsOf*1000).toLocaleString() : 'unknown'}. Refreshing does not guarantee a live feed.</div>}
     {stats && <div className="trading-auto-stats trading-auto-stats-terminal">
-      <div><small>LAST PRICE</small><strong>{priceLabel(stats.price)}</strong><em className={stats.change >= 0 ? 'positive' : 'negative'}>{stats.change >= 0 ? '+' : ''}{stats.change.toFixed(2)}% loaded period</em></div>
+      <div><small>LAST PRICE</small><strong>{priceLabel(stats.price)}</strong><em className={stats.change>=0?'positive':'negative'}>{stats.change>=0?'+':''}{stats.change.toFixed(2)}% loaded period</em></div>
       <div><small>PERIOD HIGH / LOW</small><strong>{priceLabel(stats.high)} / {priceLabel(stats.low)}</strong><em>Loaded candles</em></div>
-      <div><small>RSI (14)</small><strong>{stats.rsi === null ? '—' : stats.rsi.toFixed(1)}</strong><em>{stats.rsi === null ? 'Insufficient data' : stats.rsi >= 70 ? 'Upper momentum zone' : stats.rsi <= 30 ? 'Lower momentum zone' : 'Neutral range'}</em></div>
-      <div><small>EMA 20 / 50</small><strong>{stats.ema20 === null || stats.ema50 === null ? '—' : priceLabel(stats.ema20) + ' / ' + priceLabel(stats.ema50)}</strong><em className={stats.trend.toLowerCase()}>{stats.trend} trend estimate</em></div>
-      <div><small>ATR (14) / VOLUME</small><strong>{priceLabel(stats.atr)} / {stats.volume ? stats.volume.toLocaleString(undefined,{maximumFractionDigits:2}) : '—'}</strong><em>Volatility / latest candle</em></div>
+      <div><small>RSI (14)</small><strong>{stats.rsi===null?'—':stats.rsi.toFixed(1)}</strong><em>{stats.rsi===null?'Insufficient data':stats.rsi>=70?'Upper momentum zone':stats.rsi<=30?'Lower momentum zone':'Neutral range'}</em></div>
+      <div><small>EMA 20 / 50</small><strong>{stats.ema20===null||stats.ema50===null?'—':priceLabel(stats.ema20)+' / '+priceLabel(stats.ema50)}</strong><em className={stats.trend.toLowerCase()}>{stats.trend} trend estimate</em></div>
+      <div><small>ATR (14) / VOLUME</small><strong>{priceLabel(stats.atr)} / {stats.volume?stats.volume.toLocaleString(undefined,{maximumFractionDigits:2}):'—'}</strong><em>Volatility / latest candle</em></div>
     </div>}
-    <div className="trading-ai-setup-card">
-      <div className="trading-ai-setup-title"><span>✦ AI TRADE ANALYSIS</span><strong className={setup?.bias === 'long' ? 'buy' : setup?.bias === 'short' ? 'sell' : 'wait'}>{setup ? setup.bias.toUpperCase() : 'AWAITING ANALYSIS'}</strong></div>
-      <p>{setup?.rationale || 'Send a message to the AI analyst to generate a market-specific setup. Its entry, take-profit and stop-loss levels will appear here and on the chart.'}</p>
-      {setup && setup.bias !== 'wait' && setup.entry !== null && setup.takeProfit !== null && setup.stopLoss !== null && <div className="trading-ai-setup-levels"><span>ENTRY <b>{priceLabel(setup.entry)}</b></span><span>TAKE PROFIT <b className="buy">{priceLabel(setup.takeProfit)}</b></span><span>STOP LOSS <b className="sell">{priceLabel(setup.stopLoss)}</b></span><span>R:R <b>1:{setup.riskReward ?? 2}</b></span></div>}
+    <div className="professional-chart-toolbar">
+      <button type="button" className={showFib?'active':''} onClick={()=>setShowFib(v=>!v)}>Fibonacci</button>
+      <button type="button" className={showVolume?'active':''} onClick={()=>setShowVolume(v=>!v)}>Volume</button>
+      <button type="button" className={showAiOverlays?'active':''} onClick={()=>setShowAiOverlays(v=>!v)}>AI overlays</button>
+      <button type="button" className={drawingMode==='horizontal'?'active':''} onClick={()=>setDrawingMode(v=>v==='horizontal'?'none':'horizontal')}>＋ Horizontal line</button>
+      <button type="button" onClick={resetZoom}>Reset zoom</button>
+      <button type="button" onClick={clearDrawings}>Clear drawings</button>
     </div>
-    {loading ? <div className="trading-chart-state">Loading market candles…</div> : error ? <div className="trading-chart-state error">{error}</div> : chart ? <div className="trading-chart-scroll trading-chart-scroll-terminal"><svg viewBox={'0 0 ' + chart.width + ' ' + chart.height} role="img" aria-label={symbol + ' candlestick chart with bullish green and bearish red candles and illustrative risk reward position'}>
-      {[0,1,2,3,4,5,6].map(i => { const value = chart.max - (chart.max - chart.min) * i / 6; const yy = chart.y(value); return <g key={i}><line x1={chart.left} x2={chart.width-chart.right} y1={yy} y2={yy} stroke="#64748b" opacity=".24" strokeDasharray="3 5"/><text x={chart.width-chart.right+10} y={yy+4} fill="#aab2c5" fontSize="12">{priceLabel(value)}</text></g>; })}
-      <g className="trading-fibonacci-overlay">
-        <rect x={chart.left} y={chart.top} width={chart.plotWidth} height={chart.height-chart.top-chart.bottom} fill="#94a3b8" opacity=".025"/>
-        {chart.fibLevels.map(level => <g key={level.ratio}>
-          <line x1={chart.left} x2={chart.width-chart.right} y1={chart.y(level.value)} y2={chart.y(level.value)} stroke={level.ratio===.5 ? "#94a3b8" : "#64748b"} strokeWidth={level.ratio===.5 ? 1.4 : 1} opacity={level.ratio===.5 ? .7 : .42}/>
-          <text x={chart.left+7} y={chart.y(level.value)-5} fill="#aab2c5" fontSize="11">{level.ratio.toFixed(3)} · {priceLabel(level.value)}</text>
-        </g>)}
-        <line x1={chart.trendStart.x} y1={chart.trendStart.y} x2={chart.width-chart.right} y2={chart.projectedTrendY} stroke="#94a3b8" strokeWidth="1.6" strokeDasharray="7 5" opacity=".62"/>
-        <text x={chart.width-chart.right-5} y={Math.max(chart.top+12,Math.min(chart.height-chart.bottom-8,chart.projectedTrendY-8))} textAnchor="end" fill="#aab2c5" fontSize="10">{chart.downSwing ? "Descending trendline" : "Ascending trendline"}</text>
-      </g>
-      {chart.hasPlan && (() => {
-        const x = chart.left + chart.plotWidth * .56;
-        const boxWidth = chart.plotWidth * .25;
-        const greenTop = chart.y(side === 'long' ? chart.tpValue : chart.entryValue);
-        const greenBottom = chart.y(side === 'long' ? chart.entryValue : chart.tpValue);
-        const redTop = chart.y(side === 'long' ? chart.entryValue : chart.slValue);
-        const redBottom = chart.y(side === 'long' ? chart.slValue : chart.entryValue);
-        return <g>
-          <rect x={x} y={Math.min(greenTop,greenBottom)} width={boxWidth} height={Math.max(1,Math.abs(greenBottom-greenTop))} fill="#16a36a" opacity=".30"/>
-          <rect x={x} y={Math.min(redTop,redBottom)} width={boxWidth} height={Math.max(1,Math.abs(redBottom-redTop))} fill="#e14d5a" opacity=".34"/>
-          <line x1={chart.left} x2={chart.width-chart.right} y1={chart.y(chart.entryValue)} y2={chart.y(chart.entryValue)} stroke="#22b8a7" strokeWidth="1.5" strokeDasharray="7 4"/>
-          <line x1={x} x2={x+boxWidth} y1={chart.y(side === 'long' ? chart.tpValue : chart.slValue)} y2={chart.y(side === 'long' ? chart.tpValue : chart.slValue)} stroke="#16a36a" strokeWidth="2"/>
-          <line x1={x} x2={x+boxWidth} y1={chart.y(side === 'long' ? chart.slValue : chart.tpValue)} y2={chart.y(side === 'long' ? chart.slValue : chart.tpValue)} stroke="#e14d5a" strokeWidth="2"/>
-          <text x={x+10} y={Math.max(17,Math.min(chart.height-70,chart.y(side === 'long' ? chart.tpValue : chart.slValue)+18))} fill="#65e5ad" fontSize="13" fontWeight="700">{side === 'long' ? 'TAKE PROFIT' : 'STOP LOSS'} {priceLabel(chart.tpValue)}</text>
-          <text x={x+10} y={Math.min(chart.height-35,chart.y(chart.entryValue)-8)} fill="#d5e5e9" fontSize="12" fontWeight="700">ENTRY {priceLabel(chart.entryValue)}</text>
-          <text x={x+10} y={Math.min(chart.height-12,chart.y(side === 'long' ? chart.slValue : chart.tpValue)+18)} fill="#ff929b" fontSize="13" fontWeight="700">{side === 'long' ? 'STOP LOSS' : 'TAKE PROFIT'} {priceLabel(chart.slValue)}</text>
-          <text x={x+10} y={Math.max(14,Math.min(chart.height-90,Math.min(greenTop,greenBottom)+17))} fill="#c7f7df" fontSize="11" fontWeight="700">{side === 'long' ? 'BUY / PROFIT ZONE' : 'SELL / PROFIT ZONE'}</text>
-        </g>;
-      })()}
-      {chart.bars.map((bar, i) => <g key={bar.candle.time + '-' + i}><line x1={bar.x} x2={bar.x} y1={bar.wickY} y2={bar.wickY+bar.wickHeight} stroke={bar.bullish ? '#16a36a' : '#e14d5a'} strokeWidth="1.6"/><rect x={bar.x-chart.bodyWidth/2} y={bar.bodyY} width={bar.bodyWidth} height={bar.bodyHeight} fill={bar.bullish ? '#16a36a' : '#e14d5a'} rx=".8"/></g>)}
-      {chart.volumeBars.map((bar, i) => <rect key={'v'+i} x={bar.x-chart.bodyWidth/2} y={chart.height-44-bar.h} width={chart.bodyWidth} height={bar.h} fill={bar.bullish ? '#16a36a' : '#e14d5a'} opacity=".45"/>)}
-      <text x={chart.left} y={chart.height-10} fill="#aab2c5" fontSize="11">{new Date(candles[0].time*1000).toLocaleString()}</text>
-      <text x={chart.width-chart.right-120} y={chart.height-10} fill="#aab2c5" fontSize="11">{new Date(candles[candles.length-1].time*1000).toLocaleString()}</text>
-    </svg></div> : <div className="trading-chart-state">No chart data available.</div>}
-    <p className="trading-chart-footnote">Green candles show periods that closed higher; red candles show periods that closed lower. {setup ? 'The position overlay is generated from the latest AI analysis and ATR-based risk distances; verify independently before acting.' : 'The sample position is illustrative until you ask the AI analyst to analyze the market.'} No broker connection or live order execution is enabled.</p>
+    {drawingMode==='horizontal' && <p className="trading-chart-state">Click on the chart to place a saved horizontal price level.</p>}
+    <div className="professional-chart-readout">{hover ? <span>Crosshair · {hover.time} · Close {hover.price}</span> : <span>Crosshair ready · Scroll to zoom · Drag to pan</span>}<span>{zoneAnalysisAt ? 'Zone analysis '+new Date(zoneAnalysisAt).toLocaleTimeString() : 'Zone engine not connected'}</span></div>
+    {loading && !candles.length ? <div className="trading-chart-state">Loading verified market candles…</div> : error && !candles.length ? <div className="trading-chart-state error">{error}</div> : <div ref={hostRef} className="professional-chart-canvas" role="img" aria-label={symbol+' interactive candlestick chart'} />}
+    {error && candles.length>0 && <p className="trading-chart-state warning">Refresh warning: {error}. Showing the last successfully loaded candles.</p>}
+    <div className="professional-drawings-list">{drawings.map(d=><span key={d.id}>{d.label}: {priceLabel(d.price)} <button type="button" onClick={()=>removeDrawing(d.id)} aria-label="Delete drawing">×</button></span>)}</div>
+    <div className="professional-zone-panel">
+      <div className="professional-zone-heading"><div><p className="eyebrow">SMART MONEY CONCEPTS</p><strong>Detected zones and liquidity</strong></div><small>{zones.length} zones · heuristic scores, not probabilities</small></div>
+      {zoneError && <p className="trading-chart-state warning">{zoneError}</p>}
+      {!zoneError && !zones.length && <p className="professional-zone-empty">No zones returned yet. The zone engine needs a configured FastAPI service and valid market candles.</p>}
+      <div className="professional-zone-grid">{zones.slice(0,12).map(zone=><button type="button" key={zone.id} className={'professional-zone-card '+(selectedZone?.id===zone.id?'selected':'')} onClick={()=>setSelectedZone(zone)}><span style={{color:zoneColor(zone.kind)}}>{zone.kind.replaceAll('_',' ').toUpperCase()}</span><b>{priceLabel(zone.lower)} – {priceLabel(zone.upper)}</b><small>Score {zone.score}/100 · {zone.status} · {zone.touches||0} touches</small></button>)}</div>
+      {selectedZone && <div className="professional-zone-detail"><button type="button" onClick={()=>setSelectedZone(null)}>Close ×</button><strong>{selectedZone.kind.replaceAll('_',' ').toUpperCase()}</strong><p>Range: {priceLabel(selectedZone.lower)} – {priceLabel(selectedZone.upper)} · Score: {selectedZone.score}/100 · Status: {selectedZone.status} · Timeframe: {selectedZone.timeframe||timeframe}</p><p>Touches: {selectedZone.touches||0}. This score is a technical confluence heuristic, not a probability or prediction.</p>{selectedZone.evidence?.map(item=><small key={item}>{item}</small>)}</div>}
+    </div>
+    <div className="trading-ai-setup-card">
+      <div className="trading-ai-setup-title"><span>✦ AI TRADE ANALYSIS</span><strong className={setup?.bias==='long'?'buy':setup?.bias==='short'?'sell':'wait'}>{setup?setup.bias.toUpperCase():'AWAITING ANALYSIS'}</strong></div>
+      <p>{setup?.rationale||'Ask the analyst to review this instrument. A setup is shown only when the existing analysis API returns one.'}</p>
+      {setup&&setup.bias!=='wait'&&setup.entry!==null&&setup.takeProfit!==null&&setup.stopLoss!==null&&<div className="trading-ai-setup-levels"><span>ENTRY <b>{priceLabel(setup.entry)}</b></span><span>TAKE PROFIT <b className="buy">{priceLabel(setup.takeProfit)}</b></span><span>STOP LOSS <b className="sell">{priceLabel(setup.stopLoss)}</b></span><span>R:R <b>1:{setup.riskReward??'—'}</b></span></div>}
+    </div>
+    <p className="trading-chart-footnote">Market data comes from the existing public-provider API and may be delayed. AI zones are calculated from returned OHLCV candles. No synthetic live prices, broker connection or automatic order execution.</p>
   </section>;
 }
