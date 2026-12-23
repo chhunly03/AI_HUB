@@ -13,6 +13,8 @@ type MarketQuote = { symbol: string; name?: string; price: number; currency: str
 type TradeSetup = { market: Market; symbol: string; timeframe: string; bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
 type Message = { id: string; role: Role; content: string; createdAt: string; flow?: FlowStep[]; quote?: MarketQuote | null; setup?: TradeSetup };
 type Conversation = { id: string; title: string; messages: Message[]; updatedAt: string };
+type ForecastItem = { horizon: string; status: string; bias?: 'bullish' | 'bearish' | 'neutral'; predicted_mid?: number; lower?: number; upper?: number; validation_samples?: number; directional_hit_rate?: number | null; message?: string };
+type ForecastResult = { status?: string; candle_source?: string; candle_count?: number; forecasts?: ForecastItem[]; forecast_accuracy_note?: string; message?: string; error?: string };
 
 const marketOptions: { id: Market; label: string; placeholder: string; examples: string[] }[] = [
   { id: 'crypto', label: '₿ Crypto', placeholder: 'BTCUSDT', examples: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] },
@@ -47,6 +49,9 @@ export default function TradingAnalystPage() {
   const [automaticAnalysis, setAutomaticAnalysis] = useState<Message | null>(null);
   const [automaticAnalysisLoading, setAutomaticAnalysisLoading] = useState(false);
   const [automaticAnalysisError, setAutomaticAnalysisError] = useState('');
+  const [forecastResult, setForecastResult] = useState<ForecastResult | null>(null);
+  const [forecastLoading, setForecastLoading] = useState(false);
+  const [forecastError, setForecastError] = useState('');
   const automaticAnalysisKey = useRef('');
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -123,6 +128,25 @@ export default function TradingAnalystPage() {
       }
     }
     void analyzeSelectedMarket();
+    return () => controller.abort();
+  }, [historyReady, market, symbol, timeframe]);
+
+  useEffect(() => {
+    if (!historyReady || !symbol.trim()) return;
+    const controller = new AbortController();
+    setForecastResult(null);
+    setForecastError('');
+    setForecastLoading(true);
+    const query = new URLSearchParams({ market, symbol: symbol.trim().toUpperCase(), timeframe });
+    fetch('/api/trading/forecast?' + query.toString(), { cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Predictive engine is unavailable.');
+        return data as ForecastResult;
+      })
+      .then(data => { if (!controller.signal.aborted) setForecastResult(data); })
+      .catch(error => { if (!controller.signal.aborted) setForecastError(error instanceof Error ? error.message : 'Forecast request failed.'); })
+      .finally(() => { if (!controller.signal.aborted) setForecastLoading(false); });
     return () => controller.abort();
   }, [historyReady, market, symbol, timeframe]);
 
@@ -274,6 +298,29 @@ export default function TradingAnalystPage() {
         </form>
           </section>
           <div className="trading-chart-column">
+            <section className="trading-forecast-desk panel-surface" aria-live="polite">
+              <div className="trading-forecast-top">
+                <div><p className="eyebrow">✦ PREDICTIVE MARKET INTELLIGENCE</p><h2>{symbol.toUpperCase()} · {timeframe.toUpperCase()}</h2><small>{forecastResult?.candle_source || 'Waiting for verified market feed'}{forecastResult?.candle_count ? ' · ' + forecastResult.candle_count + ' candles' : ''}</small></div>
+                <span className={forecastLoading ? 'loading' : forecastResult?.status === 'READY' ? 'ready' : 'wait'}>{forecastLoading ? 'MODELING' : forecastResult?.status || (forecastError ? 'UNAVAILABLE' : 'WAIT')}</span>
+              </div>
+              {forecastLoading && <p className="trading-forecast-note">Evaluating historical OHLCV patterns and chronological validation…</p>}
+              {forecastError && <p className="trading-auto-analysis-error">{forecastError}</p>}
+              {forecastResult?.message && <p className="trading-forecast-note">{forecastResult.message}</p>}
+              {forecastResult?.forecasts?.length ? <div className="trading-forecast-grid">
+                {forecastResult.forecasts.map(item => <article key={item.horizon} className="trading-forecast-card">
+                  <div><b>{item.horizon}</b><span className={item.bias || 'wait'}>{item.status === 'READY' ? item.bias?.toUpperCase() : item.status.replaceAll('_',' ')}</span></div>
+                  {item.status === 'READY' ? <>
+                    <strong>{Number(item.lower).toLocaleString(undefined,{maximumFractionDigits:6})} – {Number(item.upper).toLocaleString(undefined,{maximumFractionDigits:6})}</strong>
+                    <small>Model midpoint {Number(item.predicted_mid).toLocaleString(undefined,{maximumFractionDigits:6})}</small>
+                    <small>Walk-forward samples: {item.validation_samples ?? '—'}</small>
+                    <small>Directional hit rate: {typeof item.directional_hit_rate === 'number' ? (item.directional_hit_rate*100).toFixed(1)+'%' : 'Not established'}</small>
+                  </> : <small>{item.message || 'Not enough validated history for this horizon.'}</small>}
+                </article>)}
+              </div> : null}
+              {forecastResult?.forecast_accuracy_note && <p className="trading-forecast-note">{forecastResult.forecast_accuracy_note}</p>}
+              <p className="trading-forecast-disclaimer">Statistical scenarios, not guaranteed outcomes. No calibrated probability is claimed. Forecasts are withheld when source or history is insufficient.</p>
+            </section>
+
             <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} setup={automaticAnalysis?.setup || latestSetup} />
           </div>
         </div>
