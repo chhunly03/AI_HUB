@@ -7,6 +7,8 @@ type TradeSetup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeP
 type Zone = { id: string; kind: string; lower: number; upper: number; status: string; score: number; evidence?: string[]; touches?: number; timeframe?: string; origin_time?: number };
 type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null };
 type ApiPayload = { error?: string; candles?: Candle[]; source?: string; liveQuote?: { price: number; source: string; asOf: string } | null };
+type ForecastItem = { horizon: string; status: string; bias?: string; reference_price?: number; predicted_mid?: number; lower?: number; upper?: number; predicted_return_pct?: number; validation_samples?: number; directional_hit_rate?: number | null; validation_mae_return_pct?: number | null; target_at?: number; forecast_id?: string };
+type ForecastPayload = { status?: string; error?: string; forecasts?: ForecastItem[]; model_version?: string; data_as_of?: number; candle_count?: number; model_drift_detected?: boolean; historical_evaluations?: number; forecast_accuracy_note?: string; message?: string };
 type Drawing = { id: string; price: number; label: string; color: string };
 type Stats = { price: number; change: number; high: number; low: number; volume: number; rsi: number | null; ema20: number | null; ema50: number | null; trend: 'Bullish' | 'Bearish' | 'Sideways'; atr: number };
 
@@ -61,6 +63,9 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [zones, setZones] = useState<Zone[]>([]);
   const [zoneAnalysis, setZoneAnalysis] = useState<any>(null);
   const [zoneAnalysisAt, setZoneAnalysisAt] = useState('');
+  const [forecastData, setForecastData] = useState<ForecastPayload | null>(null);
+  const [forecastError, setForecastError] = useState('');
+  const [forecastLoading, setForecastLoading] = useState(false);
   const [selectedZone, setSelectedZone] = useState<Zone | null>(null);
   const [showVolume, setShowVolume] = useState(true);
   const [showFib, setShowFib] = useState(false);
@@ -396,6 +401,18 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         lineSeriesRef.current.push(trend);
       }
     }
+    const readyForecasts = (forecastData?.forecasts || []).filter(item => item.status === 'READY' && Number.isFinite(item.predicted_mid));
+    if (readyForecasts.length && chartRef.current && chartLibRef.current?.LineSeries) {
+      const ordered = ['15m','1h','4h','24h'].map(h => readyForecasts.find(item => item.horizon === h)).filter(Boolean) as ForecastItem[];
+      const points = [{ time: candles[candles.length-1].time as any, value: candles[candles.length-1].close }, ...ordered.map(item => ({ time: item.target_at as any, value: item.predicted_mid as number }))].sort((a,b) => Number(a.time)-Number(b.time));
+      const path = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a78bfa', lineWidth: 2, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: true, title: 'MODEL PATH' });
+      path.setData(points);
+      lineSeriesRef.current.push(path);
+      ordered.forEach(item => {
+        addPriceLine(item.lower as number, item.horizon.toUpperCase()+' LOWER RANGE', '#64748b', 3);
+        addPriceLine(item.upper as number, item.horizon.toUpperCase()+' UPPER RANGE', '#64748b', 3);
+      });
+    }
     if (prediction) {
       addPriceLine(prediction.upper, '5-CANDLE RANGE HIGH', '#8b9bb8', 3);
       addPriceLine(prediction.lower, '5-CANDLE RANGE LOW', '#8b9bb8', 3);
@@ -428,7 +445,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       }
     }
     drawings.forEach(drawing => addPriceLine(drawing.price, drawing.label, drawing.color, 0));
-  }, [candles, zones, zoneAnalysis, setup, showFib, showAiOverlays, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, prediction]);
+  }, [candles, zones, zoneAnalysis, setup, showFib, showAiOverlays, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, prediction, forecastData]);
 
   useEffect(() => {
     const selectedMarket = analyzerMarket(market, symbol);
@@ -451,6 +468,26 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     const refresh = window.setInterval(() => { if (!controller.signal.aborted) void loadZones(); }, 60_000);
     return () => { window.clearInterval(refresh); controller.abort(); };
   }, [market, symbol, timeframe]);
+
+  useEffect(() => {
+    if (!candles.length) return;
+    const controller = new AbortController();
+    let timer: number | null = null;
+    const loadForecast = async () => {
+      setForecastLoading(true);
+      try {
+        const response = await fetch('/api/trading/forecast?market=' + encodeURIComponent(market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe), { cache: 'no-store', signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Forecast engine unavailable.');
+        if (!controller.signal.aborted) { setForecastData(data); setForecastError(''); }
+      } catch (error) {
+        if (!controller.signal.aborted) setForecastError(error instanceof Error ? error.message : 'Forecast engine unavailable.');
+      } finally { if (!controller.signal.aborted) setForecastLoading(false); }
+    };
+    void loadForecast();
+    timer = window.setInterval(() => { if (!controller.signal.aborted) void loadForecast(); }, 5 * 60 * 1000);
+    return () => { controller.abort(); if (timer !== null) window.clearInterval(timer); };
+  }, [market, symbol, timeframe, candles.length]);
 
   const fiveMinuteSignal = useMemo(() => {
     if (timeframe !== '5m' || candles.length < 3) return null;
@@ -552,6 +589,25 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         <small>Indicative range for the {prediction.horizon}; reference close {priceLabel(prediction.reference)}. This is a scenario estimate, not a guaranteed target.</small>
         <div className="professional-prediction-evidence">{prediction.evidence.map(item=><span key={item}>{item}</span>)}</div>
       </> : <small>At least 20 valid candles are required to calculate a basic technical outlook.</small>}
+    </div>
+    <div className="professional-forecast-panel">
+      <div className="professional-forecast-header"><div><strong>✦ PREDICTIVE MARKET INTELLIGENCE</strong><small>Ridge OHLCV model · chronological walk-forward validation</small></div><span>{forecastLoading ? 'UPDATING' : forecastData?.status || 'WAITING'}</span></div>
+      {forecastError && <p className="professional-forecast-error">{forecastError}</p>}
+      {forecastData?.message && <p>{forecastData.message}</p>}
+      <div className="professional-forecast-grid">
+        {(forecastData?.forecasts || []).map(item => <div className="professional-forecast-item" key={item.horizon}>
+          <small>{item.horizon} outlook</small>
+          {item.status === 'READY' ? <>
+            <b className={item.bias || 'neutral'}>{(item.bias || 'neutral').toUpperCase()}</b>
+            <strong>{priceLabel(item.lower as number)} – {priceLabel(item.upper as number)}</strong>
+            <span>Model midpoint {priceLabel(item.predicted_mid as number)}</span>
+            <span>Return estimate {Number(item.predicted_return_pct).toFixed(3)}%</span>
+            <span>Walk-forward samples {item.validation_samples ?? 0}</span>
+          </> : <span>{item.status === 'UNSUPPORTED_RESOLUTION' ? 'Use a smaller chart timeframe' : 'More history required'}</span>}
+        </div>)}
+      </div>
+      {forecastData && <small className="professional-forecast-footnote">{forecastData.candle_count || 0} historical candles · {forecastData.historical_evaluations || 0} matured forecasts evaluated · {forecastData.model_drift_detected ? 'Model drift warning: recent error is elevated.' : 'No drift threshold breached.'} {forecastData.forecast_accuracy_note || ''}</small>}
+      <small className="professional-forecast-footnote">Forecast bands are empirical residual ranges, not calibrated probabilities or guaranteed prices. Purple line is a hypothetical model path; existing supply/demand zones remain separate technical analysis.</small>
     </div>
     <div className="professional-signal-status">
       <span className={timeframe === '5m' ? 'active' : ''}>{timeframe === '5m' ? '5-minute candle alerts active' : 'Select 5m for candle breakout alerts'}</span>
