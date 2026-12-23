@@ -62,8 +62,11 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [zoneAnalysisAt, setZoneAnalysisAt] = useState('');
   const [selectedZone, setSelectedZone] = useState<Zone | null>(null);
   const [showVolume, setShowVolume] = useState(true);
-  const [showFib, setShowFib] = useState(true);
-  const [showAiOverlays, setShowAiOverlays] = useState(true);
+  const [showFib, setShowFib] = useState(false);
+  const [showAiOverlays, setShowAiOverlays] = useState(false);
+  const [showAdvancedAnalysis, setShowAdvancedAnalysis] = useState(false);
+  const [signalToast, setSignalToast] = useState<{ id: string; side: 'buy' | 'sell'; title: string; detail: string } | null>(null);
+  const lastAlertedCandleRef = useRef<string>('');
   const [drawingMode, setDrawingMode] = useState<'none' | 'horizontal'>('none');
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [hover, setHover] = useState<{ time: string; price: string } | null>(null);
@@ -349,6 +352,33 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     return () => { window.clearInterval(refresh); controller.abort(); };
   }, [market, symbol, timeframe]);
 
+  const fiveMinuteSignal = useMemo(() => {
+    if (timeframe !== '5m' || candles.length < 3) return null;
+    // Ignore the newest candle because most providers include the still-forming candle.
+    const previous = candles[candles.length - 3];
+    const completed = candles[candles.length - 2];
+    if (!previous || !completed || completed.time <= previous.time) return null;
+    const bullishBreakout = completed.close > completed.open && completed.close > previous.high;
+    const bearishBreakdown = completed.close < completed.open && completed.close < previous.low;
+    if (!bullishBreakout && !bearishBreakdown) return null;
+    return {
+      id: String(completed.time),
+      side: bullishBreakout ? 'buy' as const : 'sell' as const,
+      title: bullishBreakout ? 'BUY SETUP WATCH' : 'SELL / DOWNSIDE RISK',
+      detail: bullishBreakout
+        ? 'A completed 5-minute candle closed above the previous candle high. Wait for your own confirmation and manage risk.'
+        : 'A completed 5-minute candle closed below the previous candle low. Downside momentum may continue; avoid rushing into a long position.'
+    };
+  }, [candles, timeframe]);
+
+  useEffect(() => {
+    if (!fiveMinuteSignal || lastAlertedCandleRef.current === fiveMinuteSignal.id) return;
+    lastAlertedCandleRef.current = fiveMinuteSignal.id;
+    setSignalToast(fiveMinuteSignal);
+    const timer = window.setTimeout(() => setSignalToast(current => current?.id === fiveMinuteSignal.id ? null : current), 9000);
+    return () => window.clearTimeout(timer);
+  }, [fiveMinuteSignal]);
+
   const stale = dataAsOf ? (Date.now()/1000-dataAsOf) > (timeframe === '5m' ? 15*60 : timeframe === '15m' ? 45*60 : timeframe === '30m' ? 90*60 : timeframe === '1h' ? 3*3600 : timeframe === '4h' ? 12*3600 : timeframe === '1w' ? 10*86400 : 48*3600) : false;
   const priceLabel = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 6 });
 
@@ -404,18 +434,31 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       <label>STOP LOSS<input type="number" value={simulatedStopLoss} onChange={e=>setSimulatedStopLoss(e.target.value)} step="any"/></label>
       <button type="button" onClick={clearSimulatedPosition}>Clear position</button>
     </div>}
+    {signalToast && <div className={'professional-signal-toast '+signalToast.side} role="status" aria-live="polite">
+      <span className="professional-signal-toast-icon">{signalToast.side === 'buy' ? '↗' : '↘'}</span>
+      <span><strong>{signalToast.title}</strong><small>{signalToast.detail}</small></span>
+      <button type="button" onClick={() => setSignalToast(null)} aria-label="Dismiss alert">×</button>
+    </div>}
+    <div className="professional-signal-status">
+      <span className={timeframe === '5m' ? 'active' : ''}>{timeframe === '5m' ? '5-minute candle alerts active' : 'Select 5m for candle breakout alerts'}</span>
+      {fiveMinuteSignal && <b className={fiveMinuteSignal.side}>{fiveMinuteSignal.title}</b>}
+    </div>
     <div className="professional-chart-toolbar">
-      <button type="button" className={showFib?'active':''} onClick={()=>setShowFib(v=>!v)}>Fibonacci</button>
       <button type="button" className={showVolume?'active':''} onClick={()=>setShowVolume(v=>!v)}>Volume</button>
+      <button type="button" className={showAdvancedAnalysis?'active':''} onClick={()=>setShowAdvancedAnalysis(v=>!v)}>{showAdvancedAnalysis ? 'Hide analysis tools' : 'Advanced analysis'}</button>
+      <button type="button" onClick={resetZoom}>Reset zoom</button>
+    </div>
+    {showAdvancedAnalysis && <div className="professional-chart-toolbar professional-advanced-tools">
+      <button type="button" className={showFib?'active':''} onClick={()=>setShowFib(v=>!v)}>Fibonacci</button>
       <button type="button" className={showAiOverlays?'active':''} onClick={()=>setShowAiOverlays(v=>!v)}>AI overlays</button>
       <button type="button" className={drawingMode==='horizontal'?'active':''} onClick={()=>setDrawingMode(v=>v==='horizontal'?'none':'horizontal')}>＋ Horizontal line</button>
-      <button type="button" onClick={resetZoom}>Reset zoom</button>
       <button type="button" onClick={clearDrawings}>Clear drawings</button>
     </div>
     {drawingMode==='horizontal' && <p className="trading-chart-state">Click on the chart to place a saved horizontal price level.</p>}
     <div className="professional-chart-readout">{hover ? <span>Crosshair · {hover.time} · Close {hover.price}</span> : <span>Crosshair ready · Scroll to zoom · Drag to pan</span>}<span>{zoneAnalysisAt ? 'Zone analysis '+new Date(zoneAnalysisAt).toLocaleTimeString() : 'Zone engine not connected'}</span></div>
     {loading && !candles.length ? <div className="trading-chart-state">Loading verified market candles…</div> : error && !candles.length ? <div className="trading-chart-state error">{error}</div> : <div ref={hostRef} className="professional-chart-canvas" role="img" aria-label={symbol+' interactive candlestick chart'} />}
     {error && candles.length>0 && <p className="trading-chart-state warning">Refresh warning: {error}. Showing the last successfully loaded candles.</p>}
+    {showAdvancedAnalysis && <>
     <div className="professional-drawings-list">{drawings.map(d=><span key={d.id}>{d.label}: {priceLabel(d.price)} <button type="button" onClick={()=>removeDrawing(d.id)} aria-label="Delete drawing">×</button></span>)}</div>
     <div className="professional-zone-panel">
       <div className="professional-zone-heading"><div><p className="eyebrow">SMART MONEY CONCEPTS</p><strong>Detected zones and liquidity</strong></div><small>{zones.length} zones · heuristic scores, not probabilities</small></div>
@@ -425,6 +468,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       {zoneAnalysis?.scenarios && <div className="professional-scenarios">{(['bullish','bearish','neutral'] as const).map(key=>{ const scenario=zoneAnalysis.scenarios[key]; return <article key={key}><strong className={key}>{key.toUpperCase()} SCENARIO</strong><p>{typeof scenario==='string'?scenario:scenario?('Entry '+(scenario.entry_zone?priceLabel(scenario.entry_zone.lower)+' – '+priceLabel(scenario.entry_zone.upper):'—')+' · Stop '+(scenario.stop_loss!==undefined?priceLabel(scenario.stop_loss):'—')+' · R:R '+(scenario.risk_reward??'—')):'No validated setup returned.'}</p>{scenario?.basis?.map((item:string)=><small key={item}>{item}</small>)}</article>; })}</div>}
       {selectedZone && <div className="professional-zone-detail"><button type="button" onClick={()=>setSelectedZone(null)}>Close ×</button><strong>{selectedZone.kind.replaceAll('_',' ').toUpperCase()}</strong><p>Range: {priceLabel(selectedZone.lower)} – {priceLabel(selectedZone.upper)} · Score: {selectedZone.score}/100 · Status: {selectedZone.status} · Timeframe: {selectedZone.timeframe||timeframe}</p><p>Touches: {selectedZone.touches||0}. This score is a technical confluence heuristic, not a probability or prediction.</p>{selectedZone.evidence?.map(item=><small key={item}>{item}</small>)}</div>}
     </div>
+
+    </>}
     <div className="trading-ai-setup-card">
       <div className="trading-ai-setup-title"><span>✦ AI TRADE ANALYSIS</span><strong className={setup?.bias==='long'?'buy':setup?.bias==='short'?'sell':'wait'}>{setup?setup.bias.toUpperCase():'AWAITING ANALYSIS'}</strong></div>
       <p>{setup?.rationale||'Ask the analyst to review this instrument. A setup is shown only when the existing analysis API returns one.'}</p>
