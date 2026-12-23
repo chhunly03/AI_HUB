@@ -127,7 +127,7 @@ def _evaluate_due(conn: sqlite3.Connection, symbol: str, timeframe: str, bars: l
 
 def _short_horizon_path(bars: list[Bar], candle_seconds: int) -> list[dict]:
     """Direct, independently trained 1..5 candle forecasts for a dashed chart path."""
-    if candle_seconds != 300 or len(bars) < 350:
+    if candle_seconds <= 0 or len(bars) < 350:
         return []
     points = []
     for step in range(1, 6):
@@ -265,6 +265,6 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
         "forecast_accuracy_note":"Directional hit rate and error are walk-forward diagnostics, not guaranteed future accuracy. Residual ranges are empirical intervals, not calibrated probabilities.",
         "forecasts":output,
         "forecast_path": _short_horizon_path(bars, seconds),
-        "path_note": "Five direct 5-minute horizon models with chronological walk-forward residual ranges; scenario only, not a guaranteed trajectory.",
+        "path_note": f"Five direct {timeframe} candle-step models with chronological walk-forward residual ranges; scenario only, not a guaranteed trajectory.",
         "method":"Ridge regression trained on lagged OHLCV returns, volatility, EMA spread, RSI, volume z-score and candle shape. Training labels are admitted only after their future horizon has elapsed."
     }
