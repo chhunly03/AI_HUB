@@ -148,19 +148,21 @@ export async function GET(request: Request) {
   }
 
   const isCrypto = market === 'crypto';
-  const isBinanceSymbol = isCrypto && /^[A-Z0-9]{5,20}$/.test(symbol) &&
-    (symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH'));
+  // Normalize common BTC/USD display notation to Binance's BTCUSDT public spot pair.
+  const providerSymbol = isCrypto && symbol === 'BTCUSD' ? 'BTCUSDT' : symbol;
+  const isBinanceSymbol = isCrypto && /^[A-Z0-9]{5,20}$/.test(providerSymbol) &&
+    (providerSymbol.endsWith('USDT') || providerSymbol.endsWith('BTC') || providerSymbol.endsWith('ETH'));
   let candles: Candle[] | null = null;
   let source = '';
 
   // Binance is the source of truth for supported crypto pairs.
   if (isBinanceSymbol) {
-    candles = await fetchBinance(symbol, timeframe, candleLimit);
+    candles = await fetchBinance(providerSymbol, timeframe, candleLimit);
     if (candles?.length) source = 'Binance public candlestick data';
     if (!candles?.length) {
       const fallbacks = await Promise.all([
-        fetchOkx(symbol, timeframe).then(value => ({ value, name: 'OKX public spot candlestick data' })),
-        fetchCoinbase(symbol, timeframe).then(value => ({ value, name: 'Coinbase Exchange public candles' }))
+        fetchOkx(providerSymbol, timeframe).then(value => ({ value, name: 'OKX public spot candlestick data' })),
+        fetchCoinbase(providerSymbol, timeframe).then(value => ({ value, name: 'Coinbase Exchange public candles' }))
       ]);
       const fallback = fallbacks.find(item => item.value?.length);
       if (fallback?.value) { candles = fallback.value; source = fallback.name + ' (Binance unavailable)'; }
@@ -177,9 +179,9 @@ export async function GET(request: Request) {
     }, { status: 502 });
   }
   let liveQuote: { price: number; source: string; asOf: string } | null = null;
-  if (isCrypto && /^[A-Z0-9]{5,20}$/.test(symbol) && (symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH'))) {
+  if (isBinanceSymbol) {
     try {
-      const tickerResponse = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=' + encodeURIComponent(symbol), {
+      const tickerResponse = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=' + encodeURIComponent(providerSymbol), {
         cache: 'no-store', signal: AbortSignal.timeout(3500)
       });
       if (tickerResponse.ok) {
