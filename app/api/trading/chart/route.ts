@@ -30,7 +30,7 @@ async function fetchBinance(symbol: string, timeframe: string, limit = 120): Pro
   const hosts = ['https://data-api.binance.vision', 'https://api.binance.com', 'https://api1.binance.com', 'https://api2.binance.com', 'https://api3.binance.com'];
   const results = await Promise.all(hosts.map(async (host): Promise<Candle[] | null> => {
     try {
-      const response = await fetch(host + path, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+      const response = await fetch(host + path, { cache: 'no-store', signal: AbortSignal.timeout(2500) });
       if (!response.ok) return null;
       const rows = await response.json();
       if (!Array.isArray(rows)) return null;
@@ -159,16 +159,26 @@ export async function GET(request: Request) {
   // Binance remains preferred for supported crypto symbols, but a verified
   // alternative feed can render the chart and power a clearly labelled forecast.
   if (isBinanceSymbol) {
-    const [binance, okx, coinbase, yahoo] = await Promise.all([
-      fetchBinance(providerSymbol, timeframe, candleLimit),
-      fetchOkx(providerSymbol, timeframe),
-      fetchCoinbase(providerSymbol, timeframe),
-      fetchYahoo(market, providerSymbol, timeframe, candleLimit)
+    // Give Binance a short head start, but do not make the chart wait for a
+    // blocked exchange endpoint. Public fallbacks race the Binance request.
+    const binancePromise = fetchBinance(providerSymbol, timeframe, candleLimit);
+    const fallbackPromise = Promise.all([
+      fetchOkx(providerSymbol, timeframe).then(value => ({ value, name: 'OKX public spot candlestick data' })),
+      fetchCoinbase(providerSymbol, timeframe).then(value => ({ value, name: 'Coinbase Exchange public candles' })),
+      fetchYahoo(market, providerSymbol, timeframe, candleLimit).then(value => ({ value, name: 'Yahoo Finance chart data' }))
+    ]).then(results => results.find(item => item.value?.length) || null);
+    const first = await Promise.race([
+      binancePromise.then(value => value?.length ? { value, name: 'Binance public candlestick data', priority: 0 } : null),
+      fallbackPromise.then(item => item ? { ...item, priority: 1 } : null)
     ]);
-    if (binance?.length) { candles = binance; source = 'Binance public candlestick data'; }
-    else if (okx?.length) { candles = okx; source = 'OKX public spot candlestick data (Binance unavailable)'; }
-    else if (coinbase?.length) { candles = coinbase; source = 'Coinbase Exchange public candles (Binance unavailable)'; }
-    else if (yahoo?.length) { candles = yahoo; source = 'Yahoo Finance chart data (Binance unavailable)'; }
+    if (first?.value?.length) {
+      candles = first.value;
+      source = first.name + (first.priority ? ' (fast fallback; Binance unavailable or slower)' : '');
+    } else {
+      const [binance, fallback] = await Promise.all([binancePromise, fallbackPromise]);
+      if (binance?.length) { candles = binance; source = 'Binance public candlestick data'; }
+      else if (fallback?.value?.length) { candles = fallback.value; source = fallback.name + ' (Binance unavailable)'; }
+    }
   } else {
     candles = await fetchYahoo(market, symbol, timeframe, candleLimit);
     if (candles?.length) source = 'Yahoo Finance chart data';
@@ -184,7 +194,7 @@ export async function GET(request: Request) {
   if (isBinanceSymbol) {
     try {
       const tickerResponse = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=' + encodeURIComponent(providerSymbol), {
-        cache: 'no-store', signal: AbortSignal.timeout(3500)
+        cache: 'no-store', signal: AbortSignal.timeout(900)
       });
       if (tickerResponse.ok) {
         const ticker = await tickerResponse.json();
