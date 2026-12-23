@@ -5,7 +5,9 @@ import { useState } from 'react';
 import ThemeToggle from '@/components/theme-toggle';
 
 type Market = 'crypto' | 'stocks' | 'forex';
-type Analysis = { answer: string; marketData: { symbol: string; market: Market; timeframe: string; source: string } };
+type FlowSignal = 'bullish' | 'bearish' | 'neutral' | 'caution';
+type FlowStep = { stage: string; title: string; detail: string; signal: FlowSignal };
+type Analysis = { answer: string; flow: FlowStep[]; marketData: { symbol: string; market: Market; timeframe: string; source: string } };
 
 const starters = [
   'Analyze this setup and explain the bullish and bearish scenarios. I will provide current market data below.',
@@ -71,7 +73,7 @@ export default function TradingAnalystPage() {
       </div>
       <div className="trading-results">
         {!analysis && <div className="trading-empty panel-surface"><span>⌁</span><h2>Your AI analyst is ready.</h2><p>Choose an asset and timeframe, then ask about a strategy, market setup or trading risk.</p><p>The analyst will be transparent about missing live data and will never invent prices or indicator readings.</p></div>}
-        {analysis && <article className="trading-answer panel-surface"><div className="trading-answer-head"><div><p className="eyebrow">AI ANALYST · {analysis.marketData.market.toUpperCase()} · {analysis.marketData.timeframe}</p><h2>{analysis.marketData.symbol}</h2></div><button onClick={() => navigator.clipboard.writeText(analysis.answer)}>Copy analysis</button></div><pre>{analysis.answer}</pre></article>}
+        {analysis && <><section className="trading-flow panel-surface" aria-label="Trading decision flow"><div className="trading-flow-heading"><div><p className="eyebrow">VISUAL DECISION MAP</p><h2>Trading analysis flow</h2></div><span>AI-generated · based on supplied context</span></div><div className="trading-flow-steps">{analysis.flow.map((step, index) => <div className="trading-flow-item" key={`${step.stage}-${index}`}><div className={`trading-flow-node ${step.signal}`}><span className="trading-flow-index">{index + 1}</span><b>{step.title}</b><small>{step.detail}</small><em>{step.signal}</em></div>{index < analysis.flow.length - 1 && <span className="trading-flow-arrow" aria-hidden="true">→</span>}</div>)}</div><p className="trading-flow-footnote">Follow the sequence from market context to risk checks. A flow step is not a live trading signal.</p></section><article className="trading-answer panel-surface"><div className="trading-answer-head"><div><p className="eyebrow">AI ANALYST · {analysis.marketData.market.toUpperCase()} · {analysis.marketData.timeframe}</p><h2>{analysis.marketData.symbol}</h2></div><button onClick={() => navigator.clipboard.writeText(analysis.answer)}>Copy analysis</button></div><pre>{analysis.answer}</pre></article></>}
       </div>
     </section>
     <footer className="wrap footer"><span>✦ sparktools.ai</span><span>AI-generated educational analysis. Verify market data independently.</span></footer>
