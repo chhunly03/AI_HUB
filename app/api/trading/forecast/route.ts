@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   const symbol = (url.searchParams.get('symbol') || '').trim().toUpperCase();
   const timeframe = url.searchParams.get('timeframe') || '5m';
   if (!symbol || symbol.length > 30 || !['crypto','forex','commodities','stocks','indices','etfs'].includes(market) ||
-      !['1m','5m','15m','30m','1h','4h','1d','1w'].includes(timeframe)) {
+      !['1s','1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','3d','1w','1M'].includes(timeframe)) {
     return NextResponse.json({ error: 'Choose a valid market, symbol and timeframe.' }, { status: 400 });
   }
   const base = process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
