@@ -10,7 +10,7 @@ type Role = 'user' | 'assistant';
 type FlowSignal = 'bullish' | 'bearish' | 'neutral' | 'caution';
 type FlowStep = { stage: string; title: string; detail: string; signal: FlowSignal };
 type MarketQuote = { symbol: string; name?: string; price: number; currency: string; changePercent?: number; high?: number; low?: number; volume?: number; asOf?: string; source: string };
-type TradeSetup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
+type TradeSetup = { market: Market; symbol: string; timeframe: string; bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
 type Message = { id: string; role: Role; content: string; createdAt: string; flow?: FlowStep[]; quote?: MarketQuote | null; setup?: TradeSetup };
 type Conversation = { id: string; title: string; messages: Message[]; updatedAt: string };
 
@@ -48,7 +48,7 @@ export default function TradingAnalystPage() {
 
   const activeConversation = useMemo(() => conversations.find(item => item.id === activeId) || null, [conversations, activeId]);
   const messages = activeConversation?.messages || [];
-  const latestSetup = [...messages].reverse().find(message => message.role === 'assistant' && message.setup)?.setup || null;
+  const latestSetup = [...messages].reverse().find(message => message.role === 'assistant' && message.setup && message.setup.market === market && message.setup.symbol === symbol.trim().toUpperCase() && message.setup.timeframe === timeframe)?.setup || null;
 
   useEffect(() => {
     let cancelled = false;
