@@ -146,23 +146,24 @@ export async function GET(request: Request) {
   }
 
   const isCrypto = market === 'crypto';
-  const providers: Array<Promise<Candle[] | null>> = [];
+  const providers: Array<{ name: string; request: Promise<Candle[] | null> }> = [];
   if (isCrypto && /^[A-Z0-9]{5,20}$/.test(symbol) && (symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH'))) {
-    providers.push(fetchBinance(symbol, timeframe));
-    providers.push(fetchOkx(symbol, timeframe));
-    providers.push(fetchCoinbase(symbol, timeframe));
+    providers.push({ name: 'Binance public candlestick data', request: fetchBinance(symbol, timeframe) });
+    providers.push({ name: 'OKX public spot candlestick data', request: fetchOkx(symbol, timeframe) });
+    providers.push({ name: 'Coinbase Exchange public candles', request: fetchCoinbase(symbol, timeframe) });
   }
-  providers.push(fetchYahoo(market, symbol, timeframe));
+  providers.push({ name: 'Yahoo Finance chart data', request: fetchYahoo(market, symbol, timeframe) });
 
-  // Query independent public feeds concurrently instead of serially waiting for each provider.
-  const providerResults = await Promise.all(providers.map(provider => provider.catch(() => null)));
-  const candles = providerResults.find((result): result is Candle[] => Boolean(result?.length)) || null;
-  const source = candles
-    ? (isCrypto && providerResults[0] === candles ? 'Binance public candlestick data'
-      : isCrypto && providerResults[1] === candles ? 'OKX public spot candlestick data'
-      : isCrypto && providerResults[2] === candles ? 'Coinbase Exchange public candles'
-      : 'Yahoo Finance chart data')
-    : '';
+  // Return as soon as the first provider supplies valid candles; slow fallbacks must not delay Binance.
+  let candles: Candle[] | null = null;
+  let source = '';
+  await Promise.any(providers.map(async provider => {
+    const result = await provider.request;
+    if (!result?.length) throw new Error(provider.name + ' returned no candles');
+    candles = result;
+    source = provider.name;
+    return result;
+  })).catch(() => undefined);
 
   if (!candles?.length) {
     return NextResponse.json({
