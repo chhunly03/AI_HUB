@@ -186,8 +186,13 @@ export default function TradingAnalystPage() {
           <label>SYMBOL / TICKER <input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder={selectedMarket.placeholder} maxLength={30}/></label>
           <div className="trading-symbol-examples">{selectedMarket.examples.map(item => <button key={item} onClick={() => setSymbol(item)}>{item}</button>)}</div>
         </div>
-        <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} />
-        <div className="trading-messages" aria-live="polite">
+        <div className="trading-terminal-body">
+          <div className="trading-chart-column">
+            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} />
+          </div>
+          <section className="trading-live-chat">
+            <div className="trading-live-chat-heading"><div><p className="eyebrow">LIVE AI CHAT</p><strong>Trading assistant</strong></div><span className={busy ? 'busy' : 'online'}>{busy ? 'Thinking' : '● Ready'}</span></div>
+            <div className="trading-messages" aria-live="polite">
           {!messages.length && <div className="trading-chat-welcome"><span>✦</span><h2>What would you like to understand?</h2><p>Ask about a symbol, market move, trading setup or risk. The analyst checks an available public quote and keeps your previous messages in context.</p><div className="trading-prompt-grid">{starters.map(item => <button key={item} onClick={() => void sendMessage(item)}>{item}</button>)}</div></div>}
           {messages.map(message => <article className={'trading-message ' + message.role} key={message.id}>
             <div className="trading-message-avatar">{message.role === 'assistant' ? '✦' : 'You'}</div>
@@ -207,6 +212,8 @@ export default function TradingAnalystPage() {
           <textarea value={question} onChange={e => setQuestion(e.target.value)} maxLength={5000} rows={3} placeholder={'Message your analyst about ' + symbol + '…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendMessage(); } }} />
           <div><small>Enter to send · Shift + Enter for a new line · Never share broker passwords or API secrets.</small><button type="submit" disabled={busy || !question.trim() || !symbol.trim()}>{busy ? 'Thinking…' : 'Send message ↑'}</button></div>
         </form>
+          </section>
+        </div>
       </section>
     </section>
     <footer className="wrap footer"><span>✦ sparktools.ai</span><span>Verify quotes independently before making financial decisions.</span></footer>
