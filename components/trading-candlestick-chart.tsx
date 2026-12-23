@@ -126,7 +126,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         layout: { background: { type: lib.ColorType.Solid, color: '#080D24' }, textColor: '#aab4ce', fontFamily: 'Inter, ui-sans-serif, system-ui', fontSize: 11 },
         grid: { vertLines: { color: 'rgba(148,163,184,.07)' }, horzLines: { color: 'rgba(148,163,184,.10)' } },
         rightPriceScale: { borderColor: 'rgba(148,163,184,.18)', scaleMargins: { top: .08, bottom: .23 } },
-        timeScale: { borderColor: 'rgba(148,163,184,.18)', timeVisible: true, secondsVisible: false, rightOffset: 14, barSpacing: 7, minBarSpacing: 2, tickMarkFormatter: (time: any) => { if (typeof time !== 'number') return String(time); const date = new Date(time * 1000); return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Phnom_Penh', ...(timeframe === '1d' || timeframe === '1w' ? { day: '2-digit', month: 'short' } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) }).format(date); } },
+        timeScale: { borderColor: 'rgba(148,163,184,.18)', timeVisible: true, secondsVisible: false, rightOffset: 6, barSpacing: 12, minBarSpacing: 3, tickMarkFormatter: (time: any) => { if (typeof time !== 'number') return String(time); const date = new Date(time * 1000); return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Phnom_Penh', ...(timeframe === '1d' || timeframe === '1w' ? { day: '2-digit', month: 'short' } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) }).format(date); } },
         crosshair: { mode: lib.CrosshairMode.Normal, vertLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' }, horzLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' } },
         handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
         handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true, axisDoubleClickReset: true }
@@ -314,10 +314,15 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       volumeSeriesRef.current?.setData(normalized.map(volumeData));
       hasSetDataRef.current = true;
       lastCandleTimeRef.current = normalized[normalized.length - 1]?.time ?? latest.time;
-      // Show the complete downloaded Binance history on first load.
-      // Keep a small right margin for the forecast, but don't hide older bars.
-      chartRef.current.timeScale().fitContent();
-      chartRef.current.timeScale().applyOptions({ rightOffset: 18 });
+      // Frame the chart like a professional trading terminal: recent
+      // historical candles fill the left ~80%, with a small future runway
+      // on the right for the dashed AI scenario. All older candles remain
+      // available by zooming out or dragging left.
+      chartRef.current.timeScale().setVisibleLogicalRange({
+        from: Math.max(0, normalized.length - 38),
+        to: normalized.length + 6,
+      });
+      chartRef.current.timeScale().applyOptions({ rightOffset: 6, barSpacing: 12 });
     } else {
       const overlap = candles.find(c => c.time === previousTime);
       if (overlap) {
