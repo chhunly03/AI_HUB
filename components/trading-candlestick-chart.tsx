@@ -227,7 +227,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       }
     }
     void load();
-    const refresh = window.setInterval(() => { if (!controller.signal.aborted) void load(); }, market === 'crypto' ? 120_000 : 30_000);
+    const refreshMs = market === 'crypto' ? (timeframe === '1s' ? 2_000 : timeframe === '1m' ? 5_000 : timeframe === '3m' ? 10_000 : timeframe === '5m' ? 15_000 : 120_000) : 30_000;
+    const refresh = window.setInterval(() => { if (!controller.signal.aborted) void load(); }, refreshMs);
     return () => { window.clearInterval(refresh); controller.abort(); };
   }, [market, symbol, timeframe]);
 
