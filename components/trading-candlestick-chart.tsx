@@ -70,7 +70,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [showFib, setShowFib] = useState(false);
   const [showAiOverlays, setShowAiOverlays] = useState(false);
   const [showAdvancedAnalysis, setShowAdvancedAnalysis] = useState(false);
-  const [showTechnicalIndicators, setShowTechnicalIndicators] = useState(true);
+  const [showTechnicalIndicators, setShowTechnicalIndicators] = useState(false);
   const [signalToast, setSignalToast] = useState<{ id: string; side: 'buy' | 'sell'; title: string; detail: string } | null>(null);
   const lastAlertedCandleRef = useRef<string>('');
   const [drawingMode, setDrawingMode] = useState<'none' | 'horizontal'>('none');
@@ -203,7 +203,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     async function load() {
       if (firstLoad) setLoading(true);
       try {
-        const response = await fetch('/api/trading/chart?market=' + encodeURIComponent(market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe) + '&limit=300', { cache: 'no-store', signal: controller.signal });
+        const response = await fetch('/api/trading/chart?market=' + encodeURIComponent(market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe) + '&limit=500', { cache: 'no-store', signal: controller.signal });
         const data = await readApiPayload(response);
         if (!response.ok) throw new Error(data.error || 'Chart data is unavailable.');
         const next = (data.candles || []).filter(c => [c.time,c.open,c.high,c.low,c.close].every(Number.isFinite)).sort((a,b) => a.time-b.time);
@@ -242,7 +242,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         const next = previous.filter(item => item.time !== candle.time);
         next.push(candle);
         next.sort((a,b) => a.time-b.time);
-        return next.slice(-120);
+        return next.slice(-1000);
       });
       setLiveQuote({ price: candle.close, source: label, asOf: new Date().toISOString() });
       setDataAsOf(candle.time);
@@ -314,10 +314,10 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       volumeSeriesRef.current?.setData(normalized.map(volumeData));
       hasSetDataRef.current = true;
       lastCandleTimeRef.current = normalized[normalized.length - 1]?.time ?? latest.time;
-      chartRef.current.timeScale().setVisibleLogicalRange({
-        from: Math.max(0, normalized.length - 100),
-        to: normalized.length + 18,
-      });
+      // Show the complete downloaded Binance history on first load.
+      // Keep a small right margin for the forecast, but don't hide older bars.
+      chartRef.current.timeScale().fitContent();
+      chartRef.current.timeScale().applyOptions({ rightOffset: 18 });
     } else {
       const overlap = candles.find(c => c.time === previousTime);
       if (overlap) {
