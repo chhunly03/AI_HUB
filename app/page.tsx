@@ -10,7 +10,11 @@ const tools = [
   { id: 'summarize', name: 'Text Summarizer', icon: '▤', description: 'Find the key points in long text.' },
   { id: 'translate', name: 'Translator', icon: '文', description: 'Translate while preserving tone.' },
   { id: 'ideas', name: 'Business Name Ideas', icon: '✧', description: 'Discover memorable brand names.' },
-  { id: 'social', name: 'Social Media Assistant', icon: '◎', description: 'Create posts, captions and short-form video scripts.' }
+  { id: 'social', name: 'Social Media Assistant', icon: '◎', description: 'Create posts, captions and short-form video scripts.' },
+  { id: 'code', name: 'Code Assistant', icon: '</>', description: 'Explain, debug and improve your code.' },
+  { id: 'grammar', name: 'Grammar & Rewrite', icon: 'Aa', description: 'Correct grammar and improve clarity.' },
+  { id: 'study', name: 'Study Tutor', icon: '⌘', description: 'Learn topics with examples and quizzes.' },
+  { id: 'business', name: 'Business Planner', icon: '↗', description: 'Turn business ideas into practical plans.' }
 ];
 const examples: Record<string, string> = {
   chat: 'Explain compound interest with a simple example.',
@@ -19,7 +23,11 @@ const examples: Record<string, string> = {
   summarize: 'Paste the text you want summarized here.',
   translate: 'Translate to Khmer: Welcome to our website. We are happy to help you.',
   ideas: 'Suggest 12 modern brand names for an eco-friendly skincare business.',
-  social: 'Create a 7-day Instagram content plan for a small coffee shop. Include engaging captions, calls to action, and relevant hashtags.'
+  social: 'Create a 7-day Instagram content plan for a small coffee shop. Include engaging captions, calls to action, and relevant hashtags.',
+  code: 'Review this JavaScript function. Explain what it does, identify bugs or edge cases, and provide a corrected version with comments: [paste code]',
+  grammar: 'Correct the grammar and improve the clarity of this text while keeping the original meaning and tone: [paste text]',
+  study: 'Teach me [topic] step by step as a beginner. Give a simple explanation, practical example, common mistakes, and a short quiz with answers.',
+  business: 'Create a practical business plan for [business idea] in [market]. Include target customers, value proposition, pricing assumptions, marketing, operations, risks, and a 30-day launch plan.'
 };
 
 // Render a safe, readable subset of Markdown without injecting HTML.
