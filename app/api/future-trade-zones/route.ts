@@ -1,0 +1,55 @@
+import { NextResponse } from 'next/server';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const allowedMarkets = new Set(['gold', 'forex', 'crypto', 'oil']);
+const allowedTimeframes = new Set(['5m', '15m', '1h', '4h', '1d']);
+
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const market = (url.searchParams.get('market') || 'crypto').toLowerCase();
+  const symbol = (url.searchParams.get('symbol') || '').trim().toUpperCase();
+  const timeframe = (url.searchParams.get('timeframe') || '1h').toLowerCase();
+
+  if (!allowedMarkets.has(market) || !symbol || symbol.length > 30 || !allowedTimeframes.has(timeframe)) {
+    return NextResponse.json({ error: 'Choose Gold, Forex, Crypto or Oil with a valid symbol and timeframe.' }, { status: 400 });
+  }
+
+  const base = process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
+  if (!base) {
+    return NextResponse.json({
+      error: 'Future Trade Zone AI service is not configured. Set FUTURE_ZONES_AI_URL to the internal FastAPI service URL.',
+      serviceConfigured: false,
+    }, { status: 503 });
+  }
+
+  const chartTimeframe = timeframe === '5m' ? '15m' : timeframe;
+  const origin = url.origin;
+  const chartUrl = new URL('/api/trading/chart', origin);
+  chartUrl.searchParams.set('market', market === 'gold' || market === 'oil' ? 'commodities' : market);
+  chartUrl.searchParams.set('symbol', symbol);
+  chartUrl.searchParams.set('timeframe', chartTimeframe);
+
+  try {
+    const chartResponse = await fetch(chartUrl, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+    const chartData = await chartResponse.json();
+    if (!chartResponse.ok || !Array.isArray(chartData.candles)) {
+      return NextResponse.json({ error: chartData.error || 'Market candles are unavailable.' }, { status: 502 });
+    }
+    const analysisResponse = await fetch(base + '/v1/zones/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol, timeframe, candles: chartData.candles }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(20000),
+    });
+    const analysis = await analysisResponse.json();
+    if (!analysisResponse.ok) return NextResponse.json({ error: analysis.detail || 'AI zone analysis failed.' }, { status: 502 });
+    return NextResponse.json({ ...analysis, market, data_source: chartData.source, data_as_of: analysis.data_as_of, serviceConfigured: true });
+  } catch (error) {
+    return NextResponse.json({
+      error: error instanceof Error ? error.message : 'Could not connect to the zone analysis service.',
+    }, { status: 502 });
+  }
+}
