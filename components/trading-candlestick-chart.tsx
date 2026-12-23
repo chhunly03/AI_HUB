@@ -55,6 +55,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [error, setError] = useState('');
   const [zoneError, setZoneError] = useState('');
   const [zones, setZones] = useState<Zone[]>([]);
+  const [zoneAnalysis, setZoneAnalysis] = useState<any>(null);
   const [zoneAnalysisAt, setZoneAnalysisAt] = useState('');
   const [selectedZone, setSelectedZone] = useState<Zone | null>(null);
   const [showVolume, setShowVolume] = useState(true);
@@ -268,6 +269,14 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       }
     }
     if (showAiOverlays) {
+      if (zoneAnalysis) {
+        (zoneAnalysis.support_levels || []).forEach((price: number) => addPriceLine(price, 'SWING SUPPORT', '#31c48d', 3));
+        (zoneAnalysis.resistance_levels || []).forEach((price: number) => addPriceLine(price, 'SWING RESISTANCE', '#ef5265', 3));
+        (zoneAnalysis.liquidity_levels || []).forEach((item: any) => addPriceLine(item.price, item.side === 'buy_side' ? 'BUY-SIDE LIQUIDITY' : 'SELL-SIDE LIQUIDITY', '#f5c451', 2));
+        if (zoneAnalysis.previous_day) { addPriceLine(zoneAnalysis.previous_day.high, 'PDH', '#d6b65b', 2); addPriceLine(zoneAnalysis.previous_day.low, 'PDL', '#d6b65b', 2); }
+        if (zoneAnalysis.previous_week) { addPriceLine(zoneAnalysis.previous_week.high, 'PWH', '#a78bfa', 2); addPriceLine(zoneAnalysis.previous_week.low, 'PWL', '#a78bfa', 2); }
+        if (zoneAnalysis.dealing_range?.equilibrium) addPriceLine(zoneAnalysis.dealing_range.equilibrium, 'EQUILIBRIUM', '#94a3b8', 3);
+      }
       zones.slice(0, 30).forEach(zone => {
         const color = zoneColor(zone.kind);
         addPriceLine(zone.lower, zone.kind.replaceAll('_',' ').toUpperCase()+' L', color, 2);
@@ -280,7 +289,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       }
     }
     drawings.forEach(drawing => addPriceLine(drawing.price, drawing.label, drawing.color, 0));
-  }, [candles, zones, setup, showFib, showAiOverlays, drawings, addPriceLine]);
+  }, [candles, zones, zoneAnalysis, setup, showFib, showAiOverlays, drawings, addPriceLine]);
 
   useEffect(() => {
     const selectedMarket = analyzerMarket(market, symbol);
@@ -292,10 +301,11 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Zone analysis is unavailable.');
         setZones(Array.isArray(data.zones) ? data.zones : []);
+        setZoneAnalysis(data);
         setZoneAnalysisAt(data.analysis_at || '');
         setZoneError('');
       } catch(e) {
-        if (!controller.signal.aborted) setZoneError(e instanceof Error ? e.message : 'Zone analysis is unavailable.');
+        if (!controller.signal.aborted) { setZoneError(e instanceof Error ? e.message : 'Zone analysis is unavailable.'); setZoneAnalysis(null); setZones([]); }
       }
     }
     void loadZones();
