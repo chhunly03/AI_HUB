@@ -202,7 +202,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     async function load() {
       if (firstLoad) setLoading(true);
       try {
-        const response = await fetch('/api/trading/chart?market=' + encodeURIComponent(market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe), { cache: 'no-store', signal: controller.signal });
+        const response = await fetch('/api/trading/chart?market=' + encodeURIComponent(market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe) + '&limit=300', { cache: 'no-store', signal: controller.signal });
         const data = await readApiPayload(response);
         if (!response.ok) throw new Error(data.error || 'Chart data is unavailable.');
         const next = (data.candles || []).filter(c => [c.time,c.open,c.high,c.low,c.close].every(Number.isFinite)).sort((a,b) => a.time-b.time);
@@ -305,10 +305,18 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     const previousTime = lastCandleTimeRef.current;
     const latest = candles[candles.length - 1];
     if (!hasSetDataRef.current || previousTime === null || latest.time < previousTime) {
-      candleSeriesRef.current.setData(candles.map(candleData));
-      volumeSeriesRef.current?.setData(candles.map(volumeData));
+      // Always normalize history before setting the chart, then explicitly
+      // frame the latest 100 bars plus future space. This prevents a stale
+      // saved/zoomed viewport from leaving only one oversized candle visible.
+      const normalized = [...new Map(candles.map(c => [c.time, c])).values()].sort((a,b) => a.time-b.time);
+      candleSeriesRef.current.setData(normalized.map(candleData));
+      volumeSeriesRef.current?.setData(normalized.map(volumeData));
       hasSetDataRef.current = true;
-      chartRef.current.timeScale().fitContent();
+      lastCandleTimeRef.current = normalized[normalized.length - 1]?.time ?? latest.time;
+      chartRef.current.timeScale().setVisibleLogicalRange({
+        from: Math.max(0, normalized.length - 100),
+        to: normalized.length + 18,
+      });
     } else {
       const overlap = candles.find(c => c.time === previousTime);
       if (overlap) {
