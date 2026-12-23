@@ -724,3 +724,40 @@ html[data-theme="dark"] .trading-chart-panel{background:var(--surface)}
 .trading-chart-column{border:0!important;border-top:1px solid var(--line);min-width:0}
 .trading-chart-terminal{margin:0!important;border-radius:0 0 14px 14px}
 .trading-fibonacci-overlay text{font-family:Arial,sans-serif;paint-order:stroke;stroke:#11131a;stroke-width:2px;stroke-linejoin:round}
+
+
+/* Professional interactive trading desk */
+.professional-trading-desk{background:#080d24!important;color:#e7ecf8;border:1px solid #29324a!important;border-radius:14px!important;padding:16px!important;min-width:0}
+.professional-trading-desk .trading-chart-head{border-bottom:1px solid #29324a;padding-bottom:13px}
+.professional-trading-desk .trading-chart-head h3{color:#f5f7ff}
+.professional-chart-toolbar{display:flex;gap:7px;flex-wrap:wrap;padding:12px 0}
+.professional-chart-toolbar button{border:1px solid #35405a;background:#111a32;color:#c6d0e4;border-radius:7px;padding:7px 10px;font-size:11px;font-weight:700;cursor:pointer}
+.professional-chart-toolbar button.active{border-color:#7950d9;background:#291d4d;color:#e8dcff}
+.professional-chart-toolbar button:hover{border-color:#8b5cf6}
+.professional-chart-canvas{width:100%;height:520px;min-height:360px;overflow:hidden;border:1px solid #28334b;border-radius:10px;background:#080d24}
+.professional-chart-readout{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:5px 2px 9px;color:#94a3b8;font-size:10px}
+.professional-trading-desk .trading-chart-state{border:1px solid #34415a;border-radius:8px;background:#111a32;color:#cbd5e1;padding:10px;margin:8px 0;font-size:11px}
+.professional-trading-desk .trading-chart-state.warning{border-color:#80652e;color:#f3d58d;background:#2b2417}
+.professional-drawings-list{display:flex;gap:7px;flex-wrap:wrap;padding:9px 0}
+.professional-drawings-list>span{border:1px solid #34415a;border-radius:6px;padding:5px 8px;color:#cbd5e1;font-size:10px}
+.professional-drawings-list button{border:0;background:transparent;color:#fca5a5;margin-left:5px;cursor:pointer}
+.professional-zone-panel{margin:10px 0;padding:13px;border:1px solid #293650;border-radius:10px;background:#0e162b}
+.professional-zone-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.professional-zone-heading .eyebrow{margin:0 0 4px;font-size:9px;color:#9c8bea}
+.professional-zone-heading strong{font-size:12px;color:#e8edfa}
+.professional-zone-heading small{font-size:9px;color:#8e9bb4}
+.professional-zone-empty{font-size:10px;color:#93a0b8;line-height:1.6}
+.professional-zone-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.professional-zone-card{display:grid;gap:5px;min-width:0;text-align:left;padding:9px;border:1px solid #2d3953;border-radius:7px;background:#111b32;color:#dce4f4;cursor:pointer}
+.professional-zone-card.selected{border-color:#8b5cf6;background:#211a3e}
+.professional-zone-card span{font-size:9px;font-weight:800;letter-spacing:.3px}
+.professional-zone-card b{font-size:10px;overflow-wrap:anywhere}
+.professional-zone-card small{font-size:9px;color:#91a0b9}
+.professional-zone-detail{display:grid;gap:7px;margin-top:10px;padding:11px;border:1px solid #4c3b78;border-radius:8px;background:#17152c;color:#cbd5e1}
+.professional-zone-detail>button{justify-self:end;border:0;background:transparent;color:#c4b5fd;font-size:10px;cursor:pointer}
+.professional-zone-detail strong{font-size:11px;color:#e9ddff}
+.professional-zone-detail p,.professional-zone-detail small{margin:0;font-size:10px;line-height:1.6}
+.professional-trading-desk .trading-ai-setup-card{background:#111a32;border-color:#34415a}
+.professional-trading-desk .trading-chart-footnote{font-size:10px;color:#8997b0}
+@media(max-width:700px){.professional-chart-canvas{height:400px;min-height:320px}.professional-zone-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.professional-trading-desk{padding:10px!important}.professional-chart-readout{font-size:9px}}
+@media(max-width:420px){.professional-zone-grid{grid-template-columns:1fr}.professional-chart-toolbar button{flex:1 1 auto}}
