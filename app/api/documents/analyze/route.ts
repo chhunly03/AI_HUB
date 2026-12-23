@@ -116,7 +116,8 @@ export async function POST(request: Request) {
     await refundCredit(reservation);
     console.error('Document analysis route error:', error);
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-    const message = error instanceof Error && error.message.startsWith('Could not read the Word') ? error.message : timedOut ? 'Document analysis took too long.' : 'Could not analyze this document. Please try again.';
-    return NextResponse.json({ error: message }, { status: timedOut ? 504 : 500 });
+    const invalidWord = error instanceof Error && (error.message.startsWith('Could not read the Word') || error.message.startsWith('The Word document'));
+    const message = invalidWord ? error.message : timedOut ? 'Document analysis took too long.' : 'Could not analyze this document. Please try again.';
+    return NextResponse.json({ error: message }, { status: invalidWord ? 400 : timedOut ? 504 : 500 });
   }
 }
