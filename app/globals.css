@@ -802,3 +802,23 @@ body.trading-fullscreen-open{overflow:hidden}
  .professional-trading-desk-fullscreen .professional-chart-canvas{height:52vh;min-height:300px}
  .professional-chart-head-actions{align-items:flex-start;flex-direction:column}
 }
+
+
+/* Quiet chart defaults and clear 5-minute market alerts */
+.professional-chart-toolbar{padding:8px 0}
+.professional-chart-toolbar button{font-size:10px;padding:7px 10px}
+.professional-signal-status{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:7px 0;padding:8px 11px;border:1px solid #293650;border-radius:8px;background:#0e162b;color:#94a3b8;font-size:10px}
+.professional-signal-status>span.active{color:#a7f3d0}
+.professional-signal-status b{font-size:10px;letter-spacing:.4px}
+.professional-signal-status b.buy{color:#4ade80}
+.professional-signal-status b.sell{color:#fb7185}
+.professional-advanced-tools{padding:7px 10px;border:1px solid #293650;border-radius:8px;background:#0e162b}
+.professional-signal-toast{position:sticky;top:8px;z-index:30;display:flex;align-items:center;gap:11px;margin:8px 0;padding:12px 14px;border:1px solid;border-radius:10px;box-shadow:0 12px 35px rgba(0,0,0,.3);animation:professional-toast-in .2s ease-out}
+.professional-signal-toast.buy{background:#0d2b24;border-color:#16885d;color:#dcfce7}
+.professional-signal-toast.sell{background:#351820;border-color:#a83b4b;color:#ffe4e6}
+.professional-signal-toast-icon{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:rgba(255,255,255,.09);font-size:19px;font-weight:900}
+.professional-signal-toast>span:nth-child(2){display:grid;gap:4px;min-width:0;flex:1}
+.professional-signal-toast strong{font-size:11px;letter-spacing:.6px}
+.professional-signal-toast small{font-size:10px;line-height:1.5;color:#cbd5e1}
+.professional-signal-toast button{border:0;background:transparent;color:inherit;font-size:19px;cursor:pointer}
+@keyframes professional-toast-in{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
