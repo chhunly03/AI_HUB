@@ -26,7 +26,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: chartData.error || 'Could not retrieve historical OHLCV candles.' }, { status: 502 });
     }
     if (chartData.candles.length < 350) return NextResponse.json({ status: 'INSUFFICIENT_DATA', symbol, timeframe, candle_source: chartData.source, candle_count: chartData.candles.length, message: 'At least 350 verified candles are required. No forecast was generated.' });
-    if (market === 'crypto' && !String(chartData.source || '').startsWith('Binance')) return NextResponse.json({ status: 'SOURCE_FALLBACK', symbol, timeframe, candle_source: chartData.source, candle_count: chartData.candles.length, message: 'Binance historical candles are unavailable. Forecast withheld to avoid mixing exchanges.' });
+    // Forecast the exact candle series returned by the selected provider. The
+    // source is included in the response so users can distinguish Binance from
+    // a fallback feed; do not suppress valid non-Binance OHLCV history.
     const response = await fetch(base + '/v1/forecast', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ symbol, timeframe, candles: chartData.candles }),
