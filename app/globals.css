@@ -822,3 +822,17 @@ body.trading-fullscreen-open{overflow:hidden}
 .professional-signal-toast small{font-size:10px;line-height:1.5;color:#cbd5e1}
 .professional-signal-toast button{border:0;background:transparent;color:inherit;font-size:19px;cursor:pointer}
 @keyframes professional-toast-in{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
+
+
+/* Compact technical outlook panel for the trading chart */
+.professional-prediction-card{display:grid;gap:7px;margin:8px 0 12px;padding:11px 13px;border:1px solid #293650;border-radius:10px;background:linear-gradient(110deg,#101a33,#0b1225);color:#dbe5f5}
+.professional-prediction-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.professional-prediction-heading>span{font-size:9px;font-weight:800;letter-spacing:1.1px;color:#aab8d2}
+.professional-prediction-heading>b{font-size:10px;letter-spacing:.7px}
+.professional-prediction-heading>b.bullish{color:#4ade80}
+.professional-prediction-heading>b.bearish{color:#fb7185}
+.professional-prediction-heading>b.neutral{color:#cbd5e1}
+.professional-prediction-range{font-size:clamp(15px,1.6vw,20px);font-variant-numeric:tabular-nums;color:#f4f7ff}
+.professional-prediction-card>small{font-size:10px;line-height:1.5;color:#9eabc3}
+.professional-prediction-evidence{display:flex;gap:6px;flex-wrap:wrap}
+.professional-prediction-evidence span{padding:4px 7px;border:1px solid #293650;border-radius:5px;color:#b9c6dc;font-size:9px}
