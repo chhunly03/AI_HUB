@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';\nimport { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { getCurrentUser } from '@/lib/server-auth';
 
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
       (message?.role === 'user' || message?.role === 'assistant') &&
       typeof message.content === 'string' && message.content.length <= 12000
     ).slice(-40).map((message: any) => ({
-      id: typeof message.id === 'string' ? message.id.slice(0, 64) : crypto.randomUUID(),
+      id: typeof message.id === 'string' ? message.id.slice(0, 64) : randomUUID(),
       role: message.role, content: message.content, createdAt: message.createdAt || new Date().toISOString(),
       ...(Array.isArray(message.flow) ? { flow: message.flow.slice(0, 6) } : {}),
       ...(message.quote && typeof message.quote === 'object' ? { quote: message.quote } : {})
