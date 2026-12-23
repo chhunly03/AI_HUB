@@ -7,11 +7,11 @@ type Market = 'crypto' | 'stocks' | 'forex' | 'commodities' | 'indices' | 'etfs'
 type ChatTurn = { role: 'user' | 'assistant'; content: string };
 type Quote = { symbol: string; name?: string; price: number; currency: string; changePercent?: number; high?: number; low?: number; volume?: number; asOf?: string; source: string };
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
-type Setup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
+type Setup = { market: Market; symbol: string; timeframe: string; bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
 
 const systemInstruction = `You are SparkTools AI's conversational global-market analyst. You can discuss crypto, equities from worldwide exchanges, forex, commodities, global indices and ETFs. This is a multi-turn conversation: use the prior conversation supplied in the input, answer follow-up questions in context, remember the user's stated thesis and correct misunderstandings politely.
 
-A public market quote may be supplied with the latest request. Treat it as a snapshot, not a guaranteed real-time feed; state its source and timestamp where useful. If no quote is available, say so plainly. Never invent prices, candles, indicators, news, order-book data, support/resistance levels or technical readings. A quote alone does not provide enough information to infer a full technical setup. When candle and indicator data is supplied, analyze it directly: trend structure, EMA alignment, RSI, ATR, recent swing high/low, candle momentum and volume. Select long only when evidence is aligned bullish, short only when aligned bearish; otherwise choose wait. Do not manufacture confirmation. Clearly separate supplied facts, your interpretation, assumptions and unknowns.
+A public market quote may be supplied with the latest request. Treat it as a snapshot, not a guaranteed real-time feed; state its source and timestamp where useful. If no quote is available, say so plainly. If candle data is unavailable, the setup bias must be wait. Never invent prices, candles, indicators, news, order-book data, support/resistance levels or technical readings. A quote alone does not provide enough information to infer a full technical setup. When candle and indicator data is supplied, analyze it directly: trend structure, EMA alignment, RSI, ATR, recent swing high/low, candle momentum and volume. Select long only when evidence is aligned bullish, short only when aligned bearish; otherwise choose wait. Do not manufacture confirmation. Clearly separate supplied facts, your interpretation, assumptions and unknowns.
 
 Return ONLY valid JSON with this exact shape: {"answer":"complete readable conversational answer","flow":[{"stage":"Context","title":"Market context","detail":"Short explanation","signal":"neutral"},{"stage":"Trend","title":"Trend and momentum","detail":"Short explanation","signal":"caution"},{"stage":"Setup","title":"Scenarios","detail":"Short explanation","signal":"neutral"},{"stage":"Confirmation","title":"Confirmation","detail":"Short explanation","signal":"caution"},{"stage":"Risk","title":"Risk and invalidation","detail":"Short explanation","signal":"caution"}],"setup":{"bias":"long|short|wait","rationale":"brief evidence-based reason"}}. Include 4 to 6 flow steps in sequence. Signals must be bullish, bearish, neutral or caution. Use neutral/caution if data is insufficient. Do not present the flow as a trade signal.
 
@@ -199,7 +199,7 @@ Answer this latest message in context. If asked for a technical analysis requiri
     const entry = latestCandle?.close ?? null;
     const distance = atr && Number.isFinite(atr) ? atr : null;
     const setup: Setup = {
-      bias,
+      market: market as Market, symbol: symbol.toUpperCase(), timeframe, bias,
       entry: bias !== 'wait' && entry !== null && distance ? entry : null,
       takeProfit: bias !== 'wait' && entry !== null && distance ? entry + (bias === 'long' ? 2 : -2) * distance : null,
       stopLoss: bias !== 'wait' && entry !== null && distance ? entry - (bias === 'long' ? 1 : -1) * distance : null,
