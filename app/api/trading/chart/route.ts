@@ -23,7 +23,8 @@ const yahooIntervals: Record<string, { range: string; interval: string }> = {
 };
 
 const binanceIntervals: Record<string, string> = { '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h', '1d': '1d', '1wk': '1w', '1mo': '1M' };
-const coinbaseGranularity: Record<string, number> = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };\nconst okxBars: Record<string, string> = { '15m': '15m', '30m': '30m', '1h': '1H', '4h': '4H', '1d': '1Dutc', '1wk': '1W', '1mo': '1M' };
+const coinbaseGranularity: Record<string, number> = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
+const okxBars: Record<string, string> = { '15m': '15m', '30m': '30m', '1h': '1H', '4h': '4H', '1d': '1Dutc', '1wk': '1W', '1mo': '1M' };
 
 async function fetchBinance(symbol: string, timeframe: string): Promise<Candle[] | null> {
   const path = '/api/v3/klines?symbol=' + encodeURIComponent(symbol) + '&interval=' + binanceIntervals[timeframe] + '&limit=120';
@@ -136,6 +137,10 @@ export async function GET(request: Request) {
   if (isCrypto && /^[A-Z0-9]{5,20}$/.test(symbol) && (symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH'))) {
     candles = await fetchBinance(symbol, timeframe);
     if (candles) source = 'Binance public candlestick data';
+  }
+  if (!candles && isCrypto) {
+    candles = await fetchOkx(symbol, timeframe);
+    if (candles) source = 'OKX public spot candlestick data';
   }
   if (!candles && isCrypto) {
     candles = await fetchCoinbase(symbol, timeframe);
