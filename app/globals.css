@@ -761,3 +761,11 @@ html[data-theme="dark"] .trading-chart-panel{background:var(--surface)}
 .professional-trading-desk .trading-chart-footnote{font-size:10px;color:#8997b0}
 @media(max-width:700px){.professional-chart-canvas{height:400px;min-height:320px}.professional-zone-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.professional-trading-desk{padding:10px!important}.professional-chart-readout{font-size:9px}}
 @media(max-width:420px){.professional-zone-grid{grid-template-columns:1fr}.professional-chart-toolbar button{flex:1 1 auto}}
+
+.professional-scenarios{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.professional-scenarios article{display:grid;align-content:start;gap:6px;padding:10px;border:1px solid #303b55;border-radius:8px;background:#111a32}
+.professional-scenarios strong{font-size:9px;letter-spacing:.6px}
+.professional-scenarios strong.bullish{color:#4ade80}.professional-scenarios strong.bearish{color:#fb7185}.professional-scenarios strong.neutral{color:#facc15}
+.professional-scenarios p{margin:0;color:#cbd5e1;font-size:10px;line-height:1.55}
+.professional-scenarios small{color:#8795ad;font-size:9px;line-height:1.45}
+@media(max-width:700px){.professional-scenarios{grid-template-columns:1fr}}
