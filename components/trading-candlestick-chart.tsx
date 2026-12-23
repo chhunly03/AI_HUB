@@ -5,6 +5,19 @@ import { useEffect, useMemo, useState } from 'react';
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 type TradeSetup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
 type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null };
+type ApiPayload = { error?: string; candles?: Candle[]; source?: string };
+async function readApiPayload(response: Response): Promise<ApiPayload> {
+  const body = await response.text();
+  try {
+    return JSON.parse(body) as ApiPayload;
+  } catch {
+    if (body.trimStart().startsWith('<!DOCTYPE') || body.trimStart().startsWith('<html')) {
+      throw new Error(`Chart API returned an HTML page (HTTP ${response.status}). Restart the Next.js dev server and confirm app/api/trading/chart/route.ts exists.`);
+    }
+    throw new Error('Chart API returned an invalid response. Please restart the dev server and try again.');
+  }
+}
+
 type Stats = { price: number; change: number; high: number; low: number; volume: number; rsi: number | null; ema20: number | null; ema50: number | null; trend: 'Bullish' | 'Bearish' | 'Sideways'; atr: number };
 
 export default function TradingCandlestickChart({ market, symbol, timeframe, setup = null }: Props) {
@@ -36,7 +49,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       setLoading(true); setError('');
       try {
         const response = await fetch('/api/trading/chart?market=' + encodeURIComponent(market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe), { cache: 'no-store', signal: controller.signal });
-        const data = await response.json();
+        const data = await readApiPayload(response);
         if (!response.ok) throw new Error(data.error || 'Chart data is unavailable.');
         const nextCandles: Candle[] = data.candles || [];
         setCandles(nextCandles); setSource(data.source || 'Public market data');
