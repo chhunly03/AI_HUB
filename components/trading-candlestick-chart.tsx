@@ -229,58 +229,72 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     if (market !== 'crypto' || !/^[A-Z0-9]{5,20}$/.test(symbol) ||
         !(symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH') || symbol === 'BTCUSD')) return;
     const interval = timeframe === '1d' ? '1d' : timeframe === '1w' ? '1w' : timeframe;
-    let socket: WebSocket | null = null;
-    let reconnectTimer: number | null = null;
-    let reconnectDelay = 1000;
+    const streamSymbol = symbol.toUpperCase() === 'BTCUSD' ? 'BTCUSDT' : symbol.toUpperCase();
+    let source: EventSource | null = null;
+    let fallback: WebSocket | null = null;
+    let retryTimer: number | null = null;
     let disposed = false;
-    const streamSymbol = symbol.toUpperCase() === 'BTCUSD' ? 'BTCUSDT' : symbol;
-    const streamUrl = 'wss://stream.binance.com:9443/ws/' + streamSymbol.toLowerCase() + '@kline_' + interval;
-    const connect = () => {
-      if (disposed) return;
-      try {
-        socket = new WebSocket(streamUrl);
-        socket.onopen = () => { reconnectDelay = 1000; setSource('Binance live WebSocket · ' + timeframe); };
-        socket.onmessage = event => {
-          try {
-            const payload = JSON.parse(String(event.data));
-            const k = payload?.k;
-            if (!k) return;
-            const candle: Candle = {
-              time: Math.floor(Number(k.t) / 1000),
-              open: Number(k.o), high: Number(k.h), low: Number(k.l),
-              close: Number(k.c), volume: Number(k.v)
-            };
-            if (![candle.time,candle.open,candle.high,candle.low,candle.close,candle.volume].every(Number.isFinite)) return;
-            setCandles(previous => {
-              const next = previous.filter(item => item.time !== candle.time);
-              next.push(candle);
-              next.sort((a,b) => a.time-b.time);
-              return next.slice(-120);
-            });
-            setLiveQuote({ price: candle.close, source: 'Binance live WebSocket', asOf: new Date().toISOString() });
-            setDataAsOf(candle.time);
-            setLastUpdated(Date.now());
-            setError('');
-          } catch { /* Ignore malformed stream messages and keep the last valid candle. */ }
-        };
-        socket.onerror = () => socket?.close();
-        socket.onclose = () => {
-          if (disposed) return;
-          reconnectTimer = window.setTimeout(connect, reconnectDelay);
-          reconnectDelay = Math.min(reconnectDelay * 2, 30000);
-        };
-      } catch {
-        if (!disposed) {
-          reconnectTimer = window.setTimeout(connect, reconnectDelay);
-          reconnectDelay = Math.min(reconnectDelay * 2, 30000);
-        }
-      }
+    let retryDelay = 1500;
+    const applyCandle = (candle: Candle, label: string) => {
+      if (![candle.time,candle.open,candle.high,candle.low,candle.close,candle.volume ?? 0].every(Number.isFinite)) return;
+      setCandles(previous => {
+        const next = previous.filter(item => item.time !== candle.time);
+        next.push(candle);
+        next.sort((a,b) => a.time-b.time);
+        return next.slice(-120);
+      });
+      setLiveQuote({ price: candle.close, source: label, asOf: new Date().toISOString() });
+      setDataAsOf(candle.time);
+      setLastUpdated(Date.now());
+      setError('');
     };
-    connect();
+    const connectDirectFallback = () => {
+      if (disposed || fallback) return;
+      try {
+        fallback = new WebSocket('wss://stream.binance.com:9443/ws/' + streamSymbol.toLowerCase() + '@kline_' + interval);
+        fallback.onopen = () => setSource('Binance direct fallback · Kafka unavailable');
+        fallback.onmessage = event => {
+          try {
+            const k = JSON.parse(String(event.data))?.k;
+            if (k) applyCandle({ time: Math.floor(Number(k.t)/1000), open: Number(k.o), high: Number(k.h), low: Number(k.l), close: Number(k.c), volume: Number(k.v) }, 'Binance direct fallback');
+          } catch { /* Ignore malformed exchange messages. */ }
+        };
+        fallback.onerror = () => fallback?.close();
+        fallback.onclose = () => { fallback = null; };
+      } catch { fallback = null; }
+    };
+    const connectKafka = () => {
+      if (disposed) return;
+      source?.close();
+      source = new EventSource('/api/trading/stream?symbol=' + encodeURIComponent(streamSymbol) + '&timeframe=' + encodeURIComponent(interval));
+      source.addEventListener('connected', () => {
+        retryDelay = 1500;
+        fallback?.close();
+        fallback = null;
+        setSource('Kafka · Binance live stream · ' + timeframe);
+      });
+      source.addEventListener('candle', event => {
+        try {
+          const item = JSON.parse((event as MessageEvent).data);
+          if (item?.candle) applyCandle(item.candle, 'Kafka · Binance live stream');
+        } catch { /* Ignore malformed Kafka events. */ }
+      });
+      source.onerror = () => {
+        source?.close();
+        source = null;
+        if (!disposed) {
+          connectDirectFallback();
+          retryTimer = window.setTimeout(connectKafka, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 15000);
+        }
+      };
+    };
+    connectKafka();
     return () => {
       disposed = true;
-      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
-      socket?.close();
+      source?.close();
+      fallback?.close();
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
   }, [market, symbol, timeframe]);
 
