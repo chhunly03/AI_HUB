@@ -42,7 +42,7 @@ The `/trading` workspace provides a ChatGPT-style multi-turn conversation. It su
 
 The analyst is educational only. It does not connect to brokers, execute trades or guarantee returns.
 
-## Development and checks
+## Future Trade Zones (Module 21)\n\nA first implementation slice is available at `/future-trade-zones`. It uses a separate FastAPI analysis engine (`ai-service/`), the existing public candle adapter, and the `supabase/future_trade_zones.sql` migration. Set `FUTURE_ZONES_AI_URL` to the private FastAPI service URL. See [Module 21 documentation](docs/future-trade-zones.md) for setup, current coverage and remaining integration work. This is analysis-only; it does not execute trades.\n\n## Development and checks
 
 - Node.js 22 or newer.
 - `npm install`
