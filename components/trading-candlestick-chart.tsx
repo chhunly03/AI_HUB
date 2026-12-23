@@ -60,7 +60,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       } finally { if (!controller.signal.aborted) setLoading(false); }
     }
     void load();
-    return () => controller.abort();
+    const refresh = window.setInterval(() => { if (!controller.signal.aborted) void load(); }, 30_000);
+    return () => { window.clearInterval(refresh); controller.abort(); };
   }, [market, symbol, timeframe, setup]);
 
   const stats = useMemo<Stats | null>(() => {
