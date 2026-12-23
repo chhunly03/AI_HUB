@@ -188,5 +188,6 @@ export async function GET(request: Request) {
       }
     } catch { /* The candle close remains available when ticker access is unavailable. */ }
   }
-  return NextResponse.json({ candles, source, symbol, timeframe, asOf: new Date().toISOString(), liveQuote });
+  const normalizedCandles = [...new Map(candles.map(c => [c.time, c])).values()].sort((a,b) => a.time-b.time);
+  return NextResponse.json({ candles: normalizedCandles, candleCount: normalizedCandles.length, source, symbol, timeframe, asOf: new Date().toISOString(), liveQuote });
 }
