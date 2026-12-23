@@ -425,3 +425,9 @@ html[data-theme="dark"] .admin-success{background:#173526;color:#9de1b6}
 .billing-portal-action button:disabled{opacity:.6;cursor:wait}
 .billing-inline-error{margin:8px 0 0}
 @media(max-width:760px){.image-studio-workspace{grid-template-columns:1fr}.billing-portal-action{align-items:flex-start;flex-direction:column}}
+
+/* Chat attachments */
+.chat-attach{display:inline-flex;align-items:center;gap:5px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft);color:var(--purple);font:700 11px 'DM Sans',sans-serif;cursor:pointer;white-space:nowrap}
+.chat-attach:hover{border-color:#b7a7f3}
+.chat-attach input{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;clip-path:inset(50%)}
+@media(max-width:560px){.chat-composer>div{flex-wrap:wrap}.chat-composer small{order:3;width:100%}}
