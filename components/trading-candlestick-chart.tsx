@@ -551,12 +551,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       <button type="button" onClick={() => setSignalToast(null)} aria-label="Dismiss alert">×</button>
     </div>}
     <div className="professional-prediction-card">
-      <div className="professional-prediction-heading"><span>✦ AI MARKET OUTLOOK</span><b className={prediction?.bias || 'neutral'}>{prediction ? prediction.bias.toUpperCase() : 'COLLECTING DATA'}</b></div>
-      {prediction ? <>
-        <strong className="professional-prediction-range">{priceLabel(prediction.lower)} – {priceLabel(prediction.upper)}</strong>
-        <small>Indicative range for the {prediction.horizon}; reference close {priceLabel(prediction.reference)}. This is a scenario estimate, not a guaranteed target.</small>
-        <div className="professional-prediction-evidence">{prediction.evidence.map(item=><span key={item}>{item}</span>)}</div>
-      </> : <small>At least 20 valid candles are required to calculate a basic technical outlook.</small>}
+      <div className="professional-prediction-heading"><span>✦ AI MARKET OUTLOOK</span><b className="neutral">VALIDATED MODEL ONLY</b></div>
+      <small>The old local EMA/RSI heuristic projection has been removed. See Predictive Market Intelligence below for independently validated forecast horizons. No connected synthetic price path is displayed.</small>
     </div>
     <div className="professional-forecast-panel">
       <div className="professional-forecast-header"><div><strong>✦ PREDICTIVE MARKET INTELLIGENCE</strong><small>Ridge OHLCV model · chronological walk-forward validation</small></div><span>{forecastLoading ? 'UPDATING' : forecastData?.status || 'WAITING'}</span></div>
