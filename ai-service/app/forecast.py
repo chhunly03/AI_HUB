@@ -141,6 +141,10 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
         if target_seconds < seconds:
             output.append({"horizon": name, "status": "UNSUPPORTED_RESOLUTION", "message": "Selected candle timeframe is coarser than this forecast horizon."})
             continue\n        steps = max(1, round(target_seconds/seconds))
+        # Require enough history for both matured training labels and a chronological holdout.
+        if len(bars) < 2*steps + 120:
+            output.append({"horizon": name, "status": "INSUFFICIENT_DATA", "required_candles": 2*steps+120, "available_candles": len(bars)})
+            continue
         # Supervised samples only enter training after their forward label has matured.
         samples = list(range(60, len(bars)-steps))
         if len(samples) < 80:
@@ -165,8 +169,9 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
         if len(train_rows) < 30: continue
         predicted_return = max(-0.25,min(0.25,_fit_predict(train_rows,train_labels,_features(bars,len(bars)-1))))
         residuals = [item[0] for item in validation_predictions]
-        if len(residuals) < 20:
-            residuals = [y-_fit_predict(train_rows,train_labels,row) for row,y in zip(train_rows,train_labels)]
+        if len(validation_predictions) < 20:
+            output.append({"horizon": name, "status": "INSUFFICIENT_VALIDATION", "validation_samples": len(validation_predictions), "message": "Not enough chronological out-of-sample predictions to estimate an uncertainty range."})
+            continue
         residuals.sort()
         def quantile(q: float) -> float:
             if not residuals: return 0.0
