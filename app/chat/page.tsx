@@ -25,6 +25,8 @@ export default function ChatWorkspacePage() {
   const [error, setError] = useState('');
   const [activeId, setActiveId] = useState('');
   const [cloudStatus, setCloudStatus] = useState('Checking cloud sync…');
+  const [isSignedIn, setIsSignedIn] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
   const [listening, setListening] = useState(false);
   const [speechLanguage, setSpeechLanguage] = useState('en-US');
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -33,30 +35,37 @@ export default function ChatWorkspacePage() {
   useEffect(() => {
     let active = true;
     async function loadChats() {
-      let local: SavedChat[] = [];
       try {
-        const saved = JSON.parse(localStorage.getItem('sparktools-chats') || '[]');
-        if (Array.isArray(saved)) local = saved;
-      } catch { local = []; }
-      try {
-        const response = await fetch('/api/chat/history', { cache: 'no-store' });
-        if (response.ok) {
+        const authResponse = await fetch('/api/auth/me', { cache: 'no-store' });
+        const authData = await authResponse.json().catch(() => ({}));
+        if (authData.user) {
+          if (active) setIsSignedIn(true);
+          const response = await fetch('/api/chat/history', { cache: 'no-store' });
+          if (!response.ok) throw new Error('Cloud history is not ready. Apply the cloud chat migration in Supabase.');
           const data = await response.json();
           const cloud = Array.isArray(data.chats) ? data.chats.map((chat: any) => ({
             id: chat.id, title: chat.title, messages: chat.messages, updatedAt: chat.updated_at
           })) : [];
           if (active) {
             setHistory(cloud);
-            localStorage.setItem('sparktools-chats', JSON.stringify(cloud));
+            localStorage.removeItem('sparktools-chats');
             setCloudStatus('Cloud sync on');
           }
-        } else if (response.status === 401) {
-          if (active) { setHistory(local); setCloudStatus('Sign in to sync across devices'); }
         } else {
-          if (active) { setHistory(local); setCloudStatus('Cloud sync setup needed'); }
+          const saved = JSON.parse(localStorage.getItem('sparktools-chats') || '[]');
+          if (active) {
+            setIsSignedIn(false);
+            setHistory(Array.isArray(saved) ? saved : []);
+            setCloudStatus('Sign in to sync across devices');
+          }
         }
-      } catch {
-        if (active) { setHistory(local); setCloudStatus('Offline · saved on this device'); }
+      } catch (error) {
+        if (active) {
+          setHistory([]);
+          setCloudStatus(error instanceof Error ? error.message : 'Cloud sync unavailable');
+        }
+      } finally {
+        if (active) setAuthReady(true);
       }
     }
     void loadChats();
@@ -72,7 +81,11 @@ export default function ChatWorkspacePage() {
     const nextHistory: SavedChat[] = [{ id: nextId, title: first.slice(0, 54), messages: nextMessages, updatedAt: savedAt }, ...history.filter(chat => chat.id !== nextId)].slice(0, 50);
     setActiveId(nextId);
     setHistory(nextHistory);
-    localStorage.setItem('sparktools-chats', JSON.stringify(nextHistory));
+    if (!isSignedIn) {
+      localStorage.setItem('sparktools-chats', JSON.stringify(nextHistory));
+      setCloudStatus('Saved on this device · sign in to sync');
+      return;
+    }
     try {
       const response = await fetch('/api/chat/history', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -80,14 +93,14 @@ export default function ChatWorkspacePage() {
         cache: 'no-store'
       });
       if (response.ok) setCloudStatus('Cloud sync on');
-      else if (response.status === 401) setCloudStatus('Sign in to sync across devices');
-      else setCloudStatus('Saved on this device · cloud sync unavailable');
-    } catch { setCloudStatus('Offline · saved on this device'); }
+      else setCloudStatus('Cloud sync unavailable · retry after setup');
+    } catch { setCloudStatus('Offline · cloud sync will retry later'); }
   }
 
   async function send() {
     const prompt = input.trim();
     if (!prompt || busy) return;
+    if (!authReady) { setError('Please wait while your chat history loads.'); return; }
     const nextMessages = [...messages, { role: 'user' as const, content: prompt }];
     setMessages(nextMessages);
     setInput('');
@@ -175,13 +188,16 @@ export default function ChatWorkspacePage() {
   async function deleteChat(id: string) {
     const next = history.filter(chat => chat.id !== id);
     setHistory(next);
-    localStorage.setItem('sparktools-chats', JSON.stringify(next));
+    if (!isSignedIn) {
+      localStorage.setItem('sparktools-chats', JSON.stringify(next));
+    } else {
+      try {
+        const response = await fetch(`/api/chat/history?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (response.ok) setCloudStatus('Cloud sync on');
+        else setCloudStatus('Cloud delete unavailable · try again');
+      } catch { setCloudStatus('Offline · cloud delete will retry'); }
+    }
     if (activeId === id) newChat();
-    try {
-      const response = await fetch(`/api/chat/history?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (response.ok) setCloudStatus('Cloud sync on');
-      else if (response.status !== 401) setCloudStatus('Local copy deleted · cloud delete unavailable');
-    } catch { setCloudStatus('Offline · local copy deleted'); }
   }
 
   return <main className="chat-page">
@@ -192,7 +208,7 @@ export default function ChatWorkspacePage() {
         <div className="chat-transcript">{messages.length === 0 ? <div className="chat-welcome"><span>✦</span><h2>What can I help you with?</h2><p>Start a conversation. Ask follow-up questions to keep exploring.</p><div className="chat-suggestions">{['Help me plan a project','Explain a difficult topic','Improve this piece of writing'].map(value => <button key={value} onClick={() => setInput(value)}>{value} ↗</button>)}</div></div> : messages.map((message,index) => <article className={'chat-message ' + message.role} key={index}><b>{message.role === 'user' ? 'You' : 'SparkTools AI'}</b><p>{message.content}</p></article>)}
           {busy && <div className="chat-thinking"><span className="dashboard-loader"/>Thinking…</div>}<div ref={endRef}/></div>
         {error && <p className="dashboard-error" role="alert">{error}</p>}
-        <div className="chat-composer"><textarea value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); } }} placeholder="Message SparkTools AI…" maxLength={12000} disabled={busy}/><div><label className="chat-attach">＋ Attach text file<input type="file" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv" onChange={event => void attachTextFile(event)} disabled={busy}/></label><select className="chat-speech-language" aria-label="Voice input language" value={speechLanguage} onChange={event => setSpeechLanguage(event.target.value)} disabled={listening}><option value="en-US">English voice</option><option value="km-KH">Khmer voice</option></select><button className="chat-voice" onClick={toggleVoiceInput} disabled={busy}>{listening ? 'Stop recording ■' : 'Voice input 🎙'}</button><small>Enter to send · Shift + Enter for a new line</small><button onClick={() => void send()} disabled={busy || !input.trim()}>{busy ? 'Thinking…' : 'Send message ↑'}</button></div></div>
+        <div className="chat-composer"><textarea value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); } }} placeholder="Message SparkTools AI…" maxLength={12000} disabled={busy || !authReady}/><div><label className="chat-attach">＋ Attach text file<input type="file" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv" onChange={event => void attachTextFile(event)} disabled={busy}/></label><select className="chat-speech-language" aria-label="Voice input language" value={speechLanguage} onChange={event => setSpeechLanguage(event.target.value)} disabled={listening}><option value="en-US">English voice</option><option value="km-KH">Khmer voice</option></select><button className="chat-voice" onClick={toggleVoiceInput} disabled={busy}>{listening ? 'Stop recording ■' : 'Voice input 🎙'}</button><small>Enter to send · Shift + Enter for a new line</small><button onClick={() => void send()} disabled={busy || !authReady || !input.trim()}>{busy ? 'Thinking…' : 'Send message ↑'}</button></div></div>
         <p className="chat-disclosure">Privacy notice: Prompts sent here are also sent to the site administrator via Telegram, as disclosed on the AI studio. Do not include passwords, payment details or sensitive personal information.</p>
       </section>
     </div>
