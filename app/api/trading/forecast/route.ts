@@ -25,14 +25,16 @@ export async function GET(request: Request) {
     if (!chartResponse.ok || !Array.isArray(chartData.candles)) {
       return NextResponse.json({ error: chartData.error || 'Could not retrieve historical OHLCV candles.' }, { status: 502 });
     }
+    if (chartData.candles.length < 350) return NextResponse.json({ status: 'INSUFFICIENT_DATA', symbol, timeframe, candle_source: chartData.source, candle_count: chartData.candles.length, message: 'At least 350 verified candles are required. No forecast was generated.' });
+    if (market === 'crypto' && !String(chartData.source || '').startsWith('Binance')) return NextResponse.json({ status: 'SOURCE_FALLBACK', symbol, timeframe, candle_source: chartData.source, candle_count: chartData.candles.length, message: 'Binance historical candles are unavailable. Forecast withheld to avoid mixing exchanges.' });
     const response = await fetch(base + '/v1/forecast', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ symbol, timeframe, candles: chartData.candles }),
-      cache: 'no-store', signal: AbortSignal.timeout(25000)
+      cache: 'no-store', signal: AbortSignal.timeout(55000)
     });
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) return NextResponse.json({ error: data.detail || data.error || 'Forecast engine failed.' }, { status: response.status });
-    return NextResponse.json({ ...data, candle_source: chartData.source, candle_count: chartData.candles.length });
+    return NextResponse.json({ ...data, candle_source: chartData.source, candle_count: chartData.candles.length, chart_as_of: chartData.asOf });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Predictive engine unavailable.';
     return NextResponse.json({ error: message }, { status: 502 });
