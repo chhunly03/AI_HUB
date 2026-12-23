@@ -44,6 +44,10 @@ export default function TradingAnalystPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [historyReady, setHistoryReady] = useState(false);
+  const [automaticAnalysis, setAutomaticAnalysis] = useState<Message | null>(null);
+  const [automaticAnalysisLoading, setAutomaticAnalysisLoading] = useState(false);
+  const [automaticAnalysisError, setAutomaticAnalysisError] = useState('');
+  const automaticAnalysisKey = useRef('');
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const activeConversation = useMemo(() => conversations.find(item => item.id === activeId) || null, [conversations, activeId]);
@@ -79,6 +83,48 @@ export default function TradingAnalystPage() {
     if (!historyReady) return;
     localStorage.setItem('sparktools-trading-chats', JSON.stringify(conversations));
   }, [conversations, historyReady]);
+
+  useEffect(() => {
+    if (!historyReady || !symbol.trim()) return;
+    const key = market + ':' + symbol.trim().toUpperCase() + ':' + timeframe;
+    if (automaticAnalysisKey.current === key) return;
+    automaticAnalysisKey.current = key;
+    const controller = new AbortController();
+    setAutomaticAnalysis(null);
+    setAutomaticAnalysisError('');
+    setAutomaticAnalysisLoading(true);
+    async function analyzeSelectedMarket() {
+      try {
+        const response = await fetch('/api/trading/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            market, symbol, timeframe,
+            question: 'Automatically analyze the latest verified candles for the selected market and timeframe. Give a concise BUY, SELL or WAIT assessment. Explain trend, momentum, volume, confirmation, invalidation and risk. If evidence is mixed or data is unavailable, choose WAIT. Do not invent price levels or probabilities.',
+            history: []
+          }),
+          cache: 'no-store',
+          signal: controller.signal
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Automatic market analysis is unavailable.');
+        if (!controller.signal.aborted) {
+          setAutomaticAnalysis({
+            id: crypto.randomUUID(), role: 'assistant',
+            content: typeof data.answer === 'string' ? data.answer : 'Analysis returned no explanation.',
+            createdAt: new Date().toISOString(), flow: data.flow,
+            quote: data.quote || null, setup: data.setup || undefined
+          });
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setAutomaticAnalysisError(error instanceof Error ? error.message : 'Automatic market analysis failed.');
+      } finally {
+        if (!controller.signal.aborted) setAutomaticAnalysisLoading(false);
+      }
+    }
+    void analyzeSelectedMarket();
+    return () => controller.abort();
+  }, [historyReady, market, symbol, timeframe]);
 
   useEffect(() => {
     if (historyReady && activeConversation) {
@@ -200,6 +246,13 @@ export default function TradingAnalystPage() {
           <section className="trading-live-chat">
             <div className="trading-live-chat-heading"><div><p className="eyebrow">LIVE AI CHAT</p><strong>Trading assistant</strong></div><span className={busy ? 'busy' : 'online'}>{busy ? 'Thinking' : '● Ready'}</span></div>
             <div className="trading-messages" aria-live="polite">
+          <section className="trading-auto-analysis-panel" aria-live="polite">
+            <div className="trading-auto-analysis-heading"><div><p className="eyebrow">✦ AUTOMATIC AI MARKET ANALYSIS</p><strong>{symbol.toUpperCase()} · {timeframe.toUpperCase()}</strong></div><span className={automaticAnalysisLoading ? 'loading' : automaticAnalysis?.setup?.bias || 'wait'}>{automaticAnalysisLoading ? 'ANALYZING' : automaticAnalysis?.setup?.bias ? automaticAnalysis.setup.bias.toUpperCase() : automaticAnalysisError ? 'UNAVAILABLE' : 'WAIT'}</span></div>
+            {automaticAnalysisLoading && <p>Checking fresh candles, trend, momentum and risk conditions…</p>}
+            {automaticAnalysisError && <p className="trading-auto-analysis-error">{automaticAnalysisError}</p>}
+            {automaticAnalysis && <><pre>{automaticAnalysis.content}</pre>{automaticAnalysis.setup && <small>Entry: {automaticAnalysis.setup.entry === null ? '—' : automaticAnalysis.setup.entry} · Stop: {automaticAnalysis.setup.stopLoss === null ? '—' : automaticAnalysis.setup.stopLoss} · Target: {automaticAnalysis.setup.takeProfit === null ? '—' : automaticAnalysis.setup.takeProfit}</small>}</>}
+          </section>
+
           {!messages.length && <div className="trading-chat-welcome"><span>✦</span><h2>What would you like to understand?</h2><p>Ask about a symbol, market move, trading setup or risk. The analyst checks an available public quote and keeps your previous messages in context.</p><div className="trading-prompt-grid">{starters.map(item => <button key={item} onClick={() => void sendMessage(item)}>{item}</button>)}</div></div>}
           {messages.map(message => <article className={'trading-message ' + message.role} key={message.id}>
             <div className="trading-message-avatar">{message.role === 'assistant' ? '✦' : 'You'}</div>
@@ -221,7 +274,7 @@ export default function TradingAnalystPage() {
         </form>
           </section>
           <div className="trading-chart-column">
-            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} setup={latestSetup} />
+            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} setup={automaticAnalysis?.setup || latestSetup} />
           </div>
         </div>
       </section>
