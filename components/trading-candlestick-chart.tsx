@@ -217,8 +217,66 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       }
     }
     void load();
-    const refresh = window.setInterval(() => { if (!controller.signal.aborted) void load(); }, 30_000);
+    const refresh = window.setInterval(() => { if (!controller.signal.aborted) void load(); }, market === 'crypto' ? 120_000 : 30_000);
     return () => { window.clearInterval(refresh); controller.abort(); };
+  }, [market, symbol, timeframe]);
+
+  useEffect(() => {
+    if (market !== 'crypto' || !/^[A-Z0-9]{5,20}$/.test(symbol) ||
+        !(symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH'))) return;
+    const interval = timeframe === '1d' ? '1d' : timeframe === '1w' ? '1w' : timeframe;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let reconnectDelay = 1000;
+    let disposed = false;
+    const streamUrl = 'wss://stream.binance.com:9443/ws/' + symbol.toLowerCase() + '@kline_' + interval;
+    const connect = () => {
+      if (disposed) return;
+      try {
+        socket = new WebSocket(streamUrl);
+        socket.onopen = () => { reconnectDelay = 1000; setSource('Binance live WebSocket · ' + timeframe); };
+        socket.onmessage = event => {
+          try {
+            const payload = JSON.parse(String(event.data));
+            const k = payload?.k;
+            if (!k) return;
+            const candle: Candle = {
+              time: Math.floor(Number(k.t) / 1000),
+              open: Number(k.o), high: Number(k.h), low: Number(k.l),
+              close: Number(k.c), volume: Number(k.v)
+            };
+            if (![candle.time,candle.open,candle.high,candle.low,candle.close,candle.volume].every(Number.isFinite)) return;
+            setCandles(previous => {
+              const next = previous.filter(item => item.time !== candle.time);
+              next.push(candle);
+              next.sort((a,b) => a.time-b.time);
+              return next.slice(-120);
+            });
+            setLiveQuote({ price: candle.close, source: 'Binance live WebSocket', asOf: new Date().toISOString() });
+            setDataAsOf(candle.time);
+            setLastUpdated(Date.now());
+            setError('');
+          } catch { /* Ignore malformed stream messages and keep the last valid candle. */ }
+        };
+        socket.onerror = () => socket?.close();
+        socket.onclose = () => {
+          if (disposed) return;
+          reconnectTimer = window.setTimeout(connect, reconnectDelay);
+          reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+        };
+      } catch {
+        if (!disposed) {
+          reconnectTimer = window.setTimeout(connect, reconnectDelay);
+          reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+        }
+      }
+    };
+    connect();
+    return () => {
+      disposed = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      socket?.close();
+    };
   }, [market, symbol, timeframe]);
 
   useEffect(() => {
