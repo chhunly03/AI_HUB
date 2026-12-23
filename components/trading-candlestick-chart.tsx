@@ -491,7 +491,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       shortPath[0].time > lastActual.time &&
       shortPath.every((point,index) => index === 0 || point.time > shortPath[index-1].time);
     if (forecastIsAhead && chartRef.current && chartLibRef.current?.LineSeries) {
-      const pathSeries = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a78bfa', lineWidth: 3, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: true, title: 'AI 5m SCENARIO' });
+      const pathSeries = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a78bfa', lineWidth: 3, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: true, title: 'AI ' + timeframe.toUpperCase() + ' SCENARIO' });
       const pathData = [
         { time: lastActual.time as any, value: lastActual.close },
         ...shortPath.map(point => ({ time: point.time as any, value: point.predicted_mid })),
