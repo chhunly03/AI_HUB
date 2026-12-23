@@ -67,7 +67,7 @@ async def market_stream(symbol: str = Query(min_length=3, max_length=20), timefr
     normalized = symbol.strip().upper()
     if normalized == "BTCUSD":
         normalized = "BTCUSDT"
-    if not normalized.isalnum() or timeframe not in {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "1d"}:
+    if not normalized.isalnum() or timeframe not in {"1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"}:
         raise HTTPException(status_code=400, detail="Unsupported market symbol or timeframe.")
     bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS")
     if not bootstrap:
