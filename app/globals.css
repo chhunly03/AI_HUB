@@ -716,3 +716,11 @@ html[data-theme="dark"] .trading-chart-panel{background:var(--surface)}
 .trading-ai-setup-levels b.buy{color:#5ce2a2}
 .trading-ai-setup-levels b.sell{color:#ff818d}
 @media(max-width:560px){.trading-ai-setup-levels{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Analyst-first trading workspace: chat above the technical chart at every breakpoint. */
+.trading-terminal-body{display:grid;grid-template-columns:minmax(0,1fr)!important;align-items:start;min-height:0!important}
+.trading-live-chat{min-height:0!important}
+.trading-live-chat .trading-messages{max-height:640px}
+.trading-chart-column{border:0!important;border-top:1px solid var(--line);min-width:0}
+.trading-chart-terminal{margin:0!important;border-radius:0 0 14px 14px}
+.trading-fibonacci-overlay text{font-family:Arial,sans-serif;paint-order:stroke;stroke:#11131a;stroke-width:2px;stroke-linejoin:round}
