@@ -32,3 +32,13 @@ jobs:
         run: npm run typecheck
       - name: Build Next.js app
         run: npm run build
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install AI service dependencies
+        run: pip install -r requirements.txt
+        working-directory: ai-service
+      - name: Test AI zone engine
+        run: pytest -q
+        working-directory: ai-service
