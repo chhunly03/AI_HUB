@@ -49,6 +49,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const hasSetDataRef = useRef(false);
   const lastCandleTimeRef = useRef<number | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
+  const candlesRef = useRef<Candle[]>([]);
+  candlesRef.current = candles;
   const [source, setSource] = useState('');
   const [dataAsOf, setDataAsOf] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -114,6 +116,14 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       chartLibRef.current = lib;
       candleSeriesRef.current = candleSeries;
       volumeSeriesRef.current = volumeSeries;
+      const currentCandles = candlesRef.current;
+      if (currentCandles.length) {
+        candleSeries.setData(currentCandles.map(c => ({ time: c.time as any, open: c.open, high: c.high, low: c.low, close: c.close })));
+        volumeSeries.setData(currentCandles.map(c => ({ time: c.time as any, value: c.volume || 0, color: c.close >= c.open ? 'rgba(22,163,106,.42)' : 'rgba(225,77,90,.42)' })));
+        lastCandleTimeRef.current = currentCandles[currentCandles.length - 1].time;
+        hasSetDataRef.current = true;
+        chart.timeScale().fitContent();
+      }
 
       hasSetDataRef.current = false;
       lastCandleTimeRef.current = null;
