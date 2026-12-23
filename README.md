@@ -10,9 +10,9 @@ SparkTools AI is a Next.js AI workspace for students, creators and businesses.
 - Conversational Global Trading Analyst for crypto, worldwide stocks, forex, commodities, global indices and ETFs, with multi-turn context and Binance / Yahoo Finance quote snapshots.
 - Prompt library and signed-in dashboard with saved generations, favorites and folders.
 - Custom user registration and login with secure HTTP-only sessions.
-- Paddle checkout and customer billing portal (when Paddle is configured).
+- Free access to the available AI tools; no paid plans, checkout or subscription billing.
 
-The website has no admin dashboard, admin-only routes, admin account allowlist, manual payment-review pages, or Telegram payment-approval webhook. User prompts are not forwarded to an administrator or Telegram chat.
+The website has no admin dashboard, admin-only routes, admin account allowlist, payment pages, checkout, subscription billing, manual payment-review pages, or Telegram payment-approval webhook. User prompts are not forwarded to an administrator or Telegram chat.
 
 ## Environment variables
 
@@ -26,10 +26,6 @@ Configure server-side values in Vercel Project Settings → Environment Variable
 - `SUPABASE_SERVICE_ROLE_KEY`: server-only Supabase service-role key; never expose it to the browser.
 - `NEXT_PUBLIC_SUPABASE_URL`: Supabase project URL used by browser-side integrations.
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`: Supabase public anon key where browser-side Supabase access is needed.
-- `BILLING_PROVIDER`: set to `paddle` when enabling Paddle billing.
-- `PADDLE_ENVIRONMENT`: `sandbox` or `production`.
-- `PADDLE_API_KEY`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRO_PRICE_ID`, `PADDLE_BUSINESS_PRICE_ID`: Paddle configuration.
-
 Never expose service-role keys, Paddle secrets, or Gemini keys in browser code or commit them to Git.
 
 ## User accounts and saved history
