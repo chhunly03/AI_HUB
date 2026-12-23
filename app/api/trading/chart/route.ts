@@ -115,7 +115,22 @@ async function fetchYahoo(market: Market, symbol: string, timeframe: string): Pr
         low: Number(quote.low?.[index]), close: Number(quote.close?.[index]),
         volume: Number(quote.volume?.[index])
       })).filter(c => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) && c.open > 0 && c.high > 0 && c.low > 0 && c.close > 0);
-      if (candles.length) return candles.slice(-120);
+      if (candles.length) {
+        if (timeframe === '4h') {
+          const buckets = new Map<number, Candle[]>();
+          for (const candle of candles) {
+            const bucket = Math.floor(candle.time / 14400) * 14400;
+            buckets.set(bucket, [...(buckets.get(bucket) || []), candle]);
+          }
+          const aggregated = [...buckets.entries()].filter(([, rows]) => rows.length === 4).map(([time, rows]) => ({
+            time, open: rows[0].open, high: Math.max(...rows.map(x => x.high)),
+            low: Math.min(...rows.map(x => x.low)), close: rows[rows.length - 1].close,
+            volume: rows.reduce((sum, x) => sum + (x.volume || 0), 0)
+          }));
+          return aggregated.slice(-120);
+        }
+        return candles.slice(-120);
+      }
     } catch { /* Try the alternate Yahoo chart host. */ }
   }
   return null;
