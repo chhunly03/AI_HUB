@@ -31,8 +31,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [side, setSide] = useState<'long' | 'short'>('long');
 
   useEffect(() => {
-    if (!setup) return;
-    if (setup.bias === 'wait' || setup.entry === null || setup.takeProfit === null || setup.stopLoss === null) {
+    if (!setup || setup.bias === 'wait' || setup.entry === null || setup.takeProfit === null || setup.stopLoss === null) {
       setEntry(''); setTakeProfit(''); setStopLoss('');
       return;
     }
@@ -61,12 +60,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
           });
           const atr = ranges.reduce((sum, value) => sum + value, 0) / Math.max(1, ranges.length);
           const unit = atr || last.close * 0.005;
-          if (!setup) {
-            setSide('long');
-            setEntry(last.close.toString());
-            setTakeProfit((last.close + unit * 2).toString());
-            setStopLoss((last.close - unit).toString());
-          }
+
         }
       } catch (e) {
         if (!controller.signal.aborted) { setCandles([]); setError(e instanceof Error ? e.message : 'Chart data is unavailable.'); }
@@ -176,16 +170,6 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       <div className="trading-ai-setup-title"><span>✦ AI TRADE ANALYSIS</span><strong className={setup?.bias === 'long' ? 'buy' : setup?.bias === 'short' ? 'sell' : 'wait'}>{setup ? setup.bias.toUpperCase() : 'AWAITING ANALYSIS'}</strong></div>
       <p>{setup?.rationale || 'Send a message to the AI analyst to generate a market-specific setup. Its entry, take-profit and stop-loss levels will appear here and on the chart.'}</p>
       {setup && setup.bias !== 'wait' && setup.entry !== null && setup.takeProfit !== null && setup.stopLoss !== null && <div className="trading-ai-setup-levels"><span>ENTRY <b>{priceLabel(setup.entry)}</b></span><span>TAKE PROFIT <b className="buy">{priceLabel(setup.takeProfit)}</b></span><span>STOP LOSS <b className="sell">{priceLabel(setup.stopLoss)}</b></span><span>R:R <b>1:{setup.riskReward ?? 2}</b></span></div>}
-    </div>
-    <div className="trading-position-toolbar">
-      <div><b>{setup ? 'AI ANALYSIS · ' + setup.bias.toUpperCase() : 'POSITION TOOL'}</b><small>{setup ? setup.rationale : 'Illustrative risk / reward map based on recent candle range'}</small></div>
-      <div className="trading-position-side"><button type="button" className={side === 'long' ? 'active long' : ''} onClick={() => setSide('long')}>LONG</button><button type="button" className={side === 'short' ? 'active short' : ''} onClick={() => setSide('short')}>SHORT</button></div>
-    </div>
-    <div className="trading-chart-levels trading-chart-levels-terminal">
-      <label>ENTRY <input inputMode="decimal" value={entry} onChange={e => setEntry(e.target.value)} placeholder="Entry"/></label>
-      <label>TAKE PROFIT <input inputMode="decimal" value={takeProfit} onChange={e => setTakeProfit(e.target.value)} placeholder="Target"/></label>
-      <label>STOP LOSS <input inputMode="decimal" value={stopLoss} onChange={e => setStopLoss(e.target.value)} placeholder="Stop"/></label>
-      <button type="button" onClick={() => { if (!stats) return; const unit = stats.atr || stats.price * .005; setEntry(stats.price.toString()); setTakeProfit((stats.price + (side === 'long' ? 2 : -2) * unit).toString()); setStopLoss((stats.price - (side === 'long' ? 1 : -1) * unit).toString()); }}>Reset example</button>
     </div>
     {loading ? <div className="trading-chart-state">Loading market candles…</div> : error ? <div className="trading-chart-state error">{error}</div> : chart ? <div className="trading-chart-scroll trading-chart-scroll-terminal"><svg viewBox={'0 0 ' + chart.width + ' ' + chart.height} role="img" aria-label={symbol + ' candlestick chart with bullish green and bearish red candles and illustrative risk reward position'}>
       {[0,1,2,3,4,5,6].map(i => { const value = chart.max - (chart.max - chart.min) * i / 6; const yy = chart.y(value); return <g key={i}><line x1={chart.left} x2={chart.width-chart.right} y1={yy} y2={yy} stroke="#64748b" opacity=".24" strokeDasharray="3 5"/><text x={chart.width-chart.right+10} y={yy+4} fill="#aab2c5" fontSize="12">{priceLabel(value)}</text></g>; })}
