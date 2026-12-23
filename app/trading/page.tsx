@@ -166,7 +166,7 @@ export default function TradingAnalystPage() {
   const selectedMarket = marketOptions.find(item => item.id === market)!;
 
   return <main className="trading-page">
-    <nav className="nav wrap feature-nav"><Link className="brand" href="/">✦ sparktools<span>.ai</span></Link><div className="feature-nav-actions"><Link href="/dashboard">Workspace</Link><Link href="/chat">AI chat</Link><Link href="/pricing">Plans</Link><ThemeToggle /></div></nav>
+    <nav className="nav wrap feature-nav"><Link className="brand" href="/">✦ sparktools<span>.ai</span></Link><div className="feature-nav-actions"><Link href="/dashboard">Workspace</Link><Link href="/future-trade-zones">Future Trade Zones</Link><Link href="/chat">AI chat</Link><Link href="/pricing">Plans</Link><ThemeToggle /></div></nav>
     <header className="trading-hero wrap">
       <p className="eyebrow">SPARKTOOLS AI · GLOBAL TRADING ANALYST</p>
       <h1>Your markets.<br/><span>One AI conversation.</span></h1>
