@@ -170,7 +170,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     };
   // Chart is created once per instrument/timeframe. Data is applied in a separate effect.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [market, symbol, timeframe]);
+  }, [market, symbol, timeframe, candles.length > 0]);
 
   useEffect(() => {
     if (!symbol.trim()) return;
