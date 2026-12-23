@@ -6,7 +6,7 @@ type Candle = { time: number; open: number; high: number; low: number; close: nu
 type TradeSetup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
 type Zone = { id: string; kind: string; lower: number; upper: number; status: string; score: number; evidence?: string[]; touches?: number; timeframe?: string; origin_time?: number };
 type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null };
-type ApiPayload = { error?: string; candles?: Candle[]; source?: string };
+type ApiPayload = { error?: string; candles?: Candle[]; source?: string; liveQuote?: { price: number; source: string; asOf: string } | null };
 type Drawing = { id: string; price: number; label: string; color: string };
 type Stats = { price: number; change: number; high: number; low: number; volume: number; rsi: number | null; ema20: number | null; ema50: number | null; trend: 'Bullish' | 'Bearish' | 'Sideways'; atr: number };
 
@@ -53,6 +53,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const candlesRef = useRef<Candle[]>([]);
   candlesRef.current = candles;
   const [source, setSource] = useState('');
+  const [liveQuote, setLiveQuote] = useState<{ price: number; source: string; asOf: string } | null>(null);
   const [dataAsOf, setDataAsOf] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -120,7 +121,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         layout: { background: { type: lib.ColorType.Solid, color: '#080D24' }, textColor: '#aab4ce', fontFamily: 'Inter, ui-sans-serif, system-ui', fontSize: 11 },
         grid: { vertLines: { color: 'rgba(148,163,184,.07)' }, horzLines: { color: 'rgba(148,163,184,.10)' } },
         rightPriceScale: { borderColor: 'rgba(148,163,184,.18)', scaleMargins: { top: .08, bottom: .23 } },
-        timeScale: { borderColor: 'rgba(148,163,184,.18)', timeVisible: true, secondsVisible: false, rightOffset: 5, barSpacing: 8, minBarSpacing: 2 },
+        timeScale: { borderColor: 'rgba(148,163,184,.18)', timeVisible: true, secondsVisible: false, rightOffset: 5, barSpacing: 8, minBarSpacing: 2, tickMarkFormatter: (time: any) => { if (typeof time !== 'number') return String(time); const date = new Date(time * 1000); return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Phnom_Penh', ...(timeframe === '1d' || timeframe === '1w' ? { day: '2-digit', month: 'short' } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) }).format(date); } },
         crosshair: { mode: lib.CrosshairMode.Normal, vertLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' }, horzLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' } },
         handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
         handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true, axisDoubleClickReset: true }
@@ -161,7 +162,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         const candle = param.seriesData?.get(candleSeriesRef.current);
         if (!candle) { setHover(null); return; }
         const date = typeof param.time === 'number' ? new Date(param.time * 1000) : null;
-        setHover({ time: date ? date.toLocaleString() : String(param.time), price: Number(candle.close).toLocaleString(undefined, { maximumFractionDigits: 6 }) });
+        setHover({ time: date ? date.toLocaleString('en-GB', { timeZone: 'Asia/Phnom_Penh', hour12: false }) + ' (Cambodia)' : String(param.time), price: Number(candle.close).toLocaleString(undefined, { maximumFractionDigits: 6 }) });
       };
       chart.subscribeClick(clickHandler);
       chart.subscribeCrosshairMove(crosshairHandler);
@@ -204,6 +205,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         if (!next.length) throw new Error('The selected provider returned no valid candles.');
         setCandles(next);
         setSource(data.source || 'Public market data');
+        setLiveQuote(data.liveQuote || null);
         setDataAsOf(next[next.length - 1].time);
         setLastUpdated(Date.now());
         setError('');
@@ -451,7 +453,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
 
   return <section className={'trading-chart-panel trading-chart-terminal professional-trading-desk' + (isFullscreen ? ' professional-trading-desk-fullscreen' : '')}>
     <div className="trading-chart-head">
-      <div><p className="eyebrow">MARKET TERMINAL · {market.toUpperCase()}</p><h3>{symbol.toUpperCase()} <span>{timeframe.toUpperCase()}</span></h3><small>{source || 'Waiting for market provider'} · {candles.length} candles · {lastUpdated ? 'Updated '+new Date(lastUpdated).toLocaleTimeString() : 'Not updated'}</small></div>
+      <div><p className="eyebrow">MARKET TERMINAL · {market.toUpperCase()}</p><h3>{symbol.toUpperCase()} <span>{timeframe.toUpperCase()}</span></h3><small>{source || 'Waiting for market provider'} · {candles.length} candles · {lastUpdated ? 'Updated '+new Date(lastUpdated).toLocaleTimeString('en-GB', { timeZone: 'Asia/Phnom_Penh', hour12: false })+' Cambodia time' : 'Not updated'}</small></div>
       <div className="professional-chart-head-actions">
         <div className="trading-chart-legend"><span><i className="buy"/> BULLISH</span><span><i className="sell"/> BEARISH</span></div>
         <button type="button" className="professional-fullscreen-toggle" onClick={() => setIsFullscreen(value => !value)} aria-label={isFullscreen ? 'Exit full screen chart' : 'Expand chart to full screen'} title={isFullscreen ? 'Exit full screen (Esc)' : 'Full screen chart'}>
@@ -461,7 +463,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     </div>
     {stale && <div className="trading-chart-state warning">Market candles may be stale. Latest candle: {dataAsOf ? new Date(dataAsOf*1000).toLocaleString() : 'unknown'}. Refreshing does not guarantee a live feed.</div>}
     {stats && <div className="trading-auto-stats trading-auto-stats-terminal">
-      <div><small>LAST PRICE</small><strong>{priceLabel(stats.price)}</strong><em className={stats.change>=0?'positive':'negative'}>{stats.change>=0?'+':''}{stats.change.toFixed(2)}% loaded period</em></div>
+      <div><small>{liveQuote ? 'LIVE TICKER PRICE' : 'LATEST CANDLE CLOSE'}</small><strong>{priceLabel(liveQuote?.price ?? stats.price)}</strong><em className={liveQuote ? 'positive' : stats.change>=0?'positive':'negative'}>{liveQuote ? 'Live snapshot · Binance' : (stats.change>=0?'+':'')+stats.change.toFixed(2)+'% loaded period'}</em><em>{liveQuote ? new Date(liveQuote.asOf).toLocaleTimeString('en-GB', { timeZone: 'Asia/Phnom_Penh', hour12: false })+' Cambodia time' : 'Ticker unavailable; showing candle close'}</em></div>
       <div><small>PERIOD HIGH / LOW</small><strong>{priceLabel(stats.high)} / {priceLabel(stats.low)}</strong><em>Loaded candles</em></div>
       <div><small>RSI (14)</small><strong>{stats.rsi===null?'—':stats.rsi.toFixed(1)}</strong><em>{stats.rsi===null?'Insufficient data':stats.rsi>=70?'Upper momentum zone':stats.rsi<=30?'Lower momentum zone':'Neutral range'}</em></div>
       <div><small>EMA 20 / 50</small><strong>{stats.ema20===null||stats.ema50===null?'—':priceLabel(stats.ema20)+' / '+priceLabel(stats.ema50)}</strong><em className={stats.trend.toLowerCase()}>{stats.trend} trend estimate</em></div>
