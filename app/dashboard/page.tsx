@@ -22,7 +22,8 @@ const toolLinks = [
   { id: 'code', name: 'Code Assistant', icon: '</>', description: 'Explain, debug and improve code.' },
   { id: 'grammar', name: 'Grammar & Rewrite', icon: 'Aa', description: 'Polish text without changing its meaning.' },
   { id: 'study', name: 'Study Tutor', icon: '⌘', description: 'Learn with examples and practice questions.' },
-  { id: 'business', name: 'Business Planner', icon: '↗', description: 'Build a practical business launch plan.' }
+  { id: 'business', name: 'Business Planner', icon: '↗', description: 'Build a practical business launch plan.' },
+  { id: 'trading', name: 'AI Trading Analyst', icon: '⌁', description: 'Analyze crypto, US stocks and forex markets.' }
 ];
 
 function dateLabel(value: string) {
@@ -153,7 +154,7 @@ export default function DashboardPage() {
     <main className="dashboard-page">
       <nav className="nav wrap dashboard-nav">
         <Link className="brand" href="/">✦ sparktools<span>.ai</span></Link>
-        <div className="dashboard-nav-actions"><Link href="/chat">AI chat</Link><Link href="/prompts">Prompts</Link><Link href="/">AI studio</Link><Link href="/pricing">Plans</Link><ThemeToggle /><button onClick={signOut}>Sign out</button></div>
+        <div className="dashboard-nav-actions"><Link href="/chat">AI chat</Link><Link href="/trading">AI Trading</Link><Link href="/prompts">Prompts</Link><Link href="/">AI studio</Link><Link href="/pricing">Plans</Link><ThemeToggle /><button onClick={signOut}>Sign out</button></div>
       </nav>
 
       <div className="dashboard-wrap">
@@ -172,11 +173,11 @@ export default function DashboardPage() {
         </section>
         <BillingPortalButton />
 
-        <section className="dashboard-section dashboard-feature-links"><Link href="/documents"><span>▤</span><b>AI Document Studio</b><small>Create reports, emails, articles and export drafts.</small><i>↗</i></Link><Link href="/images"><span>▧</span><b>AI Image Studio</b><small>Generate visuals from text prompts.</small><i>↗</i></Link><Link href="/documents/pdf"><span>▤</span><b>AI PDF Assistant</b><small>Upload documents, summarize and ask questions.</small><i>↗</i></Link><Link href="/chat"><span>✦</span><b>Open AI Chat</b><small>Continue a conversation with your AI assistant.</small><i>↗</i></Link><Link href="/prompts"><span>✧</span><b>Explore prompt templates</b><small>Start faster with ready-made prompts.</small><i>↗</i></Link></section>
+        <section className="dashboard-section dashboard-feature-links"><Link href="/documents"><span>▤</span><b>AI Document Studio</b><small>Create reports, emails, articles and export drafts.</small><i>↗</i></Link><Link href="/images"><span>▧</span><b>AI Image Studio</b><small>Generate visuals from text prompts.</small><i>↗</i></Link><Link href="/documents/pdf"><span>▤</span><b>AI PDF Assistant</b><small>Upload documents, summarize and ask questions.</small><i>↗</i></Link><Link href="/chat"><span>✦</span><b>Open AI Chat</b><small>Continue a conversation with your AI assistant.</small><i>↗</i></Link><Link href="/trading"><span>⌁</span><b>AI Trading Analyst</b><small>Explore data-backed crypto, stock and forex market scenarios.</small><i>↗</i></Link><Link href="/prompts"><span>✧</span><b>Explore prompt templates</b><small>Start faster with ready-made prompts.</small><i>↗</i></Link></section>
 
         <section className="dashboard-section">
           <div className="dashboard-section-head"><div><p className="eyebrow">GET STARTED</p><h2>What would you like to make?</h2></div><Link href="/#tools">Explore all tools ↗</Link></div>
-          <div className="dashboard-tools">{toolLinks.map(tool => <Link href={`/?tool=${tool.id}#tools`} className="dashboard-tool" key={tool.id}><span>{tool.icon}</span><div><b>{tool.name}</b><small>{tool.description}</small></div><i>↗</i></Link>)}</div>
+          <div className="dashboard-tools">{toolLinks.map(tool => <Link href={tool.id === "trading" ? "/trading" : `/?tool=${tool.id}#tools`} className="dashboard-tool" key={tool.id}><span>{tool.icon}</span><div><b>{tool.name}</b><small>{tool.description}</small></div><i>↗</i></Link>)}</div>
         </section>
 
         <section className="dashboard-section dashboard-history">
