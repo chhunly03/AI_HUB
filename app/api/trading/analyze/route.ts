@@ -167,7 +167,7 @@ ${transcript || '(No earlier messages)'}
 User's latest message:
 ${question}
 
-Answer this latest message in context. If asked for a technical analysis requiring candles or indicators that are not provided, explain the limitation and say exactly what data would help. Do not invent current market details.`;
+Answer this latest message in context. IMPORTANT: base the current market read primarily on the newest candles at the RIGHT-HAND EDGE of the chart. The candle array is chronological (oldest first), so its final item is the latest candle. Explicitly assess the latest completed candle and the most recent 3-5 candles for current momentum, structure, rejection, breakout or consolidation. Use older and middle candles only as historical context; never describe a middle candle as the current price action or base the current entry on it. State the timestamp/timeframe of the latest candle when available. If the newest candles do not confirm a direction, say WAIT rather than extrapolating. For follow-up messages, answer the user's latest question while retaining earlier conversation context. If candles or indicators are unavailable, explain the limitation and do not invent current market details.`;
 
     const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
     let response: Response;
