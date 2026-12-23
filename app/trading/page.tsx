@@ -53,7 +53,6 @@ export default function TradingAnalystPage() {
   const [forecastResult, setForecastResult] = useState<ForecastResult | null>(null);
   const [forecastLoading, setForecastLoading] = useState(false);
   const [forecastError, setForecastError] = useState('');
-  const automaticAnalysisKey = useRef('');
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const activeConversation = useMemo(() => conversations.find(item => item.id === activeId) || null, [conversations, activeId]);
