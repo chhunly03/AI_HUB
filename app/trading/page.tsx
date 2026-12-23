@@ -197,9 +197,6 @@ export default function TradingAnalystPage() {
           <div className="trading-symbol-examples">{selectedMarket.examples.map(item => <button key={item} onClick={() => setSymbol(item)}>{item}</button>)}</div>
         </div>
         <div className="trading-terminal-body">
-          <div className="trading-chart-column">
-            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} setup={latestSetup} />
-          </div>
           <section className="trading-live-chat">
             <div className="trading-live-chat-heading"><div><p className="eyebrow">LIVE AI CHAT</p><strong>Trading assistant</strong></div><span className={busy ? 'busy' : 'online'}>{busy ? 'Thinking' : '● Ready'}</span></div>
             <div className="trading-messages" aria-live="polite">
@@ -223,6 +220,9 @@ export default function TradingAnalystPage() {
           <div><small>Enter to send · Shift + Enter for a new line · Never share broker passwords or API secrets.</small><button type="submit" disabled={busy || !question.trim() || !symbol.trim()}>{busy ? 'Thinking…' : 'Send message ↑'}</button></div>
         </form>
           </section>
+          <div className="trading-chart-column">
+            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} setup={latestSetup} />
+          </div>
         </div>
       </section>
     </section>
