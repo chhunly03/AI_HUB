@@ -26,7 +26,7 @@ Configure server-side values in Vercel Project Settings → Environment Variable
 - `SUPABASE_SERVICE_ROLE_KEY`: server-only Supabase service-role key; never expose it to the browser.
 - `NEXT_PUBLIC_SUPABASE_URL`: Supabase project URL used by browser-side integrations.
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`: Supabase public anon key where browser-side Supabase access is needed.
-Never expose service-role keys, Paddle secrets, or Gemini keys in browser code or commit them to Git.
+Never expose service-role keys or Gemini keys in browser code or commit them to Git.
 
 ## User accounts and saved history
 
