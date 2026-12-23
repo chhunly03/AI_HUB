@@ -1,8 +1,7 @@
-import { after, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { inflateRawSync } from 'node:zlib';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
 import { refundCredit, reserveCreditForCurrentUser, type CreditReservation } from '@/lib/server-credits';
-import { notifyAdminOfPrompt } from '@/lib/server-notifications';
 
 export const runtime = 'nodejs';
 export const maxDuration = 90;
@@ -75,8 +74,6 @@ export async function POST(request: Request) {
       const status = (error as Error & { code?: string }).code === 'insufficient_credits' ? 402 : 503;
       return NextResponse.json({ error: issue }, { status });
     }
-
-    after(() => notifyAdminOfPrompt('document', `${file.name}\n${question}`));
     const bytes = Buffer.from(await file.arrayBuffer());
     const model = process.env.GEMINI_DOCUMENT_MODEL || 'gemini-3.1-flash-lite';
     const instruction = `Analyze the attached document. Answer the user's request accurately, cite page numbers when possible, distinguish facts from inference, and say when information is not present. Document name: ${file.name}. User request: ${question}`;
