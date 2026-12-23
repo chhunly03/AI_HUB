@@ -103,7 +103,7 @@ export async function POST(request: Request) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) return NextResponse.json({ error: 'AI analysis is temporarily unavailable because the AI service is not configured.' }, { status: 503 });
 
-    const history = Array.isArray(body.history) ? body.history.slice(-16).filter(turn =>
+    const history = Array.isArray(body.history) ? body.history.slice(-8).filter(turn =>
       (turn?.role === 'user' || turn?.role === 'assistant') && typeof turn.content === 'string'
     ).map(turn => ({ role: turn.role, content: turn.content.slice(0, 5000) })) : [];
     const quote = await fetchQuote(market as Market, symbol);
@@ -161,13 +161,19 @@ Public market quote snapshot: ${marketContext}
 Verified OHLCV candle and indicator snapshot: ${technical ? JSON.stringify(technical) : 'Unavailable. Do not invent technical values.'}
 Recent OHLCV candles (oldest first): ${candles.length ? JSON.stringify(candles.slice(-40)) : 'Unavailable.'}
 
-Earlier conversation (oldest first):
+Recent conversation context (last 8 turns only; background, not current market data):
 ${transcript || '(No earlier messages)'}
 
-User's latest message:
+LATEST USER MESSAGE (answer this first):
 ${question}
 
-Answer this latest message in context. IMPORTANT: base the current market read primarily on the newest candles at the RIGHT-HAND EDGE of the chart. The candle array is chronological (oldest first), so its final item is the latest candle. Explicitly assess the latest completed candle and the most recent 3-5 candles for current momentum, structure, rejection, breakout or consolidation. Use older and middle candles only as historical context; never describe a middle candle as the current price action or base the current entry on it. State the timestamp/timeframe of the latest candle when available. If the newest candles do not confirm a direction, say WAIT rather than extrapolating. For follow-up messages, answer the user's latest question while retaining earlier conversation context. If candles or indicators are unavailable, explain the limitation and do not invent current market details.`;
+NON-NEGOTIABLE CURRENT-CONTEXT RULES:
+1. The current market, symbol and timeframe at the top of this request are authoritative for THIS reply. Never copy a timeframe, symbol, price, setup or conclusion from an older assistant message if it differs from the current selection.
+2. Treat older assistant analyses as historical conversation only. Do not continue or repeat an old setup as if it were current. Recalculate from the fresh candle snapshot included above on every new user message.
+3. Base the current read on the rightmost/newest candles. The candle array is chronological (oldest first); its final item is the newest candle. Explicitly assess the latest completed candle and latest 3-5 candles for momentum, structure, rejection, breakout or consolidation. Older/middle candles are historical context only.
+4. State the actual selected timeframe and newest candle timestamp when available. Do not say "1-hour" when the current selection is 15m, 4h or 1D.
+5. Answer the latest question directly, then use earlier user preferences/context only where relevant. If the newest candles do not confirm direction, say WAIT.
+6. If candle data is unavailable or stale, state that clearly and do not substitute old chat statements or invented prices/indicators.
 
     const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
     let response: Response;
