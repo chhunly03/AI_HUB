@@ -6,7 +6,7 @@ type Market = 'crypto' | 'stocks' | 'forex' | 'commodities' | 'indices' | 'etfs'
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 
 function yahooSymbol(market: Market, raw: string) {
-  const symbol = raw.trim().toUpperCase().replace(/\\s+/g, '');
+  const symbol = raw.trim().toUpperCase().replace(/\s+/g, '');
   if (market === 'forex') return symbol.includes('=X') ? symbol : symbol.replace('/', '') + '=X';
   if (market === 'commodities') {
     const aliases: Record<string, string> = { GOLD: 'GC=F', XAUUSD: 'GC=F', SILVER: 'SI=F', XAGUSD: 'SI=F', WTI: 'CL=F', OIL: 'CL=F', BRENT: 'BZ=F', NATGAS: 'NG=F' };
