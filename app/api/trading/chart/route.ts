@@ -17,13 +17,13 @@ function yahooSymbol(market: Market, raw: string) {
 }
 
 const yahooIntervals: Record<string, { range: string; interval: string }> = {
-  '15m': { range: '5d', interval: '15m' }, '1h': { range: '1mo', interval: '1h' },
+  '5m': { range: '5d', interval: '5m' }, '15m': { range: '5d', interval: '15m' }, '1h': { range: '1mo', interval: '1h' },
   '4h': { range: '3mo', interval: '1h' }, '1d': { range: '6mo', interval: '1d' }
 };
 
-const binanceIntervals: Record<string, string> = { '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d' };
-const coinbaseGranularity: Record<string, number> = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
-const okxBars: Record<string, string> = { '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1Dutc' };
+const binanceIntervals: Record<string, string> = { '5m': '5m', '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d' };
+const coinbaseGranularity: Record<string, number> = { '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
+const okxBars: Record<string, string> = { '5m': '5m', '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1Dutc' };
 
 async function fetchBinance(symbol: string, timeframe: string): Promise<Candle[] | null> {
   const path = '/api/v3/klines?symbol=' + encodeURIComponent(symbol) + '&interval=' + binanceIntervals[timeframe] + '&limit=120';
