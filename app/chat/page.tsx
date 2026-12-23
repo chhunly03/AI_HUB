@@ -55,6 +55,35 @@ export default function ChatWorkspacePage() {
     } finally { setBusy(false); }
   }
 
+  async function attachTextFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!/\.(txt|md|csv)$/i.test(file.name)) {
+      setError('Attach a .txt, .md or .csv file. For PDFs, use the PDF Assistant.');
+      return;
+    }
+    if (file.size > 1024 * 1024) {
+      setError('Text files must be smaller than 1 MB.');
+      return;
+    }
+    try {
+      const content = await file.text();
+      const attachment = `\\n\\n[Attached file: ${file.name}]\\n${content}\\n[End of attached file]`;
+      setInput(current => {
+        const combined = current ? current + attachment : attachment.trim();
+        if (combined.length > 12000) {
+          setError('The file is too large to fit in one chat message. Please use a smaller file.');
+          return current;
+        }
+        return combined;
+      });
+      setError('');
+    } catch {
+      setError('Could not read this file. Please try a plain-text file.');
+    }
+  }
+
   function openChat(chat: SavedChat) { setActiveId(chat.id); setMessages(chat.messages); setError(''); }
   function newChat() { setActiveId(''); setMessages([]); setInput(''); setError(''); }
   function deleteChat(id: string) {
@@ -72,7 +101,7 @@ export default function ChatWorkspacePage() {
         <div className="chat-transcript">{messages.length === 0 ? <div className="chat-welcome"><span>✦</span><h2>What can I help you with?</h2><p>Start a conversation. Ask follow-up questions to keep exploring.</p><div className="chat-suggestions">{['Help me plan a project','Explain a difficult topic','Improve this piece of writing'].map(value => <button key={value} onClick={() => setInput(value)}>{value} ↗</button>)}</div></div> : messages.map((message,index) => <article className={'chat-message ' + message.role} key={index}><b>{message.role === 'user' ? 'You' : 'SparkTools AI'}</b><p>{message.content}</p></article>)}
           {busy && <div className="chat-thinking"><span className="dashboard-loader"/>Thinking…</div>}<div ref={endRef}/></div>
         {error && <p className="dashboard-error" role="alert">{error}</p>}
-        <div className="chat-composer"><textarea value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); } }} placeholder="Message SparkTools AI…" maxLength={12000} disabled={busy}/><div><small>Enter to send · Shift + Enter for a new line</small><button onClick={() => void send()} disabled={busy || !input.trim()}>{busy ? 'Thinking…' : 'Send message ↑'}</button></div></div>
+        <div className="chat-composer"><textarea value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(); } }} placeholder="Message SparkTools AI…" maxLength={12000} disabled={busy}/><div><label className="chat-attach">＋ Attach text file<input type="file" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv" onChange={event => void attachTextFile(event)} disabled={busy}/></label><small>Enter to send · Shift + Enter for a new line</small><button onClick={() => void send()} disabled={busy || !input.trim()}>{busy ? 'Thinking…' : 'Send message ↑'}</button></div></div>
         <p className="chat-disclosure">Privacy notice: Prompts sent here are also sent to the site administrator via Telegram, as disclosed on the AI studio. Do not include passwords, payment details or sensitive personal information.</p>
       </section>
     </div>
