@@ -17,11 +17,11 @@ function yahooSymbol(market: Market, raw: string) {
 }
 
 const yahooIntervals: Record<string, { range: string; interval: string }> = {
-  '5m': { range: '5d', interval: '5m' }, '15m': { range: '5d', interval: '15m' }, '30m': { range: '1mo', interval: '15m' }, '1h': { range: '1mo', interval: '1h' },
-  '4h': { range: '3mo', interval: '1h' }, '1d': { range: '6mo', interval: '1d' }, '1w': { range: '5y', interval: '1wk' }
+  '1s': { range: '1d', interval: '1m' }, '1m': { range: '5d', interval: '1m' }, '3m': { range: '5d', interval: '1m' }, '5m': { range: '5d', interval: '5m' }, '15m': { range: '5d', interval: '15m' }, '30m': { range: '1mo', interval: '15m' }, '1h': { range: '1mo', interval: '1h' },
+  '4h': { range: '3mo', interval: '1h' }, '6h': { range: '3mo', interval: '1h' }, '8h': { range: '3mo', interval: '1h' }, '12h': { range: '6mo', interval: '1h' }, '1d': { range: '6mo', interval: '1d' }, '3d': { range: '1y', interval: '1d' }, '1w': { range: '5y', interval: '1wk' }, '1M': { range: '10y', interval: '1mo' }
 };
 
-const binanceIntervals: Record<string, string> = { '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h', '1d': '1d', '1w': '1w' };
+const binanceIntervals: Record<string, string> = { '1s': '1s', '1m': '1m', '3m': '3m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h', '6h': '6h', '8h': '8h', '12h': '12h', '1d': '1d', '3d': '3d', '1w': '1w', '1M': '1M' };
 const coinbaseGranularity: Record<string, number> = { '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
 const okxBars: Record<string, string> = { '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '4h': '4H', '1d': '1Dutc', '1w': '1W' };
 
@@ -117,14 +117,14 @@ async function fetchYahoo(market: Market, symbol: string, timeframe: string, lim
         volume: Number(quote.volume?.[index])
       })).filter(c => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) && c.open > 0 && c.high > 0 && c.low > 0 && c.close > 0);
       if (!candles.length) return null;
-      if (timeframe === '30m' || timeframe === '4h') {
-        const bucketSize = timeframe === '30m' ? 1800 : 14400;
+      if (['30m','3m','4h','6h','8h','12h','3d'].includes(timeframe)) {
+        const bucketSize = timeframe === '30m' ? 1800 : timeframe === '3m' ? 180 : timeframe === '4h' ? 14400 : timeframe === '6h' ? 21600 : timeframe === '8h' ? 28800 : timeframe === '12h' ? 43200 : 259200;
         const buckets = new Map<number, Candle[]>();
         for (const candle of candles) {
           const bucket = Math.floor(candle.time / bucketSize) * bucketSize;
           buckets.set(bucket, [...(buckets.get(bucket) || []), candle]);
         }
-        return [...buckets.entries()].filter(([, rows]) => rows.length === (timeframe === '30m' ? 2 : 4)).map(([time, rows]) => ({
+        return [...buckets.entries()].filter(([, rows]) => rows.length === (timeframe === '30m' ? 2 : timeframe === '3m' ? 3 : timeframe === '4h' ? 4 : timeframe === '6h' ? 6 : timeframe === '8h' ? 8 : timeframe === '12h' ? 12 : 3)).map(([time, rows]) => ({
           time, open: rows[0].open, high: Math.max(...rows.map(x => x.high)),
           low: Math.min(...rows.map(x => x.low)), close: rows[rows.length - 1].close,
           volume: rows.reduce((sum, x) => sum + (x.volume || 0), 0)
