@@ -7,7 +7,7 @@ SparkTools AI is a Next.js AI workspace for students, creators and businesses.
 - AI Chat, AI Writer, Email Generator, Text Summarizer and Translator.
 - Business Name Ideas, Social Media Assistant, Code Assistant, Grammar & Rewrite, Study Tutor and Business Planner.
 - AI Document Studio, PDF Assistant and AI Image Studio.
-- AI-first Trading Analyst for crypto, stocks and forex. It uses Gemini directly and does not require a third-party market-data API.
+- Conversational Global Trading Analyst for crypto, worldwide stocks, forex, commodities, global indices and ETFs, with multi-turn context and Binance / Yahoo Finance quote snapshots.
 - Prompt library and signed-in dashboard with saved generations, favorites and folders.
 - Custom user registration and login with secure HTTP-only sessions.
 - Paddle checkout and customer billing portal (when Paddle is configured).
@@ -42,7 +42,7 @@ Run `supabase/cloud_chat_history.sql` after `supabase/custom_auth.sql` to enable
 
 ## AI Trading Analyst
 
-The `/trading` workspace sends the user's symbol, timeframe and question directly to Gemini. It does not call Binance, Twelve Data, or another external market-data API, and does not require `TWELVEDATA_API_KEY`. Since it has no live market feed, it must not claim to know current prices, news, chart patterns or indicator values unless the user supplies that information. Users can paste current prices, chart descriptions or indicator readings for a more specific analysis.
+The `/trading` workspace provides a ChatGPT-style multi-turn conversation. It supports crypto, worldwide stocks, forex, commodities, indices and ETFs. For quote context it attempts Binance 24-hour ticker data for supported crypto pairs and Yahoo Finance chart snapshots for other supported tickers. Public quote endpoints can be delayed, unavailable or rate-limited; a quote is not a full candle feed, and the analyst must never invent missing news, chart patterns or indicator values. Signed-in conversation sync uses the existing `supabase/cloud_chat_history.sql` migration; guests retain local browser history.
 
 The analyst is educational only. It does not connect to brokers, execute trades or guarantee returns.
 
