@@ -97,7 +97,7 @@ export async function POST(request: Request) {
     if (!body || !validMarkets.includes(market || '') || !symbol || !question) {
       return NextResponse.json({ error: 'Choose a market, enter a symbol and send a message.' }, { status: 400 });
     }
-    if (symbol.length > 30 || question.length > 5000 || !['5m', '15m', '30m', '1h', '4h', '1d', '1w'].includes(timeframe)) {
+    if (symbol.length > 30 || question.length > 5000 || !['1s','1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','3d','1w','1M'].includes(timeframe)) {
       return NextResponse.json({ error: 'Check the symbol, message length and timeframe.' }, { status: 400 });
     }
     const apiKey = process.env.GEMINI_API_KEY;
