@@ -138,7 +138,7 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
     evaluated = _evaluate_due(conn,symbol,timeframe,bars)
     output = []
     for name, target_seconds in HORIZONS.items():
-        steps = max(1, round(target_seconds/seconds))
+        if target_seconds < seconds:\n            output.append({\"horizon\":name,\"status\":\"UNSUPPORTED_RESOLUTION\",\"message\":\"Selected candle timeframe is coarser than this forecast horizon.\"})\n            continue\n        steps = max(1, round(target_seconds/seconds))
         # Supervised samples only enter training after their forward label has matured.
         samples = list(range(60, len(bars)-steps))
         if len(samples) < 80:
@@ -197,13 +197,18 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
         output.append(record)
     conn.commit()
     metrics = conn.execute("SELECT COUNT(*),AVG(absolute_error) FROM forecasts WHERE symbol=? AND timeframe=? AND outcome_at IS NOT NULL",(symbol,timeframe)).fetchone()
+    recent_errors = [row[0] for row in conn.execute("SELECT absolute_error FROM forecasts WHERE symbol=? AND timeframe=? AND outcome_at IS NOT NULL ORDER BY outcome_at DESC LIMIT 20",(symbol,timeframe)).fetchall() if row[0] is not None]
+    baseline_errors = [row[0] for row in conn.execute("SELECT absolute_error FROM forecasts WHERE symbol=? AND timeframe=? AND outcome_at IS NOT NULL ORDER BY outcome_at DESC LIMIT 100 OFFSET 20",(symbol,timeframe)).fetchall() if row[0] is not None]
+    recent_mae = sum(recent_errors)/len(recent_errors) if recent_errors else None
+    baseline_mae = sum(baseline_errors)/len(baseline_errors) if baseline_errors else None
+    drift_detected = bool(recent_mae is not None and baseline_mae is not None and len(recent_errors)>=10 and len(baseline_errors)>=20 and recent_mae > baseline_mae*1.5)
     conn.close()
     return {
         "status":"READY" if any(x.get("status")=="READY" for x in output) else "INSUFFICIENT_DATA",
         "symbol":symbol,"timeframe":timeframe,"model_version":"ridge-ohlcv-v1",
         "issued_at":datetime.fromtimestamp(latest.time,timezone.utc).isoformat(),
         "data_as_of":latest.time,"evaluated_forecasts_this_run":evaluated,
-        "historical_evaluations":metrics[0],"mean_absolute_price_error_fraction":metrics[1],
+        "historical_evaluations":metrics[0],"mean_absolute_price_error_fraction":metrics[1],\n        "recent_error_fraction":recent_mae,"baseline_error_fraction":baseline_mae,"model_drift_detected":drift_detected,
         "forecast_accuracy_note":"Directional hit rate and error are walk-forward diagnostics, not guaranteed future accuracy. Residual ranges are empirical intervals, not calibrated probabilities.",
         "forecasts":output,
         "method":"Ridge regression trained on lagged OHLCV returns, volatility, EMA spread, RSI, volume z-score and candle shape. Training labels are admitted only after their future horizon has elapsed."
