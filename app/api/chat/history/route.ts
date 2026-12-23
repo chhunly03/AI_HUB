@@ -48,15 +48,15 @@ export async function POST(request: Request) {
     }
     const messages = body.messages as { role: 'user' | 'assistant'; content: string }[];
     const title = (messages.find(message => message.role === 'user')?.content || 'New conversation').slice(0, 80);
-    const { data, error } = await database().from('cloud_chat_sessions').upsert({
-      id: body.id,
-      user_id: user.id,
-      title,
-      messages,
-      updated_at: new Date().toISOString()
-    }, { onConflict: 'id' }).select('id,title,updated_at').single();
-    if (error) throw error;
-    return NextResponse.json({ chat: data });
+    const db = database();
+    const existing = await db.from('cloud_chat_sessions').select('id').eq('id', body.id).eq('user_id', user.id).maybeSingle();
+    if (existing.error) throw existing.error;
+    const record = { title, messages, updated_at: new Date().toISOString() };
+    const saved = existing.data
+      ? await db.from('cloud_chat_sessions').update(record).eq('id', body.id).eq('user_id', user.id).select('id,title,updated_at').single()
+      : await db.from('cloud_chat_sessions').insert({ id: body.id, user_id: user.id, ...record }).select('id,title,updated_at').single();
+    if (saved.error) throw saved.error;
+    return NextResponse.json({ chat: saved.data });
   } catch (error) {
     console.error('Cloud chat save failed:', error);
     return NextResponse.json({ error: 'Could not save this conversation to the cloud.' }, { status: 503 });
