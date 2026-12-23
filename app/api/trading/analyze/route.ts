@@ -83,7 +83,6 @@ Important: You have no live market-data connection. Do not infer or fabricate cu
         .join('\n').trim();
     }
     if (!answer) {
-      await refundCredit(reservation); reservation = null;
       return NextResponse.json({ error: 'The AI returned an empty analysis. Please try again.' }, { status: 502 });
     }
 
@@ -94,7 +93,7 @@ Important: You have no live market-data connection. Do not infer or fabricate cu
     }
     return NextResponse.json({
       answer,
-      marketData: { symbol: symbol.toUpperCase(), market, timeframe, source: 'AI analysis of user-provided context only' },
+      marketData: { symbol: symbol.toUpperCase(), market, timeframe, source: 'AI analysis of user-provided context only' }
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
