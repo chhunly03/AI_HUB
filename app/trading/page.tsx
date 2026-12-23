@@ -132,7 +132,15 @@ export default function TradingAnalystPage() {
         body: JSON.stringify({ market, symbol, timeframe, question: content, history: priorMessages.map(({ role, content: message }) => ({ role, content: message })) }),
         cache: 'no-store'
       });
-      const data = await response.json().catch(() => ({}));
+      const responseBody = await response.text();
+      let data: any;
+      try { data = JSON.parse(responseBody); }
+      catch {
+        if (responseBody.trimStart().startsWith('<!DOCTYPE') || responseBody.trimStart().startsWith('<html')) {
+          throw new Error(`AI API returned an HTML page (HTTP ${response.status}). Restart the Next.js dev server and confirm app/api/trading/analyze/route.ts exists.`);
+        }
+        throw new Error('AI API returned an invalid response. Please try again.');
+      }
       if (!response.ok) throw new Error(data.error || 'Could not reach the AI analyst.');
       const assistantMessage: Message = {
         id: crypto.randomUUID(), role: 'assistant', content: data.answer,
