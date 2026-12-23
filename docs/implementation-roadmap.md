@@ -6,7 +6,7 @@
 - [x] Document target architecture and service boundaries.
 - [x] Document normalized database entities and relationships.
 - [x] Document staged implementation and acceptance criteria.
-- [ ] Establish baseline builds/tests and capture current behavior before refactoring.
+- [ ] Establish baseline builds/tests and capture current behavior before refactoring.\n- [x] Add Module 21 Future Trade Zones first vertical slice: Next.js page, FastAPI engine, Supabase zone/event schema and tests (infrastructure integrations remain open).
 
 ## Phase 1 — Monorepo foundation, design system and identity
 
@@ -27,7 +27,7 @@
 - Add Redis cache and provider health metrics.
 - Acceptance: provider contract tests, candle ordering/deduplication tests, stale-feed tests and API integration tests pass.
 
-## Phase 3 — Indicators, deterministic analysis and AI explanation
+## Phase 3 — Indicators, deterministic analysis and AI explanation\n\n- [x] Initial Module 21 zone engine: pivot supply/demand, FVG, displacement order blocks, liquidity clusters/sweeps, BOS/CHoCH, premium/discount, heuristic zone strength and conditional WAIT scenarios.\n- [ ] Complete breaker/mitigation rules, multi-timeframe matrix, lifecycle persistence, alerts and historical zone backtests.
 
 - Implement RSI, MACD, EMA/SMA, ATR, Bollinger Bands, volume and momentum in the AI service.
 - Implement market structure, swing levels, volatility and multi-timeframe alignment.
