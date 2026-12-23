@@ -10,7 +10,8 @@ type Role = 'user' | 'assistant';
 type FlowSignal = 'bullish' | 'bearish' | 'neutral' | 'caution';
 type FlowStep = { stage: string; title: string; detail: string; signal: FlowSignal };
 type MarketQuote = { symbol: string; name?: string; price: number; currency: string; changePercent?: number; high?: number; low?: number; volume?: number; asOf?: string; source: string };
-type Message = { id: string; role: Role; content: string; createdAt: string; flow?: FlowStep[]; quote?: MarketQuote | null };
+type TradeSetup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
+type Message = { id: string; role: Role; content: string; createdAt: string; flow?: FlowStep[]; quote?: MarketQuote | null; setup?: TradeSetup };
 type Conversation = { id: string; title: string; messages: Message[]; updatedAt: string };
 
 const marketOptions: { id: Market; label: string; placeholder: string; examples: string[] }[] = [
@@ -47,6 +48,7 @@ export default function TradingAnalystPage() {
 
   const activeConversation = useMemo(() => conversations.find(item => item.id === activeId) || null, [conversations, activeId]);
   const messages = activeConversation?.messages || [];
+  const latestSetup = [...messages].reverse().find(message => message.role === 'assistant' && message.setup)?.setup || null;
 
   useEffect(() => {
     let cancelled = false;
@@ -134,7 +136,7 @@ export default function TradingAnalystPage() {
       if (!response.ok) throw new Error(data.error || 'Could not reach the AI analyst.');
       const assistantMessage: Message = {
         id: crypto.randomUUID(), role: 'assistant', content: data.answer,
-        createdAt: new Date().toISOString(), flow: data.flow, quote: data.quote || null
+        createdAt: new Date().toISOString(), flow: data.flow, quote: data.quote || null, setup: data.setup || undefined
       };
       const completed = { ...updated, messages: [...updated.messages, assistantMessage], updatedAt: new Date().toISOString() };
       updateConversation(completed);
@@ -188,7 +190,7 @@ export default function TradingAnalystPage() {
         </div>
         <div className="trading-terminal-body">
           <div className="trading-chart-column">
-            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} />
+            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} setup={latestSetup} />
           </div>
           <section className="trading-live-chat">
             <div className="trading-live-chat-heading"><div><p className="eyebrow">LIVE AI CHAT</p><strong>Trading assistant</strong></div><span className={busy ? 'busy' : 'online'}>{busy ? 'Thinking' : '● Ready'}</span></div>
