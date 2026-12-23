@@ -5,7 +5,11 @@ SparkTools AI is a Next.js application offering an AI workspace with AI Chat, AI
 ## Current visitor experience
 
 - The homepage and text-generation tools do not require an account.
-- The AI chat supports local conversation history, text/Markdown/CSV attachments, and browser voice dictation (English and Khmer where supported by the browser). PDFs use the dedicated PDF Assistant.
+- The AI chat supports local history for guests and Supabase cloud-synced history for signed-in users, text/Markdown/CSV attachments, and browser voice dictation (English and Khmer where supported by the browser).
+- Image Studio supports text-to-image generation and AI image editing for PNG, JPEG and WebP uploads.
+- Document Assistant analyzes PDF, Word (.docx), TXT, Markdown and CSV files (up to 8 MB).
+- Document Studio exports generated drafts as TXT, Markdown and HTML.
+- The admin dashboard reports account growth, AI generations, daily activity, plan distribution, active paid accounts and remaining credits.
 - Signed-in users can browse saved generations, search their library, organize items into folders, mark favorites, and export results.
 - The prompt library includes writing, business, learning, social media, development, and productivity templates.
 - Visitors can submit prompts through `/api/generate`.
@@ -79,10 +83,22 @@ The generation API tries `GEMINI_MODEL` first. If Gemini returns a temporary cap
 
 ## User accounts and saved AI history
 
-The account workspace at `/account` uses Supabase Auth. Users can create an account, sign in, view their own saved generations, and delete saved items.
+The account workspace at `/account` uses the project's custom password authentication stored in Supabase tables. Users can create an account, sign in, and access their own saved generations. The server validates an HTTP-only session cookie and accesses private tables with the service-role key.
 
-Before enabling this feature, run `supabase/ai_generations.sql` in the Supabase SQL Editor. The migration enables row-level security and restricts reads, inserts, and deletes to the signed-in user's own rows.
+Before enabling custom accounts, run `supabase/custom_auth.sql` in the Supabase SQL Editor. This creates the `app_users`, `app_sessions` and `ai_generations` tables and preserves existing account IDs where possible.
 
 Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in the local `.env.local` file and in the Vercel project environment. Configure Supabase Auth email settings and the allowed redirect URLs for the local and production domains.
 
 Generated responses are saved only for signed-in users. The current generation endpoint also sends submitted prompts to the configured Telegram administrator as disclosed in the homepage privacy notice. Do not use this feature for sensitive personal or confidential information until that data flow is redesigned.
+
+## Cloud chat history
+
+Run `supabase/cloud_chat_history.sql` in the Supabase SQL Editor after `supabase/custom_auth.sql`. Signed-in conversations are saved to the private `cloud_chat_sessions` table and loaded on other devices. Guests continue to use browser-local chat history. If the migration has not been applied, the chat page keeps local history and displays a cloud-sync setup notice.
+
+## Document formats and image editing
+
+The Document Assistant accepts PDF, DOCX, TXT, Markdown and CSV uploads up to 8 MB. Word documents are text-extracted server-side; PDF files are sent to Gemini as PDF input. The Document Studio can export TXT, Markdown and HTML. Image Studio has an Edit an image mode for PNG, JPEG and WebP uploads up to 6 MB; it uses the configured `GEMINI_IMAGE_MODEL` and the existing AI credit reservation/refund flow.
+
+## Admin analytics
+
+The private `/admin` page uses the `ADMIN_EMAILS` allowlist and server-side Supabase queries. Analytics include total and new accounts, total and recent AI generations, active paid accounts, remaining credits and plan distribution. It does not estimate Paddle revenue because billing revenue is not currently stored in the app's entitlement tables. Existing Paddle checkout, webhook and pricing code is separate and unchanged.
