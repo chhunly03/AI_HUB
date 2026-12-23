@@ -27,7 +27,8 @@ Configure these in Vercel Project Settings → Environment Variables:
 - `TELEGRAM_CHAT_ID`: Telegram destination chat.
 - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: required for payment receipt storage and review.
 - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`: required for Supabase Auth when using the admin dashboard.
-- `ADMIN_USER_ID`: Supabase Auth UUID allowed to review payments on the website.
+- `ADMIN_EMAILS`: comma-separated email allowlist for the `/admin` analytics and billing-management pages.
+- `ADMIN_USER_ID`: legacy Supabase Auth UUID allowed to review payment receipts on the website.
 - `TELEGRAM_WEBHOOK_SECRET`: secret configured on the Telegram webhook.
 - `TELEGRAM_ADMIN_USER_ID`: numeric Telegram user ID authorized to approve/reject payment receipts.
 - `PAYMENT_CONFIRM_SECRET`: optional legacy payment-confirm endpoint secret.
