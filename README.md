@@ -1,10 +1,13 @@
 # AI_HUB — SparkTools AI
 
-SparkTools AI is a Next.js application offering six public AI tools: AI Chat, AI Writer, Email Generator, Text Summarizer, Translator, and Business Name Ideas.
+SparkTools AI is a Next.js application offering an AI workspace with AI Chat, AI Writer, Email Generator, Text Summarizer, Translator, Business Name Ideas, Social Media Assistant, Code Assistant, Grammar & Rewrite, Study Tutor, and Business Planner. It also includes an AI Document Studio, PDF Assistant, AI Image Studio, prompt library, and a signed-in user dashboard.
 
 ## Current visitor experience
 
-- The homepage and AI tools do not require an account.
+- The homepage and text-generation tools do not require an account.
+- The AI chat supports local conversation history and text/Markdown/CSV attachments (PDFs use the dedicated PDF Assistant).
+- Signed-in users can browse saved generations, search their library, organize items into folders, mark favorites, and export results.
+- The prompt library includes writing, business, learning, social media, development, and productivity templates.
 - Visitors can submit prompts through `/api/generate`.
 - The server uses Google Gemini and applies a best-effort per-instance limit of five requests per 24-hour window per IP.
 - When Telegram is configured, submitted prompt text and selected tool are sent to the site administrator. The homepage discloses this before submission. Visitors should not submit passwords, payment details, or sensitive personal information.
