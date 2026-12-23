@@ -549,38 +549,46 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
 
 
 
-  const fiveMinuteSignal = useMemo(() => {
-    if (timeframe !== '5m' || candles.length < 3) return null;
-    // Ignore the newest candle because most providers include the still-forming candle.
+  const signalForLatestClosedCandle = useMemo(() => {
+    if (candles.length < 3) return null;
+    // The newest Binance kline is normally still forming. Evaluate the
+    // preceding, fully closed candle against the candle before it.
     const previous = candles[candles.length - 3];
     const completed = candles[candles.length - 2];
     if (!previous || !completed || completed.time <= previous.time) return null;
     const bullishBreakout = completed.close > completed.open && completed.close > previous.high;
     const bearishBreakdown = completed.close < completed.open && completed.close < previous.low;
     if (!bullishBreakout && !bearishBreakdown) return null;
+    const intervalLabel = timeframe.toUpperCase();
     return {
-      id: String(completed.time),
+      id: market + ':' + symbol.toUpperCase() + ':' + timeframe + ':' + completed.time,
       side: bullishBreakout ? 'buy' as const : 'sell' as const,
-      title: bullishBreakout ? 'BUY SETUP WATCH' : 'SELL / DOWNSIDE RISK',
+      title: (bullishBreakout ? 'BUY' : 'SELL') + ' · ' + intervalLabel + ' SIGNAL WATCH',
       detail: bullishBreakout
-        ? 'A completed 5-minute candle closed above the previous candle high. Wait for your own confirmation and manage risk.'
-        : 'A completed 5-minute candle closed below the previous candle low. Downside momentum may continue; avoid rushing into a long position.'
+        ? 'A completed ' + intervalLabel + ' candle closed above the previous candle high at ' + priceLabel(completed.close) + '. Wait for confirmation; this is not an executed trade.'
+        : 'A completed ' + intervalLabel + ' candle closed below the previous candle low at ' + priceLabel(completed.close) + '. Wait for confirmation; this is not an executed trade.'
     };
-  }, [candles, timeframe]);
+  }, [candles, market, symbol, timeframe]);
 
   useEffect(() => {
-    if (!fiveMinuteSignal) return;
-    // Establish a baseline on initial load; only alert on a newly completed candle afterwards.
-    if (!lastAlertedCandleRef.current) {
-      lastAlertedCandleRef.current = fiveMinuteSignal.id;
+    if (candles.length < 3) return;
+    const completed = candles[candles.length - 2];
+    if (!completed) return;
+    const candleKey = market + ':' + symbol.toUpperCase() + ':' + timeframe + ':' + completed.time;
+    // Record the first loaded closed candle as a baseline so old history does
+    // not generate a false alert. Thereafter evaluate once per newly closed bar.
+    if (!lastAlertedCandleRef.current || !lastAlertedCandleRef.current.startsWith(market + ':' + symbol.toUpperCase() + ':' + timeframe + ':')) {
+      lastAlertedCandleRef.current = candleKey;
+      setSignalToast(null);
       return;
     }
-    if (lastAlertedCandleRef.current === fiveMinuteSignal.id) return;
-    lastAlertedCandleRef.current = fiveMinuteSignal.id;
-    setSignalToast(fiveMinuteSignal);
-    const timer = window.setTimeout(() => setSignalToast(current => current?.id === fiveMinuteSignal.id ? null : current), 9000);
+    if (lastAlertedCandleRef.current === candleKey) return;
+    lastAlertedCandleRef.current = candleKey;
+    if (!signalForLatestClosedCandle || signalForLatestClosedCandle.id !== candleKey || stale) return;
+    setSignalToast(signalForLatestClosedCandle);
+    const timer = window.setTimeout(() => setSignalToast(current => current?.id === candleKey ? null : current), 12_000);
     return () => window.clearTimeout(timer);
-  }, [fiveMinuteSignal]);
+  }, [candles, market, symbol, timeframe, signalForLatestClosedCandle, stale]);
 
   const stale = dataAsOf ? (Date.now()/1000-dataAsOf) > (timeframe === '1s' ? 15 : timeframe === '1m' ? 3*60 : timeframe === '3m' ? 9*60 : timeframe === '5m' ? 15*60 : timeframe === '15m' ? 45*60 : timeframe === '30m' ? 90*60 : timeframe === '1h' ? 3*3600 : timeframe === '2h' ? 6*3600 : timeframe === '4h' ? 12*3600 : timeframe === '6h' ? 18*3600 : timeframe === '8h' ? 24*3600 : timeframe === '12h' ? 36*3600 : timeframe === '1d' ? 48*3600 : timeframe === '3d' ? 6*86400 : timeframe === '1w' ? 10*86400 : 40*86400) : false;
   const priceLabel = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 6 });
@@ -687,8 +695,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       <small className="professional-forecast-footnote">Forecast bands are empirical residual ranges, not calibrated probabilities or guaranteed prices. Purple line is a hypothetical model path; existing supply/demand zones remain separate technical analysis.</small>
     </div>
     <div className="professional-signal-status">
-      <span className={timeframe === '5m' ? 'active' : ''}>{timeframe === '5m' ? '5-minute candle alerts active' : 'Select 5m for candle breakout alerts'}</span>
-      {fiveMinuteSignal && <b className={fiveMinuteSignal.side}>{fiveMinuteSignal.title}</b>}
+      <span className={timeframe === '5m' ? 'active' : ''}>{'Closed-candle breakout alerts · ' + timeframe.toUpperCase()}</span>
+      {signalForLatestClosedCandle && <b className={signalForLatestClosedCandle.side}>{signalForLatestClosedCandle.title}</b>}
     </div>
     <div className="professional-chart-toolbar">
       <button type="button" onClick={()=>zoomTime(0.7)} title="Zoom in horizontally">＋ Time</button>
