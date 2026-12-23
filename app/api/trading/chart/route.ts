@@ -155,30 +155,15 @@ export async function GET(request: Request) {
   let candles: Candle[] | null = null;
   let source = '';
 
-  // Start independent public feeds together to reduce first-chart latency.
-  // Binance remains preferred for supported crypto symbols, but a verified
-  // alternative feed can render the chart and power a clearly labelled forecast.
+  // For crypto, use Binance as the single source of truth for candles.
+  // Do not silently mix OHLC from OKX/Coinbase/Yahoo with Binance live prices,
+  // indicators, zones or forecasts: a different venue can have different wicks
+  // and prices. If Binance is unavailable, return an explicit error instead.
   if (isBinanceSymbol) {
-    // Give Binance a short head start, but do not make the chart wait for a
-    // blocked exchange endpoint. Public fallbacks race the Binance request.
-    const binancePromise = fetchBinance(providerSymbol, timeframe, candleLimit);
-    const fallbackPromise = Promise.all([
-      fetchOkx(providerSymbol, timeframe).then(value => ({ value, name: 'OKX public spot candlestick data' })),
-      fetchCoinbase(providerSymbol, timeframe).then(value => ({ value, name: 'Coinbase Exchange public candles' })),
-      fetchYahoo(market, providerSymbol, timeframe, candleLimit).then(value => ({ value, name: 'Yahoo Finance chart data' }))
-    ]).then(results => results.find(item => item.value?.length) || null);
-    const first = await Promise.race([
-      binancePromise.then(value => value?.length ? { value, name: 'Binance public candlestick data', priority: 0 } : null),
-      fallbackPromise.then(item => item ? { ...item, priority: 1 } : null)
-    ]);
-    if (first?.value?.length) {
-      candles = first.value;
-      source = first.name + (first.priority ? ' (fast fallback; Binance unavailable or slower)' : '');
-    } else {
-      const [binance, fallback] = await Promise.all([binancePromise, fallbackPromise]);
-      if (binance?.length) { candles = binance; source = 'Binance public candlestick data'; }
-      else if (fallback?.value?.length) { candles = fallback.value; source = fallback.name + ' (Binance unavailable)'; }
-    }
+    candles = await fetchBinance(providerSymbol, timeframe, candleLimit);
+    if (candles?.length) source = 'Binance Spot OHLCV · ' + providerSymbol;
+  } else if (isCrypto) {
+    return NextResponse.json({ error: 'This crypto symbol is not supported by the Binance Spot candle feed.', symbol, market, timeframe }, { status: 400 });
   } else {
     candles = await fetchYahoo(market, symbol, timeframe, candleLimit);
     if (candles?.length) source = 'Yahoo Finance chart data';
