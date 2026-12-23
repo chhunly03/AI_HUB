@@ -107,6 +107,8 @@ The private `/admin` page uses the `ADMIN_EMAILS` allowlist and server-side Supa
 
 ## AI Trading Analyst
 
-The `/trading` workspace provides educational AI analysis for cryptocurrency, US stocks and forex. It calculates EMA 20/50, RSI 14, MACD momentum, ATR 14 and recent candle range levels from fetched OHLC candles. Crypto uses Binance public market data for USDT pairs. Stocks and forex use Twelve Data and require the server-side `TWELVEDATA_API_KEY` environment variable. Set the key in Vercel Project Settings → Environment Variables; never expose it with a `NEXT_PUBLIC_` prefix.
+The `/trading` workspace provides an AI-first educational analyst for cryptocurrency, stocks and forex. It sends the user's symbol, timeframe and question directly to the configured Gemini model. It does not call Binance, Twelve Data, or another external market-data/analysis API, and it does not require `TWELVEDATA_API_KEY`.
 
-Analysis is generated with the existing Gemini configuration and uses the existing AI credit reservation/refund and generation-history flow. It does not connect to brokers, execute trades, guarantee returns or provide calibrated probability forecasts. Market data is fetched on demand and may be delayed; verify prices and risks independently.
+Because the analyst has no live market feed, it must not claim to know current prices, latest news, chart patterns or indicator values unless the user supplies that information. Users can paste current prices, chart descriptions, indicator readings or other market context into their question for a more specific analysis. The analyst explains uncertainty and distinguishes user-provided facts from interpretation.
+
+Analysis uses the existing Gemini configuration and AI credit reservation/refund and generation-history flow. It does not connect to brokers, execute trades, guarantee returns or provide calibrated probability forecasts. Market information supplied by users should be verified independently before making decisions.
