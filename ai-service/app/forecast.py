@@ -149,7 +149,7 @@ def _short_horizon_path(bars: list[Bar], candle_seconds: int) -> list[dict]:
         train = [k for k, idx in enumerate(samples) if idx + step <= len(bars) - 1]
         if len(train) < 30:
             return []
-        predicted = max(-0.05, min(0.05, _fit_predict([rows[k] for k in train], [labels[k] for k in train], _features(bars, len(bars)-1)))
+        predicted = max(-0.05, min(0.05, _fit_predict([rows[k] for k in train], [labels[k] for k in train], _features(bars, len(bars)-1))))
         residuals.sort()
         low_residual = residuals[max(0, int(0.10 * (len(residuals)-1)))]
         high_residual = residuals[min(len(residuals)-1, int(0.90 * (len(residuals)-1)))]
