@@ -18,7 +18,11 @@ const toolLinks = [
   { id: 'social', name: 'Social Media Assistant', icon: '◎', description: 'Plan posts and captions.' },
   { id: 'documents', name: 'Document Studio', icon: '▤', description: 'Create and export useful documents.' },
   { id: 'images', name: 'Image Studio', icon: '▧', description: 'Generate visuals from text prompts.' },
-  { id: 'pdf', name: 'PDF Assistant', icon: '▤', description: 'Upload a PDF and ask questions.' }
+  { id: 'pdf', name: 'PDF Assistant', icon: '▤', description: 'Upload a PDF and ask questions.' },
+  { id: 'code', name: 'Code Assistant', icon: '</>', description: 'Explain, debug and improve code.' },
+  { id: 'grammar', name: 'Grammar & Rewrite', icon: 'Aa', description: 'Polish text without changing its meaning.' },
+  { id: 'study', name: 'Study Tutor', icon: '⌘', description: 'Learn with examples and practice questions.' },
+  { id: 'business', name: 'Business Planner', icon: '↗', description: 'Build a practical business launch plan.' }
 ];
 
 function dateLabel(value: string) {
