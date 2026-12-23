@@ -27,7 +27,7 @@ class CandleInput(BaseModel):
 class AnalysisRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(min_length=1, max_length=30)
-    timeframe: Literal["5m", "15m", "1h", "4h", "1d"]
+    timeframe: Literal["1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"]
     candles: list[CandleInput] = Field(min_length=1, max_length=2000)
     higher_timeframe_candles: list[CandleInput] = Field(default_factory=list, max_length=2000)
 
@@ -50,7 +50,7 @@ def analyze(request: AnalysisRequest):
 class ForecastRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(min_length=1, max_length=30)
-    timeframe: Literal["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"]
+    timeframe: Literal["1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"]
     candles: list[CandleInput] = Field(min_length=350, max_length=2000)
 
 
