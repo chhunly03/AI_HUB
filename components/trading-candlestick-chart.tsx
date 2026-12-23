@@ -67,6 +67,10 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [hover, setHover] = useState<{ time: string; price: string } | null>(null);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+  const [simulatedSide, setSimulatedSide] = useState<'buy' | 'sell' | null>(null);
+  const [simulatedEntry, setSimulatedEntry] = useState('');
+  const [simulatedTakeProfit, setSimulatedTakeProfit] = useState('');
+  const [simulatedStopLoss, setSimulatedStopLoss] = useState('');
 
   const drawingKey = `sparktools-chart-drawings:${market}:${symbol.toUpperCase()}:${timeframe}`;
 
@@ -117,16 +121,17 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       candleSeriesRef.current = candleSeries;
       volumeSeriesRef.current = volumeSeries;
       const currentCandles = candlesRef.current;
+      // Apply candles that may have arrived before the chart library finished loading.
       if (currentCandles.length) {
         candleSeries.setData(currentCandles.map(c => ({ time: c.time as any, open: c.open, high: c.high, low: c.low, close: c.close })));
         volumeSeries.setData(currentCandles.map(c => ({ time: c.time as any, value: c.volume || 0, color: c.close >= c.open ? 'rgba(22,163,106,.42)' : 'rgba(225,77,90,.42)' })));
         lastCandleTimeRef.current = currentCandles[currentCandles.length - 1].time;
         hasSetDataRef.current = true;
         chart.timeScale().fitContent();
+      } else {
+        hasSetDataRef.current = false;
+        lastCandleTimeRef.current = null;
       }
-
-      hasSetDataRef.current = false;
-      lastCandleTimeRef.current = null;
       clickHandler = (param: any) => {
         if (drawingModeRef.current !== 'horizontal' || !param.point || !candleSeriesRef.current) return;
         const price = candleSeriesRef.current.coordinateToPrice(param.point.y);
@@ -292,6 +297,12 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         addPriceLine(zone.lower, zone.kind.replaceAll('_',' ').toUpperCase()+' L', color, 2);
         addPriceLine(zone.upper, zone.kind.replaceAll('_',' ').toUpperCase()+' H', color, 2);
       });
+      if (simulatedSide) {
+        const entry = Number(simulatedEntry), target = Number(simulatedTakeProfit), stop = Number(simulatedStopLoss);
+        if (Number.isFinite(entry)) addPriceLine(entry, simulatedSide === 'buy' ? 'SIM BUY ENTRY' : 'SIM SELL ENTRY', '#36c9bd', 0);
+        if (Number.isFinite(target)) addPriceLine(target, 'SIM TAKE PROFIT', '#31c48d', 0);
+        if (Number.isFinite(stop)) addPriceLine(stop, 'SIM STOP LOSS', '#ef5265', 0);
+      }
       if (setup && setup.bias !== 'wait') {
         if (setup.entry !== null) addPriceLine(setup.entry, 'AI ENTRY', '#36c9bd', 0);
         if (setup.stopLoss !== null) addPriceLine(setup.stopLoss, 'AI STOP', '#ef5265', 0);
@@ -299,7 +310,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       }
     }
     drawings.forEach(drawing => addPriceLine(drawing.price, drawing.label, drawing.color, 0));
-  }, [candles, zones, zoneAnalysis, setup, showFib, showAiOverlays, drawings, addPriceLine]);
+  }, [candles, zones, zoneAnalysis, setup, showFib, showAiOverlays, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss]);
 
   useEffect(() => {
     const selectedMarket = analyzerMarket(market, symbol);
@@ -329,6 +340,23 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   function removeDrawing(id: string) { setDrawings(previous => previous.filter(item => item.id !== id)); }
   function clearDrawings() { setDrawings([]); }
   function resetZoom() { chartRef.current?.timeScale().fitContent(); chartRef.current?.priceScale('right').applyOptions({ autoScale: true }); }
+  function createSimulatedPosition(side: 'buy' | 'sell') {
+    if (!stats) return;
+    const entry = stats.price;
+    const risk = Math.max(stats.atr || 0, Math.abs(entry) * 0.001);
+    const stop = side === 'buy' ? entry - risk : entry + risk;
+    const target = side === 'buy' ? entry + risk * 2 : entry - risk * 2;
+    setSimulatedSide(side);
+    setSimulatedEntry(String(Number(entry.toFixed(6))));
+    setSimulatedStopLoss(String(Number(stop.toFixed(6))));
+    setSimulatedTakeProfit(String(Number(target.toFixed(6))));
+  }
+  function clearSimulatedPosition() {
+    setSimulatedSide(null);
+    setSimulatedEntry('');
+    setSimulatedTakeProfit('');
+    setSimulatedStopLoss('');
+  }
 
   return <section className="trading-chart-panel trading-chart-terminal professional-trading-desk">
     <div className="trading-chart-head">
@@ -342,6 +370,19 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       <div><small>RSI (14)</small><strong>{stats.rsi===null?'—':stats.rsi.toFixed(1)}</strong><em>{stats.rsi===null?'Insufficient data':stats.rsi>=70?'Upper momentum zone':stats.rsi<=30?'Lower momentum zone':'Neutral range'}</em></div>
       <div><small>EMA 20 / 50</small><strong>{stats.ema20===null||stats.ema50===null?'—':priceLabel(stats.ema20)+' / '+priceLabel(stats.ema50)}</strong><em className={stats.trend.toLowerCase()}>{stats.trend} trend estimate</em></div>
       <div><small>ATR (14) / VOLUME</small><strong>{priceLabel(stats.atr)} / {stats.volume?stats.volume.toLocaleString(undefined,{maximumFractionDigits:2}):'—'}</strong><em>Volatility / latest candle</em></div>
+    </div>}
+    <div className="trading-position-toolbar professional-position-toolbar">
+      <div><b>POSITION TOOL · SIMULATION ONLY</b><small>Build a visual BUY / SELL risk map from the latest loaded candle. No broker orders are sent.</small></div>
+      <div className="trading-position-side">
+        <button type="button" className={simulatedSide==='buy'?'active long':''} disabled={!stats} onClick={()=>createSimulatedPosition('buy')}>BUY / LONG</button>
+        <button type="button" className={simulatedSide==='sell'?'active short':''} disabled={!stats} onClick={()=>createSimulatedPosition('sell')}>SELL / SHORT</button>
+      </div>
+    </div>
+    {simulatedSide && <div className="trading-chart-levels trading-chart-levels-terminal professional-sim-levels">
+      <label>ENTRY<input type="number" value={simulatedEntry} onChange={e=>setSimulatedEntry(e.target.value)} step="any"/></label>
+      <label>TAKE PROFIT<input type="number" value={simulatedTakeProfit} onChange={e=>setSimulatedTakeProfit(e.target.value)} step="any"/></label>
+      <label>STOP LOSS<input type="number" value={simulatedStopLoss} onChange={e=>setSimulatedStopLoss(e.target.value)} step="any"/></label>
+      <button type="button" onClick={clearSimulatedPosition}>Clear position</button>
     </div>}
     <div className="professional-chart-toolbar">
       <button type="button" className={showFib?'active':''} onClick={()=>setShowFib(v=>!v)}>Fibonacci</button>
