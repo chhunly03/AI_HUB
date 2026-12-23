@@ -469,28 +469,32 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       addPriceLine(item.upper as number, horizon + ' UPPER RANGE', '#64748b', 3);
     });
     const lastActual = candles[candles.length - 1];
-    const shortPath = (forecastData?.forecast_path || [])
-      .map(point => ({
-        ...point,
-        // Lightweight Charts expects Unix seconds, not milliseconds.
-        time: point.time > 10_000_000_000 ? Math.floor(point.time / 1000) : Math.floor(point.time),
-      }))
-      .filter(point =>
-        Number.isFinite(point.time) &&
-        Number.isFinite(point.predicted_mid) &&
-        Number.isFinite(point.lower) &&
-        Number.isFinite(point.upper) &&
-        point.lower <= point.predicted_mid &&
-        point.predicted_mid <= point.upper
-      )
-      .sort((a,b) => a.time-b.time)
-      .filter((point,index,array) => index === 0 || point.time > array[index-1].time);
-    // The chart may receive a newer live candle while the server is still
-    // calculating a forecast from the previous snapshot. Never pass an
-    // out-of-order timestamp to Lightweight Charts: it throws at setData().
-    const forecastIsAhead = shortPath.length === 5 &&
+    const candleSeconds: Record<string, number> = { '1s': 1, '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '2h': 7200, '4h': 14400, '6h': 21600, '8h': 28800, '12h': 43200, '1d': 86400, '3d': 259200, '1w': 604800, '1M': 2592000 };
+    const stepSeconds = candleSeconds[timeframe] || 300;
+    const rawPath = (forecastData?.forecast_path || [])
+      .map(point => ({ ...point, time: point.time > 10_000_000_000 ? Math.floor(point.time / 1000) : Math.floor(point.time) }))
+      .filter(point => Number.isFinite(point.time) && Number.isFinite(point.predicted_mid) && Number.isFinite(point.lower) && Number.isFinite(point.upper) && point.lower <= point.predicted_mid && point.predicted_mid <= point.upper)
+      .sort((a,b) => a.step-b.step);
+    const forecastAsOf = Number(forecastData?.data_as_of || 0);
+    const referenceCandle = forecastAsOf
+      ? candles.reduce<Candle | null>((best, candle) => candle.time <= forecastAsOf && (!best || candle.time > best.time) ? candle : best, null)
+      : candles.find(candle => candle.time === rawPath[0]?.time - stepSeconds) || null;
+    const forecastAge = forecastAsOf && lastActual ? Math.max(0, lastActual.time - forecastAsOf) : 0;
+    const forecastFresh = !forecastAsOf || forecastAge <= Math.max(30, stepSeconds * 10);
+    // Re-anchor a still-fresh model path to the newest live candle. This keeps
+    // the projected path visible while the live feed advances, without using
+    // a forecast indefinitely after its source snapshot becomes stale.
+    const rebase = referenceCandle && referenceCandle.close > 0 ? lastActual.close / referenceCandle.close : 1;
+    const shortPath = rawPath.map(point => ({
+      ...point,
+      time: lastActual.time + Math.max(1, Number(point.step) || 1) * stepSeconds,
+      predicted_mid: point.predicted_mid * rebase,
+      lower: point.lower * rebase,
+      upper: point.upper * rebase,
+    }));
+    const forecastIsAhead = forecastFresh && shortPath.length === 5 &&
       shortPath[0].time > lastActual.time &&
-      shortPath.every((point,index) => index === 0 || point.time > shortPath[index-1].time);
+      shortPath.every((point,index) => point.time > (index ? shortPath[index-1].time : lastActual.time));
     if (forecastIsAhead && chartRef.current && chartLibRef.current?.LineSeries) {
       const pathSeries = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a78bfa', lineWidth: 3, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: true, title: 'AI ' + timeframe.toUpperCase() + ' SCENARIO' });
       const pathData = [
@@ -500,9 +504,6 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       try {
         pathSeries.setData(pathData);
         lineSeriesRef.current.push(pathSeries);
-        // Keep the user's current zoom and scroll position. Forecast points are
-        // stored at their future timestamps, so they remain available when the
-        // user scrolls back to the live edge instead of forcing a recenter.
       } catch (error) {
         chartRef.current.removeSeries(pathSeries);
         console.warn('Skipped stale or invalid AI forecast path:', error);
