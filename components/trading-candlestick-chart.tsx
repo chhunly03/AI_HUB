@@ -235,7 +235,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     let reconnectTimer: number | null = null;
     let reconnectDelay = 1000;
     let disposed = false;
-    const streamUrl = 'wss://stream.binance.com:9443/ws/' + symbol.toLowerCase() + '@kline_' + interval;
+    const streamSymbol = symbol.toUpperCase() === 'BTCUSD' ? 'BTCUSDT' : symbol;
+    const streamUrl = 'wss://stream.binance.com:9443/ws/' + streamSymbol.toLowerCase() + '@kline_' + interval;
     const connect = () => {
       if (disposed) return;
       try {
