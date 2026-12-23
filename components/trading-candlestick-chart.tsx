@@ -333,40 +333,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     return { price: latest.close, change: first.close ? ((latest.close-first.close)/first.close)*100 : 0, high: Math.max(...candles.map(c=>c.high)), low: Math.min(...candles.map(c=>c.low)), volume: latest.volume || 0, rsi, ema20, ema50, trend, atr: ranges.reduce((a,b)=>a+b,0)/Math.max(1,ranges.length) };
   }, [candles]);
 
-  const prediction = useMemo(() => {
-    if (!candles.length || !stats || candles.length < 20) return null;
-    const completed = candles.slice(0, -1);
-    if (completed.length < 20) return null;
-    const latest = completed[completed.length - 1];
-    const closes = completed.map(c => c.close);
-    const ema = (period: number) => {
-      if (closes.length < period) return null;
-      const alpha = 2 / (period + 1);
-      return closes.slice(1).reduce((value, close) => value + alpha * (close - value), closes[0]);
-    };
-    const fast = ema(9), slow = ema(21);
-    const momentum = latest.close - completed[Math.max(0, completed.length - 4)].close;
-    const directionScore = (fast !== null && slow !== null && fast > slow ? 1 : fast !== null && slow !== null && fast < slow ? -1 : 0)
-      + (momentum > 0 ? 1 : momentum < 0 ? -1 : 0)
-      + (stats.rsi !== null && stats.rsi > 55 ? 1 : stats.rsi !== null && stats.rsi < 45 ? -1 : 0);
-    const bias = directionScore >= 2 ? 'bullish' as const : directionScore <= -2 ? 'bearish' as const : 'neutral' as const;
-    const volatility = Math.max(stats.atr, Math.abs(latest.close) * 0.0001);
-    const drift = bias === 'bullish' ? volatility * 0.55 : bias === 'bearish' ? -volatility * 0.55 : 0;
-    const center = latest.close + drift;
-    const band = volatility * 1.5;
-    const intervalSeconds: Record<string, number> = { '5m':300, '15m':900, '30m':1800, '1h':3600, '4h':14400, '1d':86400, '1w':604800 };
-    return {
-      bias, reference: latest.close, center,
-      lower: center - band, upper: center + band,
-      horizon: 'next 5 ' + timeframe + ' candles',
-      evidence: [
-        'EMA 9 / 21: ' + (fast !== null && slow !== null ? (fast > slow ? 'bullish alignment' : fast < slow ? 'bearish alignment' : 'flat') : 'not available'),
-        'Recent momentum: ' + (momentum > 0 ? 'positive' : momentum < 0 ? 'negative' : 'flat'),
-        'RSI (14): ' + (stats.rsi === null ? 'unavailable' : stats.rsi.toFixed(1))
-      ],
-      futureTime: latest.time + (intervalSeconds[timeframe] || 300) * 5
-    };
-  }, [candles, stats, timeframe]);
+
 
   const addPriceLine = useCallback((price: number, title: string, color: string, lineStyle = 2) => {
     if (!candleSeriesRef.current || !Number.isFinite(price)) return;
@@ -401,23 +368,24 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         lineSeriesRef.current.push(trend);
       }
     }
-    const readyForecasts = (forecastData?.forecasts || []).filter(item => item.status === 'READY' && Number.isFinite(item.predicted_mid));
-    if (readyForecasts.length && chartRef.current && chartLibRef.current?.LineSeries) {
-      const ordered = ['15m','1h','4h','24h'].map(h => readyForecasts.find(item => item.horizon === h)).filter(Boolean) as ForecastItem[];
-      const points = [{ time: candles[candles.length-1].time as any, value: candles[candles.length-1].close }, ...ordered.map(item => ({ time: item.target_at as any, value: item.predicted_mid as number }))].sort((a,b) => Number(a.time)-Number(b.time));
-      const path = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a78bfa', lineWidth: 2, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: true, title: 'MODEL PATH' });
-      path.setData(points);
-      lineSeriesRef.current.push(path);
-      ordered.forEach(item => {
-        addPriceLine(item.lower as number, item.horizon.toUpperCase()+' LOWER RANGE', '#64748b', 3);
-        addPriceLine(item.upper as number, item.horizon.toUpperCase()+' UPPER RANGE', '#64748b', 3);
-      });
-    }
-    if (prediction) {
-      addPriceLine(prediction.upper, '5-CANDLE RANGE HIGH', '#8b9bb8', 3);
-      addPriceLine(prediction.lower, '5-CANDLE RANGE LOW', '#8b9bb8', 3);
-      addPriceLine(prediction.center, 'MODEL SCENARIO', prediction.bias === 'bullish' ? '#31c48d' : prediction.bias === 'bearish' ? '#ef5265' : '#94a3b8', 2);
-    }
+    // Each horizon is an independent model estimate. Do not connect them into a
+    // synthetic zigzag path: that visual implies a continuous trajectory the model
+    // does not produce. Show each midpoint and its empirical range as separately
+    // labelled horizontal reference levels instead.
+    const readyForecasts = (forecastData?.forecasts || []).filter(item =>
+      item.status === 'READY' &&
+      Number.isFinite(item.predicted_mid) &&
+      Number.isFinite(item.lower) &&
+      Number.isFinite(item.upper) &&
+      Number(item.lower) <= Number(item.predicted_mid) &&
+      Number(item.predicted_mid) <= Number(item.upper)
+    );
+    readyForecasts.forEach(item => {
+      const horizon = item.horizon.toUpperCase();
+      addPriceLine(item.predicted_mid as number, horizon + ' MODEL MID', '#a78bfa', 2);
+      addPriceLine(item.lower as number, horizon + ' LOWER RANGE', '#64748b', 3);
+      addPriceLine(item.upper as number, horizon + ' UPPER RANGE', '#64748b', 3);
+    });
     if (showAiOverlays) {
       if (zoneAnalysis) {
         (zoneAnalysis.support_levels || []).forEach((price: number) => addPriceLine(price, 'SWING SUPPORT', '#31c48d', 3));
@@ -445,7 +413,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       }
     }
     drawings.forEach(drawing => addPriceLine(drawing.price, drawing.label, drawing.color, 0));
-  }, [candles, zones, zoneAnalysis, setup, showFib, showAiOverlays, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, prediction, forecastData]);
+  }, [candles, zones, zoneAnalysis, setup, showFib, showAiOverlays, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, forecastData]);
 
   useEffect(() => {
     const selectedMarket = analyzerMarket(market, symbol);
