@@ -70,6 +70,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [showFib, setShowFib] = useState(false);
   const [showAiOverlays, setShowAiOverlays] = useState(false);
   const [showAdvancedAnalysis, setShowAdvancedAnalysis] = useState(false);
+  const [showTechnicalIndicators, setShowTechnicalIndicators] = useState(true);
   const [signalToast, setSignalToast] = useState<{ id: string; side: 'buy' | 'sell'; title: string; detail: string } | null>(null);
   const lastAlertedCandleRef = useRef<string>('');
   const [drawingMode, setDrawingMode] = useState<'none' | 'horizontal'>('none');
@@ -369,6 +370,45 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     priceLinesRef.current = [];
     lineSeriesRef.current.forEach(series => chartRef.current?.removeSeries(series));
     lineSeriesRef.current = [];
+    if (showTechnicalIndicators && chartLibRef.current?.LineSeries && chartRef.current) {
+      const makeEma = (period: number) => {
+        if (candles.length < period) return [];
+        const alpha = 2 / (period + 1);
+        let value = candles[0].close;
+        return candles.map((candle, index) => {
+          value = index === 0 ? candle.close : candle.close * alpha + value * (1 - alpha);
+          return index >= period - 1 ? { time: candle.time as any, value } : null;
+        }).filter(Boolean);
+      };
+      const ema20 = chartRef.current.addSeries(chartLibRef.current.LineSeries, {
+        color: '#38bdf8', lineWidth: 2, lastValueVisible: false, priceLineVisible: false,
+        crosshairMarkerVisible: false, title: 'EMA 20',
+      });
+      const ema50 = chartRef.current.addSeries(chartLibRef.current.LineSeries, {
+        color: '#f59e0b', lineWidth: 2, lastValueVisible: false, priceLineVisible: false,
+        crosshairMarkerVisible: false, title: 'EMA 50',
+      });
+      ema20.setData(makeEma(20));
+      ema50.setData(makeEma(50));
+      lineSeriesRef.current.push(ema20, ema50);
+      let cumulativePV = 0;
+      let cumulativeVolume = 0;
+      const vwapData = candles.map(candle => {
+        const typical = (candle.high + candle.low + candle.close) / 3;
+        const volume = Math.max(0, candle.volume || 0);
+        cumulativePV += typical * volume;
+        cumulativeVolume += volume;
+        return cumulativeVolume > 0 ? { time: candle.time as any, value: cumulativePV / cumulativeVolume } : null;
+      }).filter(Boolean);
+      if (vwapData.length) {
+        const vwap = chartRef.current.addSeries(chartLibRef.current.LineSeries, {
+          color: '#c084fc', lineWidth: 2, lineStyle: 2, lastValueVisible: false,
+          priceLineVisible: false, crosshairMarkerVisible: false, title: 'VWAP',
+        });
+        vwap.setData(vwapData);
+        lineSeriesRef.current.push(vwap);
+      }
+    }
     if (showFib) {
       const highIndex = candles.reduce((best,c,i,all) => c.high > all[best].high ? i : best,0);
       const lowIndex = candles.reduce((best,c,i,all) => c.low < all[best].low ? i : best,0);
@@ -474,7 +514,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       }
     }
     drawings.forEach(drawing => addPriceLine(drawing.price, drawing.label, drawing.color, 0));
-  }, [candles, zones, zoneAnalysis, setup, showFib, showAiOverlays, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, forecastData]);
+  }, [candles, zones, zoneAnalysis, setup, showFib, showAiOverlays, showTechnicalIndicators, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, forecastData]);
 
   useEffect(() => {
     const selectedMarket = analyzerMarket(market, symbol);
@@ -646,6 +686,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       <button type="button" onClick={()=>zoomTime(1.4)} title="Zoom out horizontally">－ Time</button>
       <button type="button" onClick={()=>zoomPrice(0.7)} title="Zoom in vertically">＋ Price</button>
       <button type="button" onClick={()=>zoomPrice(1.4)} title="Zoom out vertically">－ Price</button>
+      <button type="button" className={showTechnicalIndicators?'active':''} onClick={()=>setShowTechnicalIndicators(v=>!v)} title="Toggle EMA 20, EMA 50 and VWAP">EMA / VWAP</button>
       <button type="button" className={showVolume?'active':''} onClick={()=>setShowVolume(v=>!v)}>Volume</button>
       <button type="button" className={showAdvancedAnalysis?'active':''} onClick={()=>setShowAdvancedAnalysis(v=>!v)}>{showAdvancedAnalysis ? 'Hide analysis tools' : 'Advanced analysis'}</button>
       <button type="button" onClick={resetZoom}>Reset zoom</button>
