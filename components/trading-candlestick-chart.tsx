@@ -138,7 +138,25 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     });
     const volumeMax = Math.max(1, ...candles.map(c => c.volume || 0));
     const volumeBars = candles.map((c, i) => ({ x: left + i * step + step / 2, h: ((c.volume || 0) / volumeMax) * 52, bullish: c.close >= c.open }));
-    return { width, height, left, right, top, bottom, min, max, y, bars, volumeBars, bodyWidth, step, plotWidth, hasPlan, entryValue, tpValue, slValue };
+    const swingHighIndex = candles.reduce((best, candle, index, all) => candle.high > all[best].high ? index : best, 0);
+    const swingLowIndex = candles.reduce((best, candle, index, all) => candle.low < all[best].low ? index : best, 0);
+    const swingHigh = candles[swingHighIndex].high;
+    const swingLow = candles[swingLowIndex].low;
+    const downSwing = swingHighIndex < swingLowIndex;
+    const fibRatios = [0, .236, .382, .5, .618, .786, 1];
+    const fibLevels = fibRatios.map(ratio => ({
+      ratio,
+      value: downSwing ? swingHigh - (swingHigh - swingLow) * ratio : swingLow + (swingHigh - swingLow) * ratio
+    }));
+    const trendStart = downSwing
+      ? { x: left + swingHighIndex * step + step / 2, y: y(swingHigh) }
+      : { x: left + swingLowIndex * step + step / 2, y: y(swingLow) };
+    const trendEnd = downSwing
+      ? { x: left + swingLowIndex * step + step / 2, y: y(swingLow) }
+      : { x: left + swingHighIndex * step + step / 2, y: y(swingHigh) };
+    const trendSlope = (trendEnd.y - trendStart.y) / Math.max(1, trendEnd.x - trendStart.x);
+    const projectedTrendY = trendEnd.y + trendSlope * (left + plotWidth - trendEnd.x);
+    return { width, height, left, right, top, bottom, min, max, y, bars, volumeBars, bodyWidth, step, plotWidth, hasPlan, entryValue, tpValue, slValue, fibLevels, trendStart, trendEnd, projectedTrendY, downSwing };
   }, [candles, entry, takeProfit, stopLoss, side]);
 
   const priceLabel = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 6 });
@@ -171,6 +189,15 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     </div>
     {loading ? <div className="trading-chart-state">Loading market candles…</div> : error ? <div className="trading-chart-state error">{error}</div> : chart ? <div className="trading-chart-scroll trading-chart-scroll-terminal"><svg viewBox={'0 0 ' + chart.width + ' ' + chart.height} role="img" aria-label={symbol + ' candlestick chart with bullish green and bearish red candles and illustrative risk reward position'}>
       {[0,1,2,3,4,5,6].map(i => { const value = chart.max - (chart.max - chart.min) * i / 6; const yy = chart.y(value); return <g key={i}><line x1={chart.left} x2={chart.width-chart.right} y1={yy} y2={yy} stroke="#64748b" opacity=".24" strokeDasharray="3 5"/><text x={chart.width-chart.right+10} y={yy+4} fill="#aab2c5" fontSize="12">{priceLabel(value)}</text></g>; })}
+      <g className="trading-fibonacci-overlay">
+        <rect x={chart.left} y={chart.top} width={chart.plotWidth} height={chart.height-chart.top-chart.bottom} fill="#94a3b8" opacity=".025"/>
+        {chart.fibLevels.map(level => <g key={level.ratio}>
+          <line x1={chart.left} x2={chart.width-chart.right} y1={chart.y(level.value)} y2={chart.y(level.value)} stroke={level.ratio===.5 ? "#94a3b8" : "#64748b"} strokeWidth={level.ratio===.5 ? 1.4 : 1} opacity={level.ratio===.5 ? .7 : .42}/>
+          <text x={chart.left+7} y={chart.y(level.value)-5} fill="#aab2c5" fontSize="11">{level.ratio.toFixed(3)} · {priceLabel(level.value)}</text>
+        </g>)}
+        <line x1={chart.trendStart.x} y1={chart.trendStart.y} x2={chart.width-chart.right} y2={chart.projectedTrendY} stroke="#94a3b8" strokeWidth="1.6" strokeDasharray="7 5" opacity=".62"/>
+        <text x={chart.width-chart.right-5} y={Math.max(chart.top+12,Math.min(chart.height-chart.bottom-8,chart.projectedTrendY-8))} textAnchor="end" fill="#aab2c5" fontSize="10">{chart.downSwing ? "Descending trendline" : "Ascending trendline"}</text>
+      </g>
       {chart.hasPlan && (() => {
         const x = chart.left + chart.plotWidth * .56;
         const boxWidth = chart.plotWidth * .25;
