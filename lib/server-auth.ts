@@ -1,11 +1,17 @@
 import 'server-only';
 
 import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 
-const scrypt = promisify(scryptCallback);
+function deriveScrypt(password: string, salt: Buffer, keyLength: number, options: { N: number; r: number; p: number; maxmem: number }): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scryptCallback(password, salt, keyLength, options, (error, derivedKey) => {
+      if (error) reject(error);
+      else resolve(derivedKey as Buffer);
+    });
+  });
+}
 const COOKIE_NAME = 'sparktools_session';
 const SESSION_DAYS = 30;
 
@@ -47,7 +53,7 @@ function hashToken(token: string) {
 
 async function hashPassword(password: string) {
   const salt = randomBytes(16);
-  const derived = await scrypt(password, salt, 64, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }) as Buffer;
+  const derived = await deriveScrypt(password, salt, 64, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }) as Buffer;
   return `scrypt:${salt.toString('hex')}:${derived.toString('hex')}`;
 }
 
@@ -56,7 +62,7 @@ async function verifyPassword(password: string, encoded: string) {
   if (scheme !== 'scrypt' || !saltHex || !hashHex) return false;
   try {
     const expected = Buffer.from(hashHex, 'hex');
-    const actual = await scrypt(password, Buffer.from(saltHex, 'hex'), expected.length, {
+    const actual = await deriveScrypt(password, Buffer.from(saltHex, 'hex'), expected.length, {
       N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024
     }) as Buffer;
     return expected.length === actual.length && timingSafeEqual(expected, actual);
