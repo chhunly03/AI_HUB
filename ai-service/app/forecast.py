@@ -138,7 +138,9 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
     evaluated = _evaluate_due(conn,symbol,timeframe,bars)
     output = []
     for name, target_seconds in HORIZONS.items():
-        if target_seconds < seconds:\n            output.append({\"horizon\":name,\"status\":\"UNSUPPORTED_RESOLUTION\",\"message\":\"Selected candle timeframe is coarser than this forecast horizon.\"})\n            continue\n        steps = max(1, round(target_seconds/seconds))
+        if target_seconds < seconds:
+            output.append({"horizon": name, "status": "UNSUPPORTED_RESOLUTION", "message": "Selected candle timeframe is coarser than this forecast horizon."})
+            continue\n        steps = max(1, round(target_seconds/seconds))
         # Supervised samples only enter training after their forward label has matured.
         samples = list(range(60, len(bars)-steps))
         if len(samples) < 80:
