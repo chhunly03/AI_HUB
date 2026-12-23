@@ -591,7 +591,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   }, [candles, market, symbol, timeframe, signalForLatestClosedCandle]);
 
   const stale = dataAsOf ? (Date.now()/1000-dataAsOf) > (timeframe === '1s' ? 15 : timeframe === '1m' ? 3*60 : timeframe === '3m' ? 9*60 : timeframe === '5m' ? 15*60 : timeframe === '15m' ? 45*60 : timeframe === '30m' ? 90*60 : timeframe === '1h' ? 3*3600 : timeframe === '2h' ? 6*3600 : timeframe === '4h' ? 12*3600 : timeframe === '6h' ? 18*3600 : timeframe === '8h' ? 24*3600 : timeframe === '12h' ? 36*3600 : timeframe === '1d' ? 48*3600 : timeframe === '3d' ? 6*86400 : timeframe === '1w' ? 10*86400 : 40*86400) : false;
-  const priceLabel = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 6 });
+  function priceLabel(value: number) { return value.toLocaleString(undefined, { maximumFractionDigits: 6 }); }
 
   function removeDrawing(id: string) { setDrawings(previous => previous.filter(item => item.id !== id)); }
   function clearDrawings() { setDrawings([]); }
