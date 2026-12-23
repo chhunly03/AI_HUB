@@ -32,13 +32,14 @@ export async function POST(request: Request) {
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ error: 'AI analysis is not configured yet. The administrator must add GEMINI_API_KEY.' }, { status: 503 });
+      return NextResponse.json({ error: 'AI analysis is temporarily unavailable because the AI service is not configured.' }, { status: 503 });
     }
 
     try {
       reservation = await reserveCreditForCurrentUser();
     } catch (creditError) {
-      const issue = creditError instanceof Error ? creditError.message : 'Could not reserve an AI credit.';
+      const rawIssue = creditError instanceof Error ? creditError.message : 'Could not reserve an AI credit.';
+      const issue = /administrator|contact support/i.test(rawIssue) ? 'The AI credit service is temporarily unavailable. Please try again later.' : rawIssue;
       const remaining = (creditError as Error & { creditsRemaining?: number }).creditsRemaining;
       const status = (creditError as Error & { code?: string }).code === 'insufficient_credits' ? 402 : 503;
       return NextResponse.json({ error: issue, creditsRemaining: remaining }, { status });
