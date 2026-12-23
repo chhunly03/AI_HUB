@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';\nimport { randomUUID } from 'node:crypto';
+import { NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { getCurrentUser } from '@/lib/server-auth';
 
