@@ -39,6 +39,7 @@ function analyzerMarket(market: string, symbol: string) {
 export default function TradingCandlestickChart({ market, symbol, timeframe, setup = null }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<any>(null);
+  const chartLibRef = useRef<any>(null);
   const candleSeriesRef = useRef<any>(null);
   const volumeSeriesRef = useRef<any>(null);
   const lineSeriesRef = useRef<any[]>([]);
@@ -109,6 +110,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       });
       volumeSeries.priceScale().applyOptions({ scaleMargins: { top: .82, bottom: 0 } });
       chartRef.current = chart;
+      chartLibRef.current = lib;
       candleSeriesRef.current = candleSeries;
       volumeSeriesRef.current = volumeSeries;
 
@@ -146,6 +148,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       if (chart && crosshairHandler) chart.unsubscribeCrosshairMove(crosshairHandler);
       chart?.remove();
       chartRef.current = null;
+      chartLibRef.current = null;
       candleSeriesRef.current = null;
       volumeSeriesRef.current = null;
     };
@@ -252,6 +255,17 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         const price = down ? high-(high-low)*r : low+(high-low)*r;
         addPriceLine(price, (r*100).toFixed(1)+'% Fib', r >= .618 && r <= .786 ? '#d8c58b' : '#8290a8', 3);
       });
+      [1.272,1.618].forEach(r => {
+        const price = down ? low-(high-low)*(r-1) : low+(high-low)*r;
+        addPriceLine(price, (r*100).toFixed(1)+'% Fib extension', '#9b8ac7', 3);
+      });
+      if (chartLibRef.current && chartRef.current) {
+        const from = down ? candles[highIndex] : candles[lowIndex];
+        const to = down ? candles[lowIndex] : candles[highIndex];
+        const trend = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a9b5ca', lineWidth: 2, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
+        trend.setData([{ time: from.time as any, value: down ? high : low }, { time: to.time as any, value: down ? low : high }]);
+        lineSeriesRef.current.push(trend);
+      }
     }
     if (showAiOverlays) {
       zones.slice(0, 30).forEach(zone => {
@@ -272,7 +286,6 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     const selectedMarket = analyzerMarket(market, symbol);
     if (!selectedMarket || !['5m','15m','1h','4h','1d'].includes(timeframe)) { setZones([]); setZoneError(''); return; }
     const controller = new AbortController();
-    let initial = true;
     async function loadZones() {
       try {
         const response = await fetch('/api/future-trade-zones?market='+selectedMarket+'&symbol='+encodeURIComponent(symbol)+'&timeframe='+timeframe,{cache:'no-store',signal:controller.signal});
@@ -284,14 +297,13 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       } catch(e) {
         if (!controller.signal.aborted) setZoneError(e instanceof Error ? e.message : 'Zone analysis is unavailable.');
       }
-      initial = false;
     }
     void loadZones();
     const refresh = window.setInterval(() => { if (!controller.signal.aborted) void loadZones(); }, 60_000);
     return () => { window.clearInterval(refresh); controller.abort(); };
   }, [market, symbol, timeframe]);
 
-  const stale = dataAsOf ? (Date.now()/1000-dataAsOf) > (timeframe === '5m' ? 15*60 : timeframe === '15m' ? 45*60 : timeframe === '1h' ? 3*3600 : timeframe === '4h' ? 12*3600 : 48*3600) : false;
+  const stale = dataAsOf ? (Date.now()/1000-dataAsOf) > (timeframe === '5m' ? 15*60 : timeframe === '15m' ? 45*60 : timeframe === '30m' ? 90*60 : timeframe === '1h' ? 3*3600 : timeframe === '4h' ? 12*3600 : timeframe === '1w' ? 10*86400 : 48*3600) : false;
   const priceLabel = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 6 });
 
   function removeDrawing(id: string) { setDrawings(previous => previous.filter(item => item.id !== id)); }
