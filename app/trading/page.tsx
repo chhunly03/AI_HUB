@@ -118,6 +118,7 @@ export default function TradingAnalystPage() {
       updatedAt: new Date().toISOString()
     };
     setConversations(previous => [updated, ...previous.filter(item => item.id !== updated.id)]);
+    void persistConversation(updated);
     setActiveId(updated.id);
     setQuestion('');
     setBusy(true);
