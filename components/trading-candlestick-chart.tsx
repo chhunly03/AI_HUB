@@ -603,6 +603,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
             <span>Model midpoint {priceLabel(item.predicted_mid as number)}</span>
             <span>Return estimate {Number(item.predicted_return_pct).toFixed(3)}%</span>
             <span>Walk-forward samples {item.validation_samples ?? 0}</span>
+            {item.directional_hit_rate !== null && item.directional_hit_rate !== undefined && <span>Historical directional hit rate {(item.directional_hit_rate*100).toFixed(1)}% · not a probability</span>}
           </> : <span>{item.status === 'UNSUPPORTED_RESOLUTION' ? 'Use a smaller chart timeframe' : 'More history required'}</span>}
         </div>)}
       </div>
