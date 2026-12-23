@@ -189,7 +189,7 @@ export default function TradingAnalystPage() {
       <section className="trading-chat-main panel-surface">
         <div className="trading-chat-toolbar">
           <div><p className="eyebrow">LIVE MARKET CONTEXT</p><strong>Global market assistant</strong></div>
-          <label>TIMEFRAME <select value={timeframe} onChange={e => setTimeframe(e.target.value)}><option value="15m">15m</option><option value="1h">1h</option><option value="4h">4h</option><option value="1d">1D</option></select></label>
+          <label>TIMEFRAME <select value={timeframe} onChange={e => setTimeframe(e.target.value)}><option value="5m">5m</option><option value="15m">15m</option><option value="30m">30m</option><option value="1h">1h</option><option value="4h">4h</option><option value="1d">1D</option><option value="1w">1W</option></select></label>
         </div>
         <div className="trading-asset-controls">
           <label>MARKET <select value={market} onChange={e => { const next = e.target.value as Market; setMarket(next); setSymbol(marketOptions.find(item => item.id === next)!.examples[0]); }} >{marketOptions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
