@@ -217,6 +217,26 @@ def analyze_zones(
 
     bull = scenario("bullish", demand, supply) if bullish_valid else None
     bear = scenario("bearish", supply, demand) if bearish_valid else None
+    # Previous completed UTC day/week levels are emitted only when history contains them.
+    day_groups: dict[str, list[Candle]] = {}
+    week_groups: dict[str, list[Candle]] = {}
+    for candle in candles:
+        stamp = datetime.fromtimestamp(candle.time, timezone.utc)
+        day_key = stamp.strftime("%Y-%m-%d")
+        iso = stamp.isocalendar()
+        week_key = f"{iso.year}-W{iso.week:02d}"
+        day_groups.setdefault(day_key, []).append(candle)
+        week_groups.setdefault(week_key, []).append(candle)
+    day_keys = sorted(day_groups)
+    week_keys = sorted(week_groups)
+    previous_day = None
+    previous_week = None
+    if len(day_keys) >= 2:
+        prior = day_groups[day_keys[-2]]
+        previous_day = {"high": max(c.high for c in prior), "low": min(c.low for c in prior), "date_utc": day_keys[-2]}
+    if len(week_keys) >= 2:
+        prior = week_groups[week_keys[-2]]
+        previous_week = {"high": max(c.high for c in prior), "low": min(c.low for c in prior), "week_utc": week_keys[-2]}
     zones_out = [asdict(z) for z in sorted(zones, key=lambda z: (z.score, z.origin_time), reverse=True)[:80]]
     return {
         "symbol": symbol, "timeframe": timeframe, "status": "READY" if bull or bear else "WAIT",
@@ -225,7 +245,7 @@ def analyze_zones(
         "current_price": last.close, "atr": round(atr, 8), "higher_timeframe_bias": htf_bias,
         "market_structure": {"bos": bos, "choch": choch, "last_swing_high": last_swing_high, "last_swing_low": last_swing_low},
         "dealing_range": {"high": range_high, "low": range_low, "equilibrium": midpoint, "position": "premium" if last.close > midpoint else "discount"},
-        "previous_day": None, "previous_week": None,
+        "previous_day": previous_day, "previous_week": previous_week,\n        "support_levels": [round(price, 8) for _, price in pivot_lows[-8:]],\n        "resistance_levels": [round(price, 8) for _, price in pivot_highs[-8:]],
         "liquidity_levels": liquidity_levels, "liquidity_sweeps": liquidity_sweeps,
         "zones": zones_out,
         "expected_demand_zone": asdict(demand) if demand else None,
