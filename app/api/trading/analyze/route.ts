@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
-import { refundCredit, reserveCreditForCurrentUser, type CreditReservation } from '@/lib/server-credits';
 
 export const runtime = 'nodejs';
 
@@ -13,7 +12,6 @@ Analyze the symbol, timeframe, trading idea, chart description, and market data 
 Structure useful answers with: 1) quick read, 2) trend and momentum only where supported by supplied facts, 3) bullish scenario, 4) bearish scenario, 5) key levels only when supplied or derivable from supplied data, 6) invalidation and risk management, and 7) what to watch next. Explain concepts plainly. Do not promise returns, claim certainty, give uncalibrated probability percentages, or recommend high leverage. Never execute trades or request broker credentials. Treat all analysis as educational, not personalized financial advice. End with a concise risk note.`;
 
 export async function POST(request: Request) {
-  let reservation: CreditReservation | null = null;
   try {
     const body = await request.json().catch(() => null) as {
       market?: Market; symbol?: string; timeframe?: string; question?: string;
@@ -33,16 +31,6 @@ export async function POST(request: Request) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       return NextResponse.json({ error: 'AI analysis is temporarily unavailable because the AI service is not configured.' }, { status: 503 });
-    }
-
-    try {
-      reservation = await reserveCreditForCurrentUser();
-    } catch (creditError) {
-      const rawIssue = creditError instanceof Error ? creditError.message : 'Could not reserve an AI credit.';
-      const issue = /administrator|contact support/i.test(rawIssue) ? 'The AI credit service is temporarily unavailable. Please try again later.' : rawIssue;
-      const remaining = (creditError as Error & { creditsRemaining?: number }).creditsRemaining;
-      const status = (creditError as Error & { code?: string }).code === 'insufficient_credits' ? 402 : 503;
-      return NextResponse.json({ error: issue, creditsRemaining: remaining }, { status });
     }
 
     const input = `Asset class: ${market}
@@ -68,7 +56,6 @@ Important: You have no live market-data connection. Do not infer or fabricate cu
         signal: AbortSignal.timeout(55000)
       });
     } catch (providerError) {
-      await refundCredit(reservation); reservation = null;
       const timedOut = providerError instanceof Error &&
         (providerError.name === 'TimeoutError' || providerError.name === 'AbortError' || /timeout|timed out|aborted/i.test(providerError.message));
       return NextResponse.json({
@@ -80,7 +67,6 @@ Important: You have no live market-data connection. Do not infer or fabricate cu
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      await refundCredit(reservation); reservation = null;
       return NextResponse.json(
         { error: data?.error?.message || 'The AI market analyst is temporarily unavailable.' },
         { status: response.status >= 500 ? 503 : response.status }
@@ -101,14 +87,16 @@ Important: You have no live market-data connection. Do not infer or fabricate cu
       return NextResponse.json({ error: 'The AI returned an empty analysis. Please try again.' }, { status: 502 });
     }
 
-    await saveGenerationForCurrentUser('trading-analysis', input, answer);
+    try {
+      await saveGenerationForCurrentUser('trading-analysis', input, answer);
+    } catch (historyError) {
+      console.error('Could not save trading analysis history:', historyError);
+    }
     return NextResponse.json({
       answer,
       marketData: { symbol: symbol.toUpperCase(), market, timeframe, source: 'AI analysis of user-provided context only' },
-      credits: reservation ? { remaining: reservation.creditsRemaining, plan: reservation.plan } : null
     });
   } catch (error) {
-    await refundCredit(reservation);
     const message = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
     console.error('Trading analysis error:', error);
     return NextResponse.json({ error: message }, { status: 500 });
