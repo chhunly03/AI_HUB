@@ -220,7 +220,7 @@ export default function Home() {
           </div>
         </div>
       </section>
-      <footer className="wrap footer"><span>✦ sparktools.ai</span><span>Free AI tools · <a href="/pricing">Plans</a> · <a href="/account">Your workspace</a></span></footer>
+      <footer className="wrap footer"><span>✦ sparktools.ai</span><span>Free AI tools · <a href="/account">Your workspace</a></span></footer>
     </main>
   );
 }
