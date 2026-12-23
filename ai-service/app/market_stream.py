@@ -22,7 +22,7 @@ ALLOWED = {"1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "
 
 def configured_pairs() -> list[tuple[str, str]]:
     symbols = [item.strip().upper() for item in os.getenv("BINANCE_STREAM_SYMBOLS", "BTCUSDT,ETHUSDT").split(",") if item.strip()]
-    intervals = [item.strip() for item in os.getenv("BINANCE_STREAM_TIMEFRAMES", "1m,5m,15m,1h").split(",") if item.strip()]
+    intervals = [item.strip() for item in os.getenv("BINANCE_STREAM_TIMEFRAMES", "1s,1m,3m,5m,15m,30m,1h,2h,4h,6h,8h,12h,1d,3d,1w,1M").split(",") if item.strip()]
     return [(symbol, interval) for symbol in symbols for interval in intervals if interval in ALLOWED and symbol.isalnum()]
 
 
