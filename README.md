@@ -103,3 +103,10 @@ The Document Assistant accepts PDF, DOCX, TXT, Markdown and CSV uploads up to 8 
 ## Admin analytics
 
 The private `/admin` page uses the `ADMIN_EMAILS` allowlist and server-side Supabase queries. Analytics include total and new accounts, total and recent AI generations, active paid accounts, remaining credits and plan distribution. It does not estimate Paddle revenue because billing revenue is not currently stored in the app's entitlement tables. Existing Paddle checkout, webhook and pricing code is separate and unchanged.
+
+
+## AI Trading Analyst
+
+The `/trading` workspace provides educational AI analysis for cryptocurrency, US stocks and forex. It calculates EMA 20/50, RSI 14, MACD momentum, ATR 14 and recent candle range levels from fetched OHLC candles. Crypto uses Binance public market data for USDT pairs. Stocks and forex use Twelve Data and require the server-side `TWELVEDATA_API_KEY` environment variable. Set the key in Vercel Project Settings → Environment Variables; never expose it with a `NEXT_PUBLIC_` prefix.
+
+Analysis is generated with the existing Gemini configuration and uses the existing AI credit reservation/refund and generation-history flow. It does not connect to brokers, execute trades, guarantee returns or provide calibrated probability forecasts. Market data is fetched on demand and may be delayed; verify prices and risks independently.
