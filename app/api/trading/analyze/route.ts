@@ -106,10 +106,23 @@ export async function POST(request: Request) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) return NextResponse.json({ error: 'AI analysis is not configured yet. The administrator must add GEMINI_API_KEY.' }, { status: 503 });
 
-    const marketData = await fetchCandles(market, symbol, timeframe);
+    let marketData: { candles: Candle[]; source: string; currency: string };
+    try {
+      marketData = await fetchCandles(market, symbol, timeframe);
+    } catch (marketError) {
+      const message = marketError instanceof Error ? marketError.message : 'Could not load market data.';
+      return NextResponse.json({ error: message }, { status: 422 });
+    }
     if (marketData.candles.length < 30) return NextResponse.json({ error: 'Not enough candle data to calculate the selected indicators.' }, { status: 422 });
     const indicators = calculateIndicators(marketData.candles);
-    reservation = await reserveCreditForCurrentUser();
+    try {
+      reservation = await reserveCreditForCurrentUser();
+    } catch (creditError) {
+      const issue = creditError instanceof Error ? creditError.message : 'Could not reserve an AI credit.';
+      const remaining = (creditError as Error & { creditsRemaining?: number }).creditsRemaining;
+      const status = (creditError as Error & { code?: string }).code === 'insufficient_credits' ? 402 : 503;
+      return NextResponse.json({ error: issue, creditsRemaining: remaining }, { status });
+    }
 
     const marketContext = {
       assetClass: market, symbol: symbol.toUpperCase(), timeframe,
