@@ -436,3 +436,11 @@ html[data-theme="dark"] .admin-success{background:#173526;color:#9de1b6}
 .chat-composer .chat-voice{background:var(--surface-soft);border:1px solid var(--line);color:var(--purple)}
 .chat-composer .chat-voice:hover{border-color:#b7a7f3}
 @media(max-width:560px){.chat-speech-language{max-width:118px}}
+
+/* Image studio edit mode */
+.image-mode-tabs{display:flex;gap:8px;margin-bottom:20px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--surface-soft)}
+.image-mode-tabs button{flex:1;padding:10px 12px;border:0;border-radius:7px;background:transparent;color:var(--muted);font:700 12px 'DM Sans',sans-serif;cursor:pointer}
+.image-mode-tabs button.active{background:var(--surface);color:var(--purple);box-shadow:0 1px 5px rgba(30,20,60,.08)}
+.image-prompt-panel input[type=file]{width:100%;padding:12px;border:1px dashed var(--line);border-radius:9px;background:var(--surface-soft);color:var(--ink);font:12px 'DM Sans',sans-serif}
+.doc-file-name{margin:8px 0 16px;color:var(--muted);font-size:11px}
+.chat-cloud-status{margin:-4px 0 12px;color:var(--muted);font-size:10px;line-height:1.5}
