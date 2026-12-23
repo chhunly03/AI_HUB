@@ -5,7 +5,7 @@ SparkTools AI is a Next.js application offering an AI workspace with AI Chat, AI
 ## Current visitor experience
 
 - The homepage and text-generation tools do not require an account.
-- The AI chat supports local conversation history and text/Markdown/CSV attachments (PDFs use the dedicated PDF Assistant).
+- The AI chat supports local conversation history, text/Markdown/CSV attachments, and browser voice dictation (English and Khmer where supported by the browser). PDFs use the dedicated PDF Assistant.
 - Signed-in users can browse saved generations, search their library, organize items into folders, mark favorites, and export results.
 - The prompt library includes writing, business, learning, social media, development, and productivity templates.
 - Visitors can submit prompts through `/api/generate`.
