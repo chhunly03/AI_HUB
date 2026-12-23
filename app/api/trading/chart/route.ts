@@ -17,7 +17,7 @@ function yahooSymbol(market: Market, raw: string) {
 }
 
 const yahooIntervals: Record<string, { range: string; interval: string }> = {
-  '5m': { range: '5d', interval: '5m' }, '15m': { range: '5d', interval: '15m' }, '30m': { range: '1mo', interval: '30m' }, '1h': { range: '1mo', interval: '1h' },
+  '5m': { range: '5d', interval: '5m' }, '15m': { range: '5d', interval: '15m' }, '30m': { range: '1mo', interval: '15m' }, '1h': { range: '1mo', interval: '1h' },
   '4h': { range: '3mo', interval: '1h' }, '1d': { range: '6mo', interval: '1d' }, '1w': { range: '5y', interval: '1wk' }
 };
 
