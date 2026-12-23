@@ -27,7 +27,7 @@ const okxBars: Record<string, string> = { '5m': '5m', '15m': '15m', '30m': '30m'
 
 async function fetchBinance(symbol: string, timeframe: string, limit = 120): Promise<Candle[] | null> {
   const path = '/api/v3/klines?symbol=' + encodeURIComponent(symbol) + '&interval=' + binanceIntervals[timeframe] + '&limit=' + Math.max(120, Math.min(1000, Math.floor(limit)));
-  const hosts = ['https://api.binance.com', 'https://api1.binance.com', 'https://api2.binance.com', 'https://api3.binance.com'];
+  const hosts = ['https://data-api.binance.vision', 'https://api.binance.com', 'https://api1.binance.com', 'https://api2.binance.com', 'https://api3.binance.com'];
   const results = await Promise.all(hosts.map(async (host): Promise<Candle[] | null> => {
     try {
       const response = await fetch(host + path, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
@@ -172,7 +172,7 @@ export async function GET(request: Request) {
 
   if (!candles?.length) {
     return NextResponse.json({
-      error: 'No public candlestick feed responded for ' + symbol + '. Providers were attempted concurrently; check outbound network access or try another supported symbol.',
+      error: 'No public candlestick feed responded for ' + symbol + '. Binance public-data endpoints, OKX, Coinbase and Yahoo Finance did not return usable candles. Check that your server can access these HTTPS domains, then retry.',
       symbol, market, timeframe
     }, { status: 502 });
   }
