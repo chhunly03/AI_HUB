@@ -140,7 +140,8 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
     for name, target_seconds in HORIZONS.items():
         if target_seconds < seconds:
             output.append({"horizon": name, "status": "UNSUPPORTED_RESOLUTION", "message": "Selected candle timeframe is coarser than this forecast horizon."})
-            continue\n        steps = max(1, round(target_seconds/seconds))
+            continue
+        steps = max(1, round(target_seconds/seconds))
         # Require enough history for both matured training labels and a chronological holdout.
         if len(bars) < 2*steps + 120:
             output.append({"horizon": name, "status": "INSUFFICIENT_DATA", "required_candles": 2*steps+120, "available_candles": len(bars)})
@@ -215,7 +216,8 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
         "symbol":symbol,"timeframe":timeframe,"model_version":"ridge-ohlcv-v1",
         "issued_at":datetime.fromtimestamp(latest.time,timezone.utc).isoformat(),
         "data_as_of":latest.time,"evaluated_forecasts_this_run":evaluated,
-        "historical_evaluations":metrics[0],"mean_absolute_price_error_fraction":metrics[1],\n        "recent_error_fraction":recent_mae,"baseline_error_fraction":baseline_mae,"model_drift_detected":drift_detected,
+        "historical_evaluations":metrics[0],"mean_absolute_price_error_fraction":metrics[1],
+        "recent_error_fraction":recent_mae,"baseline_error_fraction":baseline_mae,"model_drift_detected":drift_detected,
         "forecast_accuracy_note":"Directional hit rate and error are walk-forward diagnostics, not guaranteed future accuracy. Residual ranges are empirical intervals, not calibrated probabilities.",
         "forecasts":output,
         "method":"Ridge regression trained on lagged OHLCV returns, volatility, EMA spread, RSI, volume z-score and candle shape. Training labels are admitted only after their future horizon has elapsed."
