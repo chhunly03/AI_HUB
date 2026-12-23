@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useState } from 'react';
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
-type Props = { market: string; symbol: string; timeframe: string };
+type TradeSetup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
+type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null };
 type Stats = { price: number; change: number; high: number; low: number; volume: number; rsi: number | null; ema20: number | null; ema50: number | null; trend: 'Bullish' | 'Bearish' | 'Sideways'; atr: number };
 
-export default function TradingCandlestickChart({ market, symbol, timeframe }: Props) {
+export default function TradingCandlestickChart({ market, symbol, timeframe, setup = null }: Props) {
   const [candles, setCandles] = useState<Candle[]>([]);
   const [source, setSource] = useState('');
   const [loading, setLoading] = useState(false);
@@ -15,6 +16,18 @@ export default function TradingCandlestickChart({ market, symbol, timeframe }: P
   const [takeProfit, setTakeProfit] = useState('');
   const [stopLoss, setStopLoss] = useState('');
   const [side, setSide] = useState<'long' | 'short'>('long');
+
+  useEffect(() => {
+    if (!setup) return;
+    if (setup.bias === 'wait' || setup.entry === null || setup.takeProfit === null || setup.stopLoss === null) {
+      setEntry(''); setTakeProfit(''); setStopLoss('');
+      return;
+    }
+    setSide(setup.bias);
+    setEntry(String(setup.entry));
+    setTakeProfit(String(setup.takeProfit));
+    setStopLoss(String(setup.stopLoss));
+  }, [setup]);
 
   useEffect(() => {
     if (!symbol.trim()) return;
@@ -125,7 +138,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe }: P
       <div><small>ATR (14) / VOLUME</small><strong>{priceLabel(stats.atr)} / {stats.volume ? stats.volume.toLocaleString(undefined,{maximumFractionDigits:2}) : '—'}</strong><em>Volatility / latest candle</em></div>
     </div>}
     <div className="trading-position-toolbar">
-      <div><b>POSITION TOOL</b><small>Illustrative risk / reward map based on recent candle range</small></div>
+      <div><b>{setup ? 'AI ANALYSIS · ' + setup.bias.toUpperCase() : 'POSITION TOOL'}</b><small>{setup ? setup.rationale : 'Illustrative risk / reward map based on recent candle range'}</small></div>
       <div className="trading-position-side"><button type="button" className={side === 'long' ? 'active long' : ''} onClick={() => setSide('long')}>LONG</button><button type="button" className={side === 'short' ? 'active short' : ''} onClick={() => setSide('short')}>SHORT</button></div>
     </div>
     <div className="trading-chart-levels trading-chart-levels-terminal">
@@ -160,6 +173,6 @@ export default function TradingCandlestickChart({ market, symbol, timeframe }: P
       <text x={chart.left} y={chart.height-10} fill="#aab2c5" fontSize="11">{new Date(candles[0].time*1000).toLocaleString()}</text>
       <text x={chart.width-chart.right-120} y={chart.height-10} fill="#aab2c5" fontSize="11">{new Date(candles[candles.length-1].time*1000).toLocaleString()}</text>
     </svg></div> : <div className="trading-chart-state">No chart data available.</div>}
-    <p className="trading-chart-footnote">Green candles show periods that closed higher; red candles show periods that closed lower. The shaded position is an ATR-based illustration, not an AI trade signal or broker order. No live trading is connected.</p>
+    <p className="trading-chart-footnote">Green candles show periods that closed higher; red candles show periods that closed lower. {setup ? 'The position overlay is generated from the latest AI analysis and ATR-based risk distances; verify independently before acting.' : 'The sample position is illustrative until you ask the AI analyst to analyze the market.'} No broker connection or live order execution is enabled.</p>
   </section>;
 }
