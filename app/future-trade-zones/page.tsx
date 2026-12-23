@@ -52,7 +52,7 @@ export default function FutureTradeZonesPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Analysis unavailable.');
       setAnalysis(data);
-      const chartResponse = await fetch(\`/api/trading/chart?market=\${market==='gold'||market==='oil'?'commodities':market}&symbol=\${encodeURIComponent(symbol)}&timeframe=\${timeframe==='5m'?'15m':timeframe}\`, { cache: 'no-store' });
+      const chartResponse = await fetch(\`/api/trading/chart?market=\${market==='gold'||market==='oil'?'commodities':market}&symbol=\${encodeURIComponent(symbol)}&timeframe=\${timeframe}\`, { cache: 'no-store' });
       const chart = await chartResponse.json();
       setCandles(Array.isArray(chart.candles) ? chart.candles : []);
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to analyze zones.'); setAnalysis(null); setCandles([]); }
