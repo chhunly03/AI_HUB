@@ -182,7 +182,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         if (chart) chart.applyOptions({ ...(width ? { width } : {}), ...(height ? { height } : {}) });
       });
       resizeObserverRef.current.observe(hostRef.current);
-      if (candles.length) chart.timeScale().fitContent();
+      // Keep the explicit recent-candle viewport above; fitContent here would
+      // override it and squeeze the full history into a tiny set of pixels.
     }).catch(() => setError('The interactive chart library could not be loaded. Please reinstall dependencies and restart Next.js.'));
 
     return () => {
@@ -211,10 +212,10 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         const response = await fetch('/api/trading/chart?market=' + encodeURIComponent(market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe) + '&limit=500', { cache: 'no-store', signal: controller.signal });
         const data = await readApiPayload(response);
         if (!response.ok) throw new Error(data.error || 'Chart data is unavailable.');
-        const next = (data.candles || []).filter(c => [c.time,c.open,c.high,c.low,c.close].every(Number.isFinite)).sort((a,b) => a.time-b.time);
+        const next = [...new Map((data.candles || []).filter(c => [c.time,c.open,c.high,c.low,c.close].every(Number.isFinite)).map(c => [c.time, c])).values()].sort((a,b) => a.time-b.time);
         if (!next.length) throw new Error('The selected provider returned no valid candles.');
         setCandles(next);
-        setSource(data.source || 'Public market data');
+        setSource((data.source || 'Public market data') + ' · ' + next.length + ' candles');
         setLiveQuote(data.liveQuote || null);
         setDataAsOf(next[next.length - 1].time);
         setLastUpdated(Date.now());
