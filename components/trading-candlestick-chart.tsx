@@ -227,7 +227,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
 
   useEffect(() => {
     if (market !== 'crypto' || !/^[A-Z0-9]{5,20}$/.test(symbol) ||
-        !(symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH'))) return;
+        !(symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH') || symbol === 'BTCUSD')) return;
     const interval = timeframe === '1d' ? '1d' : timeframe === '1w' ? '1w' : timeframe;
     let socket: WebSocket | null = null;
     let reconnectTimer: number | null = null;
