@@ -6,7 +6,7 @@ type Market = 'crypto' | 'stocks' | 'forex' | 'commodities' | 'indices' | 'etfs'
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 
 function yahooSymbol(market: Market, raw: string) {
-  const symbol = raw.trim().toUpperCase().replace(/\s+/g, '');
+  const symbol = raw.trim().toUpperCase().replace(/\\s+/g, '');
   if (market === 'forex') return symbol.includes('=X') ? symbol : symbol.replace('/', '') + '=X';
   if (market === 'commodities') {
     const aliases: Record<string, string> = { GOLD: 'GC=F', XAUUSD: 'GC=F', SILVER: 'SI=F', XAGUSD: 'SI=F', WTI: 'CL=F', OIL: 'CL=F', BRENT: 'BZ=F', NATGAS: 'NG=F' };
@@ -17,13 +17,75 @@ function yahooSymbol(market: Market, raw: string) {
 }
 
 const yahooIntervals: Record<string, { range: string; interval: string }> = {
-  '15m': { range: '5d', interval: '15m' },
-  '1h': { range: '1mo', interval: '1h' },
-  '4h': { range: '3mo', interval: '1h' },
-  '1d': { range: '6mo', interval: '1d' },
-  '1wk': { range: '2y', interval: '1wk' },
-  '1mo': { range: '5y', interval: '1mo' }
+  '15m': { range: '5d', interval: '15m' }, '1h': { range: '1mo', interval: '1h' },
+  '4h': { range: '3mo', interval: '1h' }, '1d': { range: '6mo', interval: '1d' },
+  '1wk': { range: '2y', interval: '1wk' }, '1mo': { range: '5y', interval: '1mo' }
 };
+
+const binanceIntervals: Record<string, string> = { '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d', '1wk': '1w', '1mo': '1M' };
+const coinbaseGranularity: Record<string, number> = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
+
+async function fetchBinance(symbol: string, timeframe: string): Promise<Candle[] | null> {
+  const path = '/api/v3/klines?symbol=' + encodeURIComponent(symbol) + '&interval=' + binanceIntervals[timeframe] + '&limit=120';
+  for (const host of ['https://api.binance.com', 'https://api1.binance.com', 'https://api2.binance.com', 'https://api3.binance.com']) {
+    try {
+      const response = await fetch(host + path, { cache: 'no-store', signal: AbortSignal.timeout(6500) });
+      if (!response.ok) continue;
+      const rows = await response.json();
+      if (!Array.isArray(rows)) continue;
+      const candles: Candle[] = rows.map((row: any[]) => ({
+        time: Math.floor(Number(row[0]) / 1000), open: Number(row[1]), high: Number(row[2]),
+        low: Number(row[3]), close: Number(row[4]), volume: Number(row[5])
+      })).filter(c => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite));
+      if (candles.length) return candles;
+    } catch { /* Try another public Binance endpoint. */ }
+  }
+  return null;
+}
+
+async function fetchCoinbase(symbol: string, timeframe: string): Promise<Candle[] | null> {
+  const pair = symbol.includes('-') ? symbol : symbol.replace(/USDT$/, '').replace(/USD$/, '') + '-USD';
+  const granularity = coinbaseGranularity[timeframe];
+  if (!granularity || !/^[A-Z0-9-]{3,20}$/.test(pair)) return null;
+  try {
+    const response = await fetch('https://api.exchange.coinbase.com/products/' + encodeURIComponent(pair) + '/candles?granularity=' + granularity, {
+      cache: 'no-store', headers: { 'User-Agent': 'SparkToolsAI/1.0', 'Accept': 'application/json' }, signal: AbortSignal.timeout(7000)
+    });
+    if (!response.ok) return null;
+    const rows = await response.json();
+    if (!Array.isArray(rows)) return null;
+    const candles: Candle[] = rows.map((row: number[]) => ({
+      time: Number(row[0]), low: Number(row[1]), high: Number(row[2]),
+      open: Number(row[3]), close: Number(row[4]), volume: Number(row[5])
+    })).filter(c => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite));
+    return candles.length ? candles.reverse().slice(-120) : null;
+  } catch { return null; }
+}
+
+async function fetchYahoo(market: Market, symbol: string, timeframe: string): Promise<Candle[] | null> {
+  const config = yahooIntervals[timeframe];
+  const ticker = yahooSymbol(market, symbol);
+  for (const host of ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com']) {
+    try {
+      const response = await fetch(host + '/v8/finance/chart/' + encodeURIComponent(ticker) + '?range=' + config.range + '&interval=' + config.interval, {
+        cache: 'no-store', headers: { 'User-Agent': 'Mozilla/5.0 SparkToolsAI/1.0' }, signal: AbortSignal.timeout(7000)
+      });
+      if (!response.ok) continue;
+      const payload = await response.json();
+      const result = payload?.chart?.result?.[0];
+      const timestamps: number[] = result?.timestamp || [];
+      const quote = result?.indicators?.quote?.[0];
+      if (!quote) continue;
+      const candles: Candle[] = timestamps.map((time, index) => ({
+        time, open: Number(quote.open?.[index]), high: Number(quote.high?.[index]),
+        low: Number(quote.low?.[index]), close: Number(quote.close?.[index]),
+        volume: Number(quote.volume?.[index])
+      })).filter(c => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) && c.open > 0 && c.high > 0 && c.low > 0 && c.close > 0);
+      if (candles.length) return candles.slice(-120);
+    } catch { /* Try the alternate Yahoo chart host. */ }
+  }
+  return null;
+}
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -34,38 +96,26 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Choose a valid market, symbol and timeframe.' }, { status: 400 });
   }
 
-  try {
-    if (market === 'crypto' && /^[A-Z0-9]{5,20}$/.test(symbol) && (symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH'))) {
-      const response = await fetch('https://api.binance.com/api/v3/klines?symbol=' + encodeURIComponent(symbol) + '&interval=' + encodeURIComponent(timeframe === '1wk' ? '1w' : timeframe === '1mo' ? '1M' : timeframe) + '&limit=120', {
-        cache: 'no-store', signal: AbortSignal.timeout(9000)
-      });
-      if (response.ok) {
-        const rows = await response.json();
-        const candles: Candle[] = rows.map((row: any[]) => ({ time: Math.floor(Number(row[0]) / 1000), open: Number(row[1]), high: Number(row[2]), low: Number(row[3]), close: Number(row[4]), volume: Number(row[5]) }));
-        return NextResponse.json({ candles, source: 'Binance candlestick data', symbol, timeframe, asOf: new Date().toISOString() });
-      }
-    }
-
-    const config = yahooIntervals[timeframe];
-    const ticker = yahooSymbol(market, symbol);
-    const response = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(ticker) + '?range=' + config.range + '&interval=' + config.interval, {
-      cache: 'no-store', headers: { 'User-Agent': 'Mozilla/5.0 SparkToolsAI/1.0' }, signal: AbortSignal.timeout(9000)
-    });
-    if (!response.ok) return NextResponse.json({ error: 'Public candle data is unavailable for this symbol right now.' }, { status: 502 });
-    const payload = await response.json();
-    const result = payload?.chart?.result?.[0];
-    const timestamps: number[] = result?.timestamp || [];
-    const quote = result?.indicators?.quote?.[0];
-    if (!quote) return NextResponse.json({ error: 'No candlestick data was returned for this symbol.' }, { status: 404 });
-    const candles = timestamps.map((time, index) => ({
-      time,
-      open: Number(quote.open?.[index]), high: Number(quote.high?.[index]),
-      low: Number(quote.low?.[index]), close: Number(quote.close?.[index]),
-      volume: Number(quote.volume?.[index])
-    })).filter((candle: Candle) => [candle.open, candle.high, candle.low, candle.close].every(Number.isFinite));
-    if (!candles.length) return NextResponse.json({ error: 'No usable candles were returned for this symbol.' }, { status: 404 });
-    return NextResponse.json({ candles, source: 'Yahoo Finance chart data', symbol, timeframe, asOf: new Date().toISOString() });
-  } catch {
-    return NextResponse.json({ error: 'Could not load public candlestick data. Please try again.' }, { status: 503 });
+  let candles: Candle[] | null = null;
+  let source = '';
+  const isCrypto = market === 'crypto';
+  if (isCrypto && /^[A-Z0-9]{5,20}$/.test(symbol) && (symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH'))) {
+    candles = await fetchBinance(symbol, timeframe);
+    if (candles) source = 'Binance public candlestick data';
   }
+  if (!candles && isCrypto) {
+    candles = await fetchCoinbase(symbol, timeframe);
+    if (candles) source = 'Coinbase Exchange public candles';
+  }
+  if (!candles) {
+    candles = await fetchYahoo(market, symbol, timeframe);
+    if (candles) source = 'Yahoo Finance chart data';
+  }
+  if (!candles?.length) {
+    return NextResponse.json({
+      error: 'No public candlestick feed responded for ' + symbol + '. Try another symbol or timeframe.',
+      symbol, market, timeframe
+    }, { status: 502 });
+  }
+  return NextResponse.json({ candles, source, symbol, timeframe, asOf: new Date().toISOString() });
 }
