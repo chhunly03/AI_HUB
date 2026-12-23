@@ -175,7 +175,7 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
         return {"status":"INSUFFICIENT_DATA","symbol":symbol,"timeframe":timeframe,"required_candles":350,"available_candles":len(bars),"forecasts":[],"message":"At least 350 historical candles are required for a walk-forward model."}
     if any(not all(math.isfinite(v) for v in (b.open,b.high,b.low,b.close,b.volume)) or b.low<=0 or b.high<max(b.open,b.close) or b.low>min(b.open,b.close) for b in bars):
         raise ValueError("Candles contain invalid OHLCV values.")
-    seconds = {"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400,"1w":604800}.get(timeframe)
+    seconds = {"1s":1,"1m":60,"3m":180,"5m":300,"15m":900,"30m":1800,"1h":3600,"2h":7200,"4h":14400,"6h":21600,"8h":28800,"12h":43200,"1d":86400,"3d":259200,"1w":604800,"1M":2592000}.get(timeframe)
     if seconds is None: raise ValueError("Unsupported timeframe.")
     latest = bars[-1]
     conn = _db()
