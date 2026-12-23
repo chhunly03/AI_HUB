@@ -8,7 +8,8 @@ type Zone = { id: string; kind: string; lower: number; upper: number; status: st
 type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null };
 type ApiPayload = { error?: string; candles?: Candle[]; source?: string; liveQuote?: { price: number; source: string; asOf: string } | null };
 type ForecastItem = { horizon: string; status: string; bias?: string; reference_price?: number; predicted_mid?: number; lower?: number; upper?: number; predicted_return_pct?: number; validation_samples?: number; directional_hit_rate?: number | null; validation_mae_return_pct?: number | null; target_at?: number; forecast_id?: string };
-type ForecastPayload = { status?: string; error?: string; forecasts?: ForecastItem[]; model_version?: string; data_as_of?: number; candle_count?: number; model_drift_detected?: boolean; historical_evaluations?: number; forecast_accuracy_note?: string; message?: string };
+type ForecastPathPoint = { step: number; time: number; predicted_mid: number; lower: number; upper: number; validation_samples: number };
+type ForecastPayload = { status?: string; error?: string; forecast_path?: ForecastPathPoint[]; path_note?: string; forecasts?: ForecastItem[]; model_version?: string; data_as_of?: number; candle_count?: number; model_drift_detected?: boolean; historical_evaluations?: number; forecast_accuracy_note?: string; message?: string };
 type Drawing = { id: string; price: number; label: string; color: string };
 type Stats = { price: number; change: number; high: number; low: number; volume: number; rsi: number | null; ema20: number | null; ema50: number | null; trend: 'Bullish' | 'Bearish' | 'Sideways'; atr: number };
 
@@ -386,6 +387,12 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       addPriceLine(item.lower as number, horizon + ' LOWER RANGE', '#64748b', 3);
       addPriceLine(item.upper as number, horizon + ' UPPER RANGE', '#64748b', 3);
     });
+    const shortPath = (forecastData?.forecast_path || []).filter(point => Number.isFinite(point.time) && Number.isFinite(point.predicted_mid) && Number.isFinite(point.lower) && Number.isFinite(point.upper) && point.lower <= point.predicted_mid && point.predicted_mid <= point.upper).sort((a,b) => a.time-b.time);
+    if (shortPath.length === 5 && chartRef.current && chartLibRef.current?.LineSeries) {
+      const pathSeries = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a78bfa', lineWidth: 3, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: true, title: 'AI 5m SCENARIO' });
+      pathSeries.setData([{ time: candles[candles.length-1].time as any, value: candles[candles.length-1].close }, ...shortPath.map(point => ({ time: point.time as any, value: point.predicted_mid }))]);
+      lineSeriesRef.current.push(pathSeries);
+    }
     if (showAiOverlays) {
       if (zoneAnalysis) {
         (zoneAnalysis.support_levels || []).forEach((price: number) => addPriceLine(price, 'SWING SUPPORT', '#31c48d', 3));
