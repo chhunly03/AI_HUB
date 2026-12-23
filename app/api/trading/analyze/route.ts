@@ -175,6 +175,8 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
 5. Answer the latest question directly, then use earlier user preferences/context only where relevant. If the newest candles do not confirm direction, say WAIT.
 6. If candle data is unavailable or stale, state that clearly and do not substitute old chat statements or invented prices/indicators.
 
+`;
+
     const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
     let response: Response;
     try {
