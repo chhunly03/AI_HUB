@@ -36,12 +36,11 @@ create table if not exists public.trade_zone_events (
 );
 create index if not exists idx_trade_zone_events_zone_time on public.trade_zone_events(zone_id,event_time desc);
 
--- RLS is enabled; the Spring service role owns writes after authentication/authorization.
+-- RLS denies direct browser reads because this project currently uses custom app_sessions auth, not Supabase Auth.
+-- The future Spring API must enforce app_users ownership and use a server-only service role.
 alter table public.trade_zones enable row level security;
 alter table public.trade_zone_events enable row level security;
 drop policy if exists trade_zones_owner_read on public.trade_zones;
-create policy trade_zones_owner_read on public.trade_zones for select using (user_id is null or user_id = auth.uid());
+create policy trade_zones_owner_read on public.trade_zones for select using (false);
 drop policy if exists trade_zone_events_owner_read on public.trade_zone_events;
-create policy trade_zone_events_owner_read on public.trade_zone_events for select using (
-  exists (select 1 from public.trade_zones z where z.id = zone_id and (z.user_id is null or z.user_id = auth.uid()))
-);
+create policy trade_zone_events_owner_read on public.trade_zone_events for select using (false);
