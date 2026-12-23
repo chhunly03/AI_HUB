@@ -368,10 +368,9 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         lineSeriesRef.current.push(trend);
       }
     }
-    // Each horizon is an independent model estimate. Do not connect them into a
-    // synthetic zigzag path: that visual implies a continuous trajectory the model
-    // does not produce. Show each midpoint and its empirical range as separately
-    // labelled horizontal reference levels instead.
+    // Longer horizons remain independent horizontal reference levels. The
+    // dedicated 1..5 candle path below is a separate walk-forward model designed
+    // specifically for the requested dashed future trajectory.
     const readyForecasts = (forecastData?.forecasts || []).filter(item =>
       item.status === 'READY' &&
       Number.isFinite(item.predicted_mid) &&
@@ -391,6 +390,9 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       const pathSeries = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a78bfa', lineWidth: 3, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: true, title: 'AI 5m SCENARIO' });
       pathSeries.setData([{ time: candles[candles.length-1].time as any, value: candles[candles.length-1].close }, ...shortPath.map(point => ({ time: point.time as any, value: point.predicted_mid }))]);
       lineSeriesRef.current.push(pathSeries);
+      // Include the future timestamps in the visible viewport so the dashed
+      // projection is not clipped beyond the last real candle.
+      chartRef.current.timeScale().fitContent();
     }
     if (showAiOverlays) {
       if (zoneAnalysis) {
