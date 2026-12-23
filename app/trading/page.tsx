@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ThemeToggle from '@/components/theme-toggle';
+import TradingCandlestickChart from '@/components/trading-candlestick-chart';
 
 type Market = 'crypto' | 'stocks' | 'forex' | 'commodities' | 'indices' | 'etfs';
 type Role = 'user' | 'assistant';
@@ -185,6 +186,7 @@ export default function TradingAnalystPage() {
           <label>SYMBOL / TICKER <input value={symbol} onChange={e => setSymbol(e.target.value)} placeholder={selectedMarket.placeholder} maxLength={30}/></label>
           <div className="trading-symbol-examples">{selectedMarket.examples.map(item => <button key={item} onClick={() => setSymbol(item)}>{item}</button>)}</div>
         </div>
+        <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} />
         <div className="trading-messages" aria-live="polite">
           {!messages.length && <div className="trading-chat-welcome"><span>✦</span><h2>What would you like to understand?</h2><p>Ask about a symbol, market move, trading setup or risk. The analyst checks an available public quote and keeps your previous messages in context.</p><div className="trading-prompt-grid">{starters.map(item => <button key={item} onClick={() => void sendMessage(item)}>{item}</button>)}</div></div>}
           {messages.map(message => <article className={'trading-message ' + message.role} key={message.id}>
