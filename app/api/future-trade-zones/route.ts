@@ -32,29 +32,38 @@ export async function GET(request: Request) {
   chartUrl.searchParams.set('timeframe', chartTimeframe);
 
   try {
-    const chartResponse = await fetch(chartUrl, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+    const higherUrl = new URL('/api/trading/chart', origin);
+    higherUrl.searchParams.set('market', market === 'gold' || market === 'oil' ? 'commodities' : market);
+    higherUrl.searchParams.set('symbol', symbol);
+    higherUrl.searchParams.set('timeframe', '1d');
+
+    // Fetch requested and higher-timeframe candles concurrently. HTF data is optional.
+    const [chartResponse, higherResponse] = await Promise.all([
+      fetch(chartUrl, { cache: 'no-store', signal: AbortSignal.timeout(10000) }),
+      timeframe === '1d'
+        ? Promise.resolve(null)
+        : fetch(higherUrl, { cache: 'no-store', signal: AbortSignal.timeout(7000) }).catch(() => null),
+    ]);
     const chartData = await chartResponse.json();
-    if (!chartResponse.ok || !Array.isArray(chartData.candles)) {
-      return NextResponse.json({ error: chartData.error || 'Market candles are unavailable.' }, { status: 502 });
+    if (!chartResponse.ok || !Array.isArray(chartData.candles) || chartData.candles.length === 0) {
+      return NextResponse.json({
+        error: chartData.error || 'Market candles are unavailable. Check the market chart endpoint first.',
+        dependency: 'market-chart',
+      }, { status: 502 });
     }
+
     let higherTimeframeCandles: unknown[] = [];
-    if (timeframe !== '1d') {
-      const higherUrl = new URL('/api/trading/chart', origin);
-      higherUrl.searchParams.set('market', market === 'gold' || market === 'oil' ? 'commodities' : market);
-      higherUrl.searchParams.set('symbol', symbol);
-      higherUrl.searchParams.set('timeframe', '1d');
-      const higherResponse = await fetch(higherUrl, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
-      if (higherResponse.ok) {
-        const higherData = await higherResponse.json();
-        if (Array.isArray(higherData.candles)) higherTimeframeCandles = higherData.candles;
-      }
+    if (higherResponse?.ok) {
+      const higherData = await higherResponse.json().catch(() => null);
+      if (Array.isArray(higherData?.candles)) higherTimeframeCandles = higherData.candles;
     }
+
     const analysisResponse = await fetch(base + '/v1/zones/analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ symbol, timeframe, candles: chartData.candles, higher_timeframe_candles: higherTimeframeCandles }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(12000),
     });
     const analysis = await analysisResponse.json();
     if (!analysisResponse.ok) return NextResponse.json({ error: analysis.detail || 'AI zone analysis failed.' }, { status: 502 });
