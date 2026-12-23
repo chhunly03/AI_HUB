@@ -122,7 +122,7 @@ def analyze_zones(
     avg_volume = sum(c.volume for c in candles[-20:]) / 20
 
     def add_zone(kind: str, index: int, lower: float, upper: float, departure: float, liquidity: int = 0, structure: int = 0, htf_points: int = 0):
-        if upper <= lower or (last.close >= lower and last.close <= upper):
+        if upper <= lower:
             return
         status, touches = _zone_status(candles, index, lower, upper, kind)
         freshness = 20 if touches == 0 else 12 if touches == 1 else 4
