@@ -14,7 +14,8 @@ type TradeSetup = { market: Market; symbol: string; timeframe: string; bias: 'lo
 type Message = { id: string; role: Role; content: string; createdAt: string; flow?: FlowStep[]; quote?: MarketQuote | null; setup?: TradeSetup };
 type Conversation = { id: string; title: string; messages: Message[]; updatedAt: string };
 type ForecastItem = { horizon: string; status: string; bias?: 'bullish' | 'bearish' | 'neutral'; predicted_mid?: number; lower?: number; upper?: number; validation_samples?: number; directional_hit_rate?: number | null; message?: string };
-type ForecastResult = { status?: string; candle_source?: string; candle_count?: number; forecasts?: ForecastItem[]; forecast_accuracy_note?: string; message?: string; error?: string };
+type ForecastPathPoint = { step: number; time: number; predicted_mid: number; lower: number; upper: number; validation_samples: number };
+type ForecastResult = { status?: string; candle_source?: string; candle_count?: number; forecast_path?: ForecastPathPoint[]; path_note?: string; forecasts?: ForecastItem[]; forecast_accuracy_note?: string; message?: string; error?: string };
 
 const marketOptions: { id: Market; label: string; placeholder: string; examples: string[] }[] = [
   { id: 'crypto', label: '₿ Crypto', placeholder: 'BTCUSDT', examples: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] },
@@ -138,7 +139,7 @@ export default function TradingAnalystPage() {
     setForecastError('');
     setForecastLoading(true);
     const query = new URLSearchParams({ market, symbol: symbol.trim().toUpperCase(), timeframe });
-    fetch('/api/trading/forecast?' + query.toString(), { cache: 'no-store', signal: controller.signal })
+    const loadForecast = () => fetch('/api/trading/forecast?' + query.toString(), { cache: 'no-store', signal: controller.signal })
       .then(async response => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'Predictive engine is unavailable.');
@@ -147,7 +148,9 @@ export default function TradingAnalystPage() {
       .then(data => { if (!controller.signal.aborted) setForecastResult(data); })
       .catch(error => { if (!controller.signal.aborted) setForecastError(error instanceof Error ? error.message : 'Forecast request failed.'); })
       .finally(() => { if (!controller.signal.aborted) setForecastLoading(false); });
-    return () => controller.abort();
+    void loadForecast();
+    const timer = window.setInterval(() => { if (!controller.signal.aborted) void loadForecast(); }, 5 * 60 * 1000);
+    return () => { window.clearInterval(timer); controller.abort(); };
   }, [historyReady, market, symbol, timeframe]);
 
   useEffect(() => {
@@ -321,7 +324,7 @@ export default function TradingAnalystPage() {
               <p className="trading-forecast-disclaimer">Statistical scenarios, not guaranteed outcomes. No calibrated probability is claimed. Forecasts are withheld when source or history is insufficient.</p>
             </section>
 
-            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} setup={automaticAnalysis?.setup || latestSetup} />
+            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} setup={automaticAnalysis?.setup || latestSetup} forecast={forecastResult} forecastLoading={forecastLoading} forecastError={forecastError} />
           </div>
         </div>
       </section>
