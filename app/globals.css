@@ -506,3 +506,31 @@ html[data-theme="dark"] .trading-market-tabs button.active{background:#342c4d;bo
 html[data-theme="dark"] .trading-controls input,html[data-theme="dark"] .trading-controls select,html[data-theme="dark"] .trading-controls textarea{background:#191722;border-color:var(--line);color:var(--ink)}
 @media(max-width:800px){.trading-workspace{grid-template-columns:1fr}.trading-empty{min-height:240px}}
 @media(max-width:480px){.trading-hero{padding-top:35px}.trading-market-summary{align-items:flex-start;flex-direction:column}.trading-last-price{text-align:left}.trading-indicators{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Trading Analyst visual decision flow */
+.trading-flow{padding:18px;min-width:0}
+.trading-flow-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:17px}
+.trading-flow-heading .eyebrow{margin:0 0 5px}
+.trading-flow-heading h2{margin:0;font:750 18px Manrope,sans-serif}
+.trading-flow-heading>span,.trading-flow-footnote{color:var(--muted);font-size:10px;line-height:1.6}
+.trading-flow-steps{display:flex;align-items:stretch;gap:7px;min-width:0}
+.trading-flow-item{display:flex;align-items:center;gap:7px;flex:1;min-width:0}
+.trading-flow-node{position:relative;display:flex;flex-direction:column;gap:7px;flex:1;min-width:0;min-height:142px;padding:13px 11px;border:1px solid var(--line);border-radius:12px;background:var(--surface-soft)}
+.trading-flow-node:before{content:"";position:absolute;top:0;left:12px;right:12px;height:3px;border-radius:0 0 4px 4px;background:#9a91b7}
+.trading-flow-node.bullish:before{background:#16a36a}
+.trading-flow-node.bearish:before{background:#dc525c}
+.trading-flow-node.caution:before{background:#d69a32}
+.trading-flow-index{display:grid;place-items:center;width:22px;height:22px;border-radius:7px;background:var(--surface);color:var(--purple);font-size:10px;font-weight:800}
+.trading-flow-node b{font:700 11px/1.35 Manrope,sans-serif;color:var(--ink)}
+.trading-flow-node small{color:var(--muted);font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.trading-flow-node em{align-self:flex-start;margin-top:auto;padding:4px 7px;border-radius:99px;background:var(--surface);color:var(--muted);font-size:9px;font-style:normal;text-transform:capitalize}
+.trading-flow-node.bullish em{color:#138453}
+.trading-flow-node.bearish em{color:#c23e4b}
+.trading-flow-node.caution em{color:#a36b12}
+.trading-flow-arrow{flex:none;color:var(--purple);font-size:17px;font-weight:800}
+.trading-flow-footnote{margin:13px 0 0}
+@media(max-width:900px){.trading-flow-steps{display:grid;grid-template-columns:1fr 1fr}.trading-flow-item{align-items:stretch}.trading-flow-arrow{display:none}.trading-flow-node{min-height:125px}}
+@media(max-width:480px){.trading-flow{padding:15px}.trading-flow-heading{align-items:flex-start;flex-direction:column}.trading-flow-steps{grid-template-columns:1fr}.trading-flow-node{min-height:0}.trading-flow-node em{margin-top:2px}}
+html[data-theme="dark"] .trading-flow-node{background:#292536;border-color:var(--line)}
+html[data-theme="dark"] .trading-flow-index,html[data-theme="dark"] .trading-flow-node em{background:#211e2c}
