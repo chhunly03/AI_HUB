@@ -6,10 +6,12 @@ export const runtime = 'nodejs';
 type Market = 'crypto' | 'stocks' | 'forex' | 'commodities' | 'indices' | 'etfs';
 type ChatTurn = { role: 'user' | 'assistant'; content: string };
 type Quote = { symbol: string; name?: string; price: number; currency: string; changePercent?: number; high?: number; low?: number; volume?: number; asOf?: string; source: string };
+type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
+type Setup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
 
 const systemInstruction = `You are SparkTools AI's conversational global-market analyst. You can discuss crypto, equities from worldwide exchanges, forex, commodities, global indices and ETFs. This is a multi-turn conversation: use the prior conversation supplied in the input, answer follow-up questions in context, remember the user's stated thesis and correct misunderstandings politely.
 
-A public market quote may be supplied with the latest request. Treat it as a snapshot, not a guaranteed real-time feed; state its source and timestamp where useful. If no quote is available, say so plainly. Never invent prices, candles, indicators, news, order-book data, support/resistance levels or technical readings. A quote alone does not provide enough information to infer a full technical setup. Clearly separate supplied facts, your interpretation, assumptions and unknowns.
+A public market quote may be supplied with the latest request. Treat it as a snapshot, not a guaranteed real-time feed; state its source and timestamp where useful. If no quote is available, say so plainly. Never invent prices, candles, indicators, news, order-book data, support/resistance levels or technical readings. A quote alone does not provide enough information to infer a full technical setup. When candle and indicator data is supplied, analyze it directly: trend structure, EMA alignment, RSI, ATR, recent swing high/low, candle momentum and volume. Select long only when evidence is aligned bullish, short only when aligned bearish; otherwise choose wait. Do not manufacture confirmation. Clearly separate supplied facts, your interpretation, assumptions and unknowns.
 
 Return ONLY valid JSON with this exact shape: {"answer":"complete readable conversational answer","flow":[{"stage":"Context","title":"Market context","detail":"Short explanation","signal":"neutral"},{"stage":"Trend","title":"Trend and momentum","detail":"Short explanation","signal":"caution"},{"stage":"Setup","title":"Scenarios","detail":"Short explanation","signal":"neutral"},{"stage":"Confirmation","title":"Confirmation","detail":"Short explanation","signal":"caution"},{"stage":"Risk","title":"Risk and invalidation","detail":"Short explanation","signal":"caution"}]}. Include 4 to 6 flow steps in sequence. Signals must be bullish, bearish, neutral or caution. Use neutral/caution if data is insufficient. Do not present the flow as a trade signal.
 
@@ -105,6 +107,49 @@ export async function POST(request: Request) {
       (turn?.role === 'user' || turn?.role === 'assistant') && typeof turn.content === 'string'
     ).map(turn => ({ role: turn.role, content: turn.content.slice(0, 5000) })) : [];
     const quote = await fetchQuote(market as Market, symbol);
+    let candles: Candle[] = [];
+    let candleSource = '';
+    try {
+      const chartUrl = new URL('/api/trading/chart?market=' + encodeURIComponent(market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe), request.url);
+      const chartResponse = await fetch(chartUrl, { cache: 'no-store', signal: AbortSignal.timeout(18000) });
+      if (chartResponse.ok) {
+        const chartData = await chartResponse.json();
+        if (Array.isArray(chartData.candles)) { candles = chartData.candles.slice(-80); candleSource = chartData.source || ''; }
+      }
+    } catch { /* AI can still answer using the quote snapshot, with limits stated. */ }
+    const closes = candles.map(c => c.close);
+    const ema = (period: number) => {
+      if (closes.length < period) return null;
+      const multiplier = 2 / (period + 1);
+      return closes.slice(1).reduce((value, close) => value + (close - value) * multiplier, closes[0]);
+    };
+    const ema20 = ema(20), ema50 = ema(50);
+    const latestCandle = candles[candles.length - 1];
+    const previousCandle = candles[candles.length - 2];
+    const recent = candles.slice(-20);
+    const swingHigh = recent.length ? Math.max(...recent.map(c => c.high)) : null;
+    const swingLow = recent.length ? Math.min(...recent.map(c => c.low)) : null;
+    const trueRanges = candles.slice(-15).map((c, i, arr) => {
+      const previous = candles[Math.max(0, candles.length - 15 + i - 1)]?.close ?? c.close;
+      return Math.max(c.high - c.low, Math.abs(c.high - previous), Math.abs(c.low - previous));
+    });
+    const atr = trueRanges.length ? trueRanges.reduce((sum, n) => sum + n, 0) / trueRanges.length : null;
+    let rsi: number | null = null;
+    if (closes.length > 14) {
+      let gains = 0, losses = 0;
+      for (let i = closes.length - 14; i < closes.length; i++) {
+        const delta = closes[i] - closes[i - 1];
+        if (delta > 0) gains += delta; else losses -= delta;
+      }
+      rsi = losses === 0 ? 100 : 100 - 100 / (1 + gains / losses);
+    }
+    const technical = latestCandle ? {
+      source: candleSource, candleCount: candles.length,
+      lastCandle: latestCandle, previousCandle,
+      ema20, ema50, rsi, atr, recentSwingHigh: swingHigh, recentSwingLow: swingLow,
+      trend: ema20 !== null && ema50 !== null && latestCandle.close > ema20 && ema20 > ema50 ? 'bullish' :
+        ema20 !== null && ema50 !== null && latestCandle.close < ema20 && ema20 < ema50 ? 'bearish' : 'mixed'
+    } : null;
     const marketContext = quote
       ? JSON.stringify({ ...quote, note: 'Indicative public quote snapshot; may be delayed and is not a full chart feed.' })
       : 'No public quote could be retrieved for this symbol at request time. Do not guess a current price.';
@@ -113,6 +158,8 @@ export async function POST(request: Request) {
 Symbol: ${symbol.toUpperCase()}
 User-selected timeframe: ${timeframe}
 Public market quote snapshot: ${marketContext}
+Verified OHLCV candle and indicator snapshot: ${technical ? JSON.stringify(technical) : 'Unavailable. Do not invent technical values.'}
+Recent OHLCV candles (oldest first): ${candles.length ? JSON.stringify(candles.slice(-40)) : 'Unavailable.'}
 
 Earlier conversation (oldest first):
 ${transcript || '(No earlier messages)'}
@@ -146,10 +193,23 @@ Answer this latest message in context. If asked for a technical analysis requiri
       signal: allowed.includes(step?.signal) ? step.signal : 'caution'
     })) : [];
     const safeFlow = flow.length >= 4 ? flow : fallbackFlow;
+    const rawBias = parsed?.setup?.bias;
+    const bias: 'long' | 'short' | 'wait' = rawBias === 'long' || rawBias === 'short' ? rawBias : 'wait';
+    const rationale = typeof parsed?.setup?.rationale === 'string' ? parsed.setup.rationale.slice(0, 500) : 'Insufficient verified alignment; wait for confirmation.';
+    const entry = latestCandle?.close ?? null;
+    const distance = atr && Number.isFinite(atr) ? atr : null;
+    const setup: Setup = {
+      bias,
+      entry: bias !== 'wait' && entry !== null && distance ? entry : null,
+      takeProfit: bias !== 'wait' && entry !== null && distance ? entry + (bias === 'long' ? 2 : -2) * distance : null,
+      stopLoss: bias !== 'wait' && entry !== null && distance ? entry - (bias === 'long' ? 1 : -1) * distance : null,
+      riskReward: bias !== 'wait' && distance ? 2 : null,
+      rationale
+    };
     try { await saveGenerationForCurrentUser('trading-analysis', input, parsed.answer); }
     catch (error) { console.error('Could not save trading analysis:', error); }
     return NextResponse.json({
-      answer: parsed.answer, flow: safeFlow, quote,
+      answer: parsed.answer, flow: safeFlow, quote, technical, setup,
       marketData: { symbol: symbol.toUpperCase(), market, timeframe, source: quote?.source || 'No public quote available' }
     });
   } catch (error) {
