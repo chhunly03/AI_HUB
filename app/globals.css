@@ -872,3 +872,26 @@ body.trading-fullscreen-open{overflow:hidden}
 .professional-forecast-footnote{display:block}
 .professional-forecast-error{margin:0;color:#fda4af;font-size:10px}
 @media(max-width:760px){.professional-forecast-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Original SparkTools predictive desk */
+.trading-forecast-desk{margin:12px 0;padding:14px;border:1px solid #293650;border-radius:12px;background:linear-gradient(120deg,#101a33,#0a1122);color:#dbe5f5}
+.trading-forecast-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.trading-forecast-top .eyebrow{margin:0 0 4px;font-size:9px;letter-spacing:1px;color:#aab8d2}
+.trading-forecast-top h2{margin:0;font-size:15px}
+.trading-forecast-top small{display:block;margin-top:4px;color:#91a0ba;font-size:10px}
+.trading-forecast-top>span{padding:5px 8px;border:1px solid #40506c;border-radius:6px;font-size:9px;font-weight:800;letter-spacing:.5px}
+.trading-forecast-top>span.ready{color:#4ade80;border-color:#246c50;background:#0d2b24}
+.trading-forecast-top>span.loading{color:#93c5fd;border-color:#315a91}
+.trading-forecast-top>span.wait{color:#fbbf24;border-color:#80652b;background:#302713}
+.trading-forecast-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.trading-forecast-card{min-width:0;padding:10px;border:1px solid #293650;border-radius:8px;background:#0b1225;display:grid;gap:6px}
+.trading-forecast-card>div{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.trading-forecast-card>div>b{font-size:11px}
+.trading-forecast-card>div>span{font-size:8px;font-weight:800;color:#cbd5e1}
+.trading-forecast-card>div>span.bullish{color:#4ade80}
+.trading-forecast-card>div>span.bearish{color:#fb7185}
+.trading-forecast-card>strong{font-size:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.trading-forecast-card>small{font-size:9px;line-height:1.45;color:#9eabc3}
+.trading-forecast-note,.trading-forecast-disclaimer{margin:9px 0 0;font-size:10px;line-height:1.5;color:#9eabc3}
+.trading-forecast-disclaimer{color:#fbbf24}
+@media(max-width:760px){.trading-forecast-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
