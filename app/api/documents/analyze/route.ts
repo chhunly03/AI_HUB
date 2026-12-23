@@ -9,27 +9,33 @@ export const maxDuration = 90;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 function extractDocxText(buffer: Buffer) {
-  // Read the Word document's main XML entry from the ZIP container.
-  let offset = 0;
+  // Use the ZIP central directory so Word files using data descriptors work.
+  const centralSignature = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
+  let offset = buffer.indexOf(centralSignature);
   let documentXml: Buffer | null = null;
-  while (offset + 30 < buffer.length) {
-    if (buffer.readUInt32LE(offset) !== 0x04034b50) break;
-    const method = buffer.readUInt16LE(offset + 8);
-    const compressedSize = buffer.readUInt32LE(offset + 18);
-    const fileNameLength = buffer.readUInt16LE(offset + 26);
-    const extraLength = buffer.readUInt16LE(offset + 28);
-    const nameStart = offset + 30;
-    const name = buffer.toString('utf8', nameStart, nameStart + fileNameLength);
-    const dataStart = nameStart + fileNameLength + extraLength;
-    const dataEnd = dataStart + compressedSize;
-    if (dataEnd > buffer.length || compressedSize === 0) break;
+  while (offset >= 0 && offset + 46 <= buffer.length) {
+    const method = buffer.readUInt16LE(offset + 10);
+    const compressedSize = buffer.readUInt32LE(offset + 20);
+    const uncompressedSize = buffer.readUInt32LE(offset + 24);
+    const fileNameLength = buffer.readUInt16LE(offset + 28);
+    const extraLength = buffer.readUInt16LE(offset + 30);
+    const commentLength = buffer.readUInt16LE(offset + 32);
+    const localHeaderOffset = buffer.readUInt32LE(offset + 42);
+    const name = buffer.toString('utf8', offset + 46, offset + 46 + fileNameLength);
     if (name === 'word/document.xml') {
+      if (uncompressedSize > 12 * 1024 * 1024 || compressedSize > buffer.length) throw new Error('The Word document is too large to process.');
+      if (localHeaderOffset + 30 > buffer.length || buffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) break;
+      const localNameLength = buffer.readUInt16LE(localHeaderOffset + 26);
+      const localExtraLength = buffer.readUInt16LE(localHeaderOffset + 28);
+      const dataStart = localHeaderOffset + 30 + localNameLength + localExtraLength;
+      const dataEnd = dataStart + compressedSize;
+      if (dataEnd > buffer.length) break;
       const compressed = buffer.subarray(dataStart, dataEnd);
       if (method === 0) documentXml = compressed;
       else if (method === 8) documentXml = inflateRawSync(compressed, { maxOutputLength: 12 * 1024 * 1024 });
       break;
     }
-    offset = dataEnd;
+    offset = buffer.indexOf(centralSignature, offset + 46 + fileNameLength + extraLength + commentLength);
   }
   if (!documentXml) throw new Error('Could not read the Word document. Please save it as a standard .docx file and try again.');
   const xml = documentXml.toString('utf8')
