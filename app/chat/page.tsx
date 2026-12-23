@@ -70,14 +70,12 @@ export default function ChatWorkspacePage() {
     try {
       const content = await file.text();
       const attachment = `\\n\\n[Attached file: ${file.name}]\\n${content}\\n[End of attached file]`;
-      setInput(current => {
-        const combined = current ? current + attachment : attachment.trim();
-        if (combined.length > 12000) {
-          setError('The file is too large to fit in one chat message. Please use a smaller file.');
-          return current;
-        }
-        return combined;
-      });
+      const combined = input ? input + attachment : attachment.trim();
+      if (combined.length > 12000) {
+        setError('The file is too large to fit in one chat message. Please use a smaller file.');
+        return;
+      }
+      setInput(combined);
       setError('');
     } catch {
       setError('Could not read this file. Please try a plain-text file.');
