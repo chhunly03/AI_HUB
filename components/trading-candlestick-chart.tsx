@@ -378,7 +378,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         return candles.map((candle, index) => {
           value = index === 0 ? candle.close : candle.close * alpha + value * (1 - alpha);
           return index >= period - 1 ? { time: candle.time as any, value } : null;
-        }).filter(Boolean);
+        }).filter((point): point is { time: any; value: number } => point !== null);
       };
       const ema20 = chartRef.current.addSeries(chartLibRef.current.LineSeries, {
         color: '#38bdf8', lineWidth: 2, lastValueVisible: false, priceLineVisible: false,
@@ -399,7 +399,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         cumulativePV += typical * volume;
         cumulativeVolume += volume;
         return cumulativeVolume > 0 ? { time: candle.time as any, value: cumulativePV / cumulativeVolume } : null;
-      }).filter(Boolean);
+      }).filter((point): point is { time: any; value: number } => point !== null);
       if (vwapData.length) {
         const vwap = chartRef.current.addSeries(chartLibRef.current.LineSeries, {
           color: '#c084fc', lineWidth: 2, lineStyle: 2, lastValueVisible: false,
