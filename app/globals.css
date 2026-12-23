@@ -431,3 +431,8 @@ html[data-theme="dark"] .admin-success{background:#173526;color:#9de1b6}
 .chat-attach:hover{border-color:#b7a7f3}
 .chat-attach input{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;clip-path:inset(50%)}
 @media(max-width:560px){.chat-composer>div{flex-wrap:wrap}.chat-composer small{order:3;width:100%}}
+
+.chat-speech-language{max-width:125px;padding:9px 7px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:600 10px 'DM Sans',sans-serif}
+.chat-composer .chat-voice{background:var(--surface-soft);border:1px solid var(--line);color:var(--purple)}
+.chat-composer .chat-voice:hover{border-color:#b7a7f3}
+@media(max-width:560px){.chat-speech-language{max-width:118px}}
