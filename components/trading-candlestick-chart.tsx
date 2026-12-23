@@ -152,9 +152,16 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         hasSetDataRef.current = true;
         // Match the Binance mobile chart's practical viewport: show recent
         // 5m candles at readable spacing, not the entire 500-candle history.
-        chart.timeScale().setVisibleLogicalRange({
-          from: Math.max(0, currentCandles.length - 52),
-          to: currentCandles.length + 7,
+        // Wait until autoSize has measured the host. Applying a logical
+        // range before the first layout can leave only a couple of candles
+        // visible on a wide chart.
+        requestAnimationFrame(() => {
+          if (disposed || !chartRef.current) return;
+          chart.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9, minBarSpacing: 3 });
+          chart.timeScale().setVisibleLogicalRange({
+            from: Math.max(0, currentCandles.length - 90),
+            to: currentCandles.length + 8,
+          });
         });
       } else {
         hasSetDataRef.current = false;
@@ -324,10 +331,14 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       // Match the Binance mobile chart: roughly 45-55 recent bars fill
       // the plot at readable candle widths, leaving room for the forecast.
       // The complete history stays loaded and is reachable by zooming out.
-      chartRef.current.timeScale().applyOptions({ rightOffset: 7, barSpacing: 10 });
-      chartRef.current.timeScale().setVisibleLogicalRange({
-        from: Math.max(0, normalized.length - 52),
-        to: normalized.length + 7,
+      chartRef.current.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9, minBarSpacing: 3 });
+      const activeChart = chartRef.current;
+      requestAnimationFrame(() => {
+        if (chartRef.current !== activeChart) return;
+        activeChart.timeScale().setVisibleLogicalRange({
+          from: Math.max(0, normalized.length - 90),
+          to: normalized.length + 8,
+        });
       });
     } else {
       const overlap = candles.find(c => c.time === previousTime);
@@ -483,7 +494,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       shortPath[0].time > lastActual.time &&
       shortPath.every((point,index) => point.time > (index ? shortPath[index-1].time : lastActual.time));
     if (forecastIsAhead && chartRef.current && chartLibRef.current?.LineSeries) {
-      const pathSeries = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a78bfa', lineWidth: 3, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: true, title: 'AI ' + timeframe.toUpperCase() + ' SCENARIO' });
+      const pathSeries = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a78bfa', lineWidth: 3, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: true, title: 'AI ' + timeframe + ' SCENARIO' });
       const pathData = [
         { time: lastActual.time as any, value: lastActual.close },
         ...shortPath.map(point => ({ time: point.time as any, value: point.predicted_mid })),
@@ -715,8 +726,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       <button type="button" onClick={clearDrawings}>Clear drawings</button>
     </div>}
     {drawingMode==='horizontal' && <p className="trading-chart-state">Click on the chart to place a saved horizontal price level.</p>}
-    <div className="professional-chart-readout">{hover ? <span>Crosshair · {hover.time} · Close {hover.price}</span> : <span>Crosshair ready · Scroll to zoom · Drag to pan</span>}<span>{zoneAnalysisAt ? 'Zone analysis '+new Date(zoneAnalysisAt).toLocaleTimeString() : 'Zone engine not connected'}</span></div>
-    {loading && !candles.length ? <div className="trading-chart-state">Loading verified market candles…</div> : error && !candles.length ? <div className="trading-chart-state error">{error}</div> : <div ref={hostRef} className="professional-chart-canvas" role="img" aria-label={symbol+' interactive candlestick chart'} />}
+    <div className="professional-chart-readout">{hover ? <span>Crosshair · {hover.time} · Close {hover.price}</span> : <span>Crosshair ready · Scroll to zoom · Drag to pan</span>}<span>{(source || 'Market feed pending') + ' · ' + candles.length + ' candles'}</span></div>
+    {loading && !candles.length ? <div className="trading-chart-state">Loading verified market candles…</div> : error && !candles.length ? <div className="trading-chart-state error">{error}</div> : <div ref={hostRef} className="professional-chart-canvas" role="img" aria-label={symbol+' '+timeframe+' interactive candlestick chart with '+candles.length+' candles'} />}
     {error && candles.length>0 && <p className="trading-chart-state warning">Refresh warning: {error}. Showing the last successfully loaded candles.</p>}
     {showAdvancedAnalysis && <>
     <div className="professional-drawings-list">{drawings.map(d=><span key={d.id}>{d.label}: {priceLabel(d.price)} <button type="button" onClick={()=>removeDrawing(d.id)} aria-label="Delete drawing">×</button></span>)}</div>
