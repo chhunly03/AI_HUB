@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     }, { status: 503 });
   }
 
-  const chartTimeframe = timeframe === '5m' ? '15m' : timeframe;
+  const chartTimeframe = timeframe;
   const origin = url.origin;
   const chartUrl = new URL('/api/trading/chart', origin);
   chartUrl.searchParams.set('market', market === 'gold' || market === 'oil' ? 'commodities' : market);
@@ -37,10 +37,22 @@ export async function GET(request: Request) {
     if (!chartResponse.ok || !Array.isArray(chartData.candles)) {
       return NextResponse.json({ error: chartData.error || 'Market candles are unavailable.' }, { status: 502 });
     }
+    let higherTimeframeCandles: unknown[] = [];
+    if (timeframe !== '1d') {
+      const higherUrl = new URL('/api/trading/chart', origin);
+      higherUrl.searchParams.set('market', market === 'gold' || market === 'oil' ? 'commodities' : market);
+      higherUrl.searchParams.set('symbol', symbol);
+      higherUrl.searchParams.set('timeframe', '1d');
+      const higherResponse = await fetch(higherUrl, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+      if (higherResponse.ok) {
+        const higherData = await higherResponse.json();
+        if (Array.isArray(higherData.candles)) higherTimeframeCandles = higherData.candles;
+      }
+    }
     const analysisResponse = await fetch(base + '/v1/zones/analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ symbol, timeframe, candles: chartData.candles }),
+      body: JSON.stringify({ symbol, timeframe, candles: chartData.candles, higher_timeframe_candles: higherTimeframeCandles }),
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),
     });
