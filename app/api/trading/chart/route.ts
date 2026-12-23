@@ -170,5 +170,18 @@ export async function GET(request: Request) {
       symbol, market, timeframe
     }, { status: 502 });
   }
-  return NextResponse.json({ candles, source, symbol, timeframe, asOf: new Date().toISOString() });
+  let liveQuote: { price: number; source: string; asOf: string } | null = null;
+  if (isCrypto && /^[A-Z0-9]{5,20}$/.test(symbol) && (symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH'))) {
+    try {
+      const tickerResponse = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=' + encodeURIComponent(symbol), {
+        cache: 'no-store', signal: AbortSignal.timeout(3500)
+      });
+      if (tickerResponse.ok) {
+        const ticker = await tickerResponse.json();
+        const price = Number(ticker?.price);
+        if (Number.isFinite(price) && price > 0) liveQuote = { price, source: 'Binance live ticker', asOf: new Date().toISOString() };
+      }
+    } catch { /* The candle close remains available when ticker access is unavailable. */ }
+  }
+  return NextResponse.json({ candles, source, symbol, timeframe, asOf: new Date().toISOString(), liveQuote });
 }
