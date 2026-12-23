@@ -451,23 +451,9 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         lineSeriesRef.current.push(trend);
       }
     }
-    // Longer horizons remain independent horizontal reference levels. The
-    // dedicated 1..5 candle path below is a separate walk-forward model designed
-    // specifically for the requested dashed future trajectory.
-    const readyForecasts = (forecastData?.forecasts || []).filter(item =>
-      item.status === 'READY' &&
-      Number.isFinite(item.predicted_mid) &&
-      Number.isFinite(item.lower) &&
-      Number.isFinite(item.upper) &&
-      Number(item.lower) <= Number(item.predicted_mid) &&
-      Number(item.predicted_mid) <= Number(item.upper)
-    );
-    readyForecasts.forEach(item => {
-      const horizon = item.horizon.toUpperCase();
-      addPriceLine(item.predicted_mid as number, horizon + ' MODEL MID', '#a78bfa', 2);
-      addPriceLine(item.lower as number, horizon + ' LOWER RANGE', '#64748b', 3);
-      addPriceLine(item.upper as number, horizon + ' UPPER RANGE', '#64748b', 3);
-    });
+    // Keep the chart clean: do not draw forecast midpoint or confidence-band
+    // horizontal price lines. The dashed forward scenario path is the sole AI
+    // prediction overlay; detailed ranges remain available in the forecast panel.
     const lastActual = candles[candles.length - 1];
     const candleSeconds: Record<string, number> = { '1s': 1, '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '2h': 7200, '4h': 14400, '6h': 21600, '8h': 28800, '12h': 43200, '1d': 86400, '3d': 259200, '1w': 604800, '1M': 2592000 };
     const stepSeconds = candleSeconds[timeframe] || 300;
