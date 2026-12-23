@@ -96,7 +96,7 @@ async function fetchCoinbase(symbol: string, timeframe: string): Promise<Candle[
   } catch { return null; }
 }
 
-async function fetchYahoo(market: Market, symbol: string, timeframe: string): Promise<Candle[] | null> {
+async function fetchYahoo(market: Market, symbol: string, timeframe: string, limit = 120): Promise<Candle[] | null> {
   const config = yahooIntervals[timeframe];
   const ticker = yahooSymbol(market, symbol);
   const hosts = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
@@ -128,9 +128,9 @@ async function fetchYahoo(market: Market, symbol: string, timeframe: string): Pr
           time, open: rows[0].open, high: Math.max(...rows.map(x => x.high)),
           low: Math.min(...rows.map(x => x.low)), close: rows[rows.length - 1].close,
           volume: rows.reduce((sum, x) => sum + (x.volume || 0), 0)
-        })).slice(-120);
+        })).slice(-limit);
       }
-      return candles.slice(-120);
+      return candles.slice(-limit);
     } catch { return null; }
   }));
   return results.find((result): result is Candle[] => Boolean(result?.length)) || null;
@@ -155,20 +155,22 @@ export async function GET(request: Request) {
   let candles: Candle[] | null = null;
   let source = '';
 
-  // Binance is the source of truth for supported crypto pairs.
+  // Start independent public feeds together to reduce first-chart latency.
+  // Binance remains preferred for supported crypto symbols, but a verified
+  // alternative feed can render the chart and power a clearly labelled forecast.
   if (isBinanceSymbol) {
-    candles = await fetchBinance(providerSymbol, timeframe, candleLimit);
-    if (candles?.length) source = 'Binance public candlestick data';
-    if (!candles?.length) {
-      const fallbacks = await Promise.all([
-        fetchOkx(providerSymbol, timeframe).then(value => ({ value, name: 'OKX public spot candlestick data' })),
-        fetchCoinbase(providerSymbol, timeframe).then(value => ({ value, name: 'Coinbase Exchange public candles' }))
-      ]);
-      const fallback = fallbacks.find(item => item.value?.length);
-      if (fallback?.value) { candles = fallback.value; source = fallback.name + ' (Binance unavailable)'; }
-    }
+    const [binance, okx, coinbase, yahoo] = await Promise.all([
+      fetchBinance(providerSymbol, timeframe, candleLimit),
+      fetchOkx(providerSymbol, timeframe),
+      fetchCoinbase(providerSymbol, timeframe),
+      fetchYahoo(market, providerSymbol, timeframe, candleLimit)
+    ]);
+    if (binance?.length) { candles = binance; source = 'Binance public candlestick data'; }
+    else if (okx?.length) { candles = okx; source = 'OKX public spot candlestick data (Binance unavailable)'; }
+    else if (coinbase?.length) { candles = coinbase; source = 'Coinbase Exchange public candles (Binance unavailable)'; }
+    else if (yahoo?.length) { candles = yahoo; source = 'Yahoo Finance chart data (Binance unavailable)'; }
   } else {
-    candles = await fetchYahoo(market, symbol, timeframe);
+    candles = await fetchYahoo(market, symbol, timeframe, candleLimit);
     if (candles?.length) source = 'Yahoo Finance chart data';
   }
 
