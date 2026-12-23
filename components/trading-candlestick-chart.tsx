@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 type TradeSetup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
 type Zone = { id: string; kind: string; lower: number; upper: number; status: string; score: number; evidence?: string[]; touches?: number; timeframe?: string; origin_time?: number };
-type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null };
+type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null; forecast?: ForecastPayload | null };
 type ApiPayload = { error?: string; candles?: Candle[]; source?: string; liveQuote?: { price: number; source: string; asOf: string } | null };
 type ForecastItem = { horizon: string; status: string; bias?: string; reference_price?: number; predicted_mid?: number; lower?: number; upper?: number; predicted_return_pct?: number; validation_samples?: number; directional_hit_rate?: number | null; validation_mae_return_pct?: number | null; target_at?: number; forecast_id?: string };
 type ForecastPathPoint = { step: number; time: number; predicted_mid: number; lower: number; upper: number; validation_samples: number };
@@ -39,7 +39,7 @@ function analyzerMarket(market: string, symbol: string) {
   return null;
 }
 
-export default function TradingCandlestickChart({ market, symbol, timeframe, setup = null }: Props) {
+export default function TradingCandlestickChart({ market, symbol, timeframe, setup = null, forecast = null }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<any>(null);
   const chartLibRef = useRef<any>(null);
@@ -64,9 +64,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [zones, setZones] = useState<Zone[]>([]);
   const [zoneAnalysis, setZoneAnalysis] = useState<any>(null);
   const [zoneAnalysisAt, setZoneAnalysisAt] = useState('');
-  const [forecastData, setForecastData] = useState<ForecastPayload | null>(null);
-  const [forecastError, setForecastError] = useState('');
-  const [forecastLoading, setForecastLoading] = useState(false);
+  const forecastData = forecast;
   const [selectedZone, setSelectedZone] = useState<Zone | null>(null);
   const [showVolume, setShowVolume] = useState(true);
   const [showFib, setShowFib] = useState(false);
@@ -445,25 +443,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     return () => { window.clearInterval(refresh); controller.abort(); };
   }, [market, symbol, timeframe]);
 
-  useEffect(() => {
-    if (!candles.length) return;
-    const controller = new AbortController();
-    let timer: number | null = null;
-    const loadForecast = async () => {
-      setForecastLoading(true);
-      try {
-        const response = await fetch('/api/trading/forecast?market=' + encodeURIComponent(market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe), { cache: 'no-store', signal: controller.signal });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || 'Forecast engine unavailable.');
-        if (!controller.signal.aborted) { setForecastData(data); setForecastError(''); }
-      } catch (error) {
-        if (!controller.signal.aborted) setForecastError(error instanceof Error ? error.message : 'Forecast engine unavailable.');
-      } finally { if (!controller.signal.aborted) setForecastLoading(false); }
-    };
-    void loadForecast();
-    timer = window.setInterval(() => { if (!controller.signal.aborted) void loadForecast(); }, 5 * 60 * 1000);
-    return () => { controller.abort(); if (timer !== null) window.clearInterval(timer); };
-  }, [market, symbol, timeframe, candles.length]);
+
 
   const fiveMinuteSignal = useMemo(() => {
     if (timeframe !== '5m' || candles.length < 3) return null;
