@@ -99,42 +99,41 @@ async function fetchCoinbase(symbol: string, timeframe: string): Promise<Candle[
 async function fetchYahoo(market: Market, symbol: string, timeframe: string): Promise<Candle[] | null> {
   const config = yahooIntervals[timeframe];
   const ticker = yahooSymbol(market, symbol);
-  for (const host of ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com']) {
+  const hosts = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
+  const results = await Promise.all(hosts.map(async (host): Promise<Candle[] | null> => {
     try {
       const response = await fetch(host + '/v8/finance/chart/' + encodeURIComponent(ticker) + '?range=' + config.range + '&interval=' + config.interval, {
-        cache: 'no-store', headers: { 'User-Agent': 'Mozilla/5.0 SparkToolsAI/1.0' }, signal: AbortSignal.timeout(7000)
+        cache: 'no-store', headers: { 'User-Agent': 'Mozilla/5.0 SparkToolsAI/1.0' }, signal: AbortSignal.timeout(5000)
       });
-      if (!response.ok) continue;
+      if (!response.ok) return null;
       const payload = await response.json();
       const result = payload?.chart?.result?.[0];
       const timestamps: number[] = result?.timestamp || [];
       const quote = result?.indicators?.quote?.[0];
-      if (!quote) continue;
+      if (!quote) return null;
       const candles: Candle[] = timestamps.map((time, index) => ({
         time, open: Number(quote.open?.[index]), high: Number(quote.high?.[index]),
         low: Number(quote.low?.[index]), close: Number(quote.close?.[index]),
         volume: Number(quote.volume?.[index])
       })).filter(c => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) && c.open > 0 && c.high > 0 && c.low > 0 && c.close > 0);
-      if (candles.length) {
-        if (timeframe === '30m' || timeframe === '4h') {
-          const bucketSize = timeframe === '30m' ? 1800 : 14400;
-          const buckets = new Map<number, Candle[]>();
-          for (const candle of candles) {
-            const bucket = Math.floor(candle.time / bucketSize) * bucketSize;
-            buckets.set(bucket, [...(buckets.get(bucket) || []), candle]);
-          }
-          const aggregated = [...buckets.entries()].filter(([, rows]) => rows.length === (timeframe === '30m' ? 2 : 4)).map(([time, rows]) => ({
-            time, open: rows[0].open, high: Math.max(...rows.map(x => x.high)),
-            low: Math.min(...rows.map(x => x.low)), close: rows[rows.length - 1].close,
-            volume: rows.reduce((sum, x) => sum + (x.volume || 0), 0)
-          }));
-          return aggregated.slice(-120);
+      if (!candles.length) return null;
+      if (timeframe === '30m' || timeframe === '4h') {
+        const bucketSize = timeframe === '30m' ? 1800 : 14400;
+        const buckets = new Map<number, Candle[]>();
+        for (const candle of candles) {
+          const bucket = Math.floor(candle.time / bucketSize) * bucketSize;
+          buckets.set(bucket, [...(buckets.get(bucket) || []), candle]);
         }
-        return candles.slice(-120);
+        return [...buckets.entries()].filter(([, rows]) => rows.length === (timeframe === '30m' ? 2 : 4)).map(([time, rows]) => ({
+          time, open: rows[0].open, high: Math.max(...rows.map(x => x.high)),
+          low: Math.min(...rows.map(x => x.low)), close: rows[rows.length - 1].close,
+          volume: rows.reduce((sum, x) => sum + (x.volume || 0), 0)
+        })).slice(-120);
       }
-    } catch { /* Try the alternate Yahoo chart host. */ }
-  }
-  return null;
+      return candles.slice(-120);
+    } catch { return null; }
+  }));
+  return results.find((result): result is Candle[] => Boolean(result?.length)) || null;
 }
 
 export async function GET(request: Request) {
@@ -146,28 +145,28 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Choose a valid market, symbol and timeframe.' }, { status: 400 });
   }
 
-  let candles: Candle[] | null = null;
-  let source = '';
   const isCrypto = market === 'crypto';
+  const providers: Array<Promise<Candle[] | null>> = [];
   if (isCrypto && /^[A-Z0-9]{5,20}$/.test(symbol) && (symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH'))) {
-    candles = await fetchBinance(symbol, timeframe);
-    if (candles) source = 'Binance public candlestick data';
+    providers.push(fetchBinance(symbol, timeframe));
+    providers.push(fetchOkx(symbol, timeframe));
+    providers.push(fetchCoinbase(symbol, timeframe));
   }
-  if (!candles && isCrypto) {
-    candles = await fetchOkx(symbol, timeframe);
-    if (candles) source = 'OKX public spot candlestick data';
-  }
-  if (!candles && isCrypto) {
-    candles = await fetchCoinbase(symbol, timeframe);
-    if (candles) source = 'Coinbase Exchange public candles';
-  }
-  if (!candles) {
-    candles = await fetchYahoo(market, symbol, timeframe);
-    if (candles) source = 'Yahoo Finance chart data';
-  }
+  providers.push(fetchYahoo(market, symbol, timeframe));
+
+  // Query independent public feeds concurrently instead of serially waiting for each provider.
+  const providerResults = await Promise.all(providers.map(provider => provider.catch(() => null)));
+  const candles = providerResults.find((result): result is Candle[] => Boolean(result?.length)) || null;
+  const source = candles
+    ? (isCrypto && providerResults[0] === candles ? 'Binance public candlestick data'
+      : isCrypto && providerResults[1] === candles ? 'OKX public spot candlestick data'
+      : isCrypto && providerResults[2] === candles ? 'Coinbase Exchange public candles'
+      : 'Yahoo Finance chart data')
+    : '';
+
   if (!candles?.length) {
     return NextResponse.json({
-      error: 'No public candlestick feed responded for ' + symbol + '. Try another symbol or timeframe.',
+      error: 'No public candlestick feed responded for ' + symbol + '. Providers were attempted concurrently; check outbound network access or try another supported symbol.',
       symbol, market, timeframe
     }, { status: 502 });
   }
