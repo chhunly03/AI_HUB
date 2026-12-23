@@ -233,8 +233,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
 
   useEffect(() => {
     if (market !== 'crypto' || !/^[A-Z0-9]{5,20}$/.test(symbol) ||
-        !(symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH') || symbol === 'BTCUSD')) return;
-    const interval = timeframe === '1d' ? '1d' : timeframe === '1w' ? '1w' : timeframe;
+        !(symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH') || symbol === 'BTCUSD') || !['1s','1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','3d','1w','1M'].includes(timeframe)) return;
+    const interval = timeframe;
     const streamSymbol = symbol.toUpperCase() === 'BTCUSD' ? 'BTCUSDT' : symbol.toUpperCase();
     let source: EventSource | null = null;
     let fallback: WebSocket | null = null;
@@ -582,7 +582,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     return () => window.clearTimeout(timer);
   }, [fiveMinuteSignal]);
 
-  const stale = dataAsOf ? (Date.now()/1000-dataAsOf) > (timeframe === '5m' ? 15*60 : timeframe === '15m' ? 45*60 : timeframe === '30m' ? 90*60 : timeframe === '1h' ? 3*3600 : timeframe === '4h' ? 12*3600 : timeframe === '1w' ? 10*86400 : 48*3600) : false;
+  const stale = dataAsOf ? (Date.now()/1000-dataAsOf) > (timeframe === '1s' ? 15 : timeframe === '1m' ? 3*60 : timeframe === '3m' ? 9*60 : timeframe === '5m' ? 15*60 : timeframe === '15m' ? 45*60 : timeframe === '30m' ? 90*60 : timeframe === '1h' ? 3*3600 : timeframe === '2h' ? 6*3600 : timeframe === '4h' ? 12*3600 : timeframe === '6h' ? 18*3600 : timeframe === '8h' ? 24*3600 : timeframe === '12h' ? 36*3600 : timeframe === '1d' ? 48*3600 : timeframe === '3d' ? 6*86400 : timeframe === '1w' ? 10*86400 : 40*86400) : false;
   const priceLabel = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 6 });
 
   function removeDrawing(id: string) { setDrawings(previous => previous.filter(item => item.id !== id)); }
