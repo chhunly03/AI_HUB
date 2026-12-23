@@ -33,6 +33,12 @@ def test_forecast_generates_walk_forward_horizons_and_no_probability_claim(tmp_p
     monkeypatch.setenv("FORECAST_DB_PATH", str(tmp_path / "forecasts.sqlite3"))
     result = generate_forecasts(candles(), "BTCUSDT", "5m")
     assert result["status"] == "READY"
+    path = result["forecast_path"]
+    assert len(path) == 5
+    assert [point["step"] for point in path] == [1, 2, 3, 4, 5]
+    for point in path:
+        assert point["lower"] <= point["predicted_mid"] <= point["upper"]
+        assert point["validation_samples"] >= 20
     ready = [item for item in result["forecasts"] if item["status"] == "READY"]
     assert {item["horizon"] for item in ready} == {"15m", "1h", "4h", "24h"}
     for item in ready:
