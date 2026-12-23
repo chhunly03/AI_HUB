@@ -50,7 +50,7 @@ function calculateIndicators(candles: Candle[]) {
     ema50: ema(closes, 50),
     rsi14: rsi(closes),
     macd,
-    macdSignal: macd === null ? null : (ema(closes, 12) !== null && ema(closes, 26) !== null ? macd : null),
+    
     atr14: atr,
     recentHigh: Math.max(...candles.slice(-20).map(item => item.high)),
     recentLow: Math.min(...candles.slice(-20).map(item => item.low)),
@@ -93,7 +93,7 @@ export async function POST(request: Request) {
   let reservation: CreditReservation | null = null;
   try {
     const body = await request.json().catch(() => null) as { market?: Market; symbol?: string; timeframe?: string; question?: string } | null;
-    const market = body?.market;
+    const market = body?.market as Market;
     const symbol = typeof body?.symbol === 'string' ? body.symbol.trim() : '';
     const timeframe = body?.timeframe || '1h';
     const question = typeof body?.question === 'string' ? body.question.trim() : '';
