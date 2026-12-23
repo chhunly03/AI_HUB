@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 type Props = { market: string; symbol: string; timeframe: string };
+type Stats = { price: number; change: number; high: number; low: number; volume: number; rsi: number | null; ema20: number | null; ema50: number | null; trend: 'Bullish' | 'Bearish' | 'Sideways' };
 
 export default function TradingCandlestickChart({ market, symbol, timeframe }: Props) {
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -56,9 +57,48 @@ export default function TradingCandlestickChart({ market, symbol, timeframe }: P
     return { width, height, left, right, top, bottom, min, max, y, bars, bodyWidth, step, plotWidth, hasPlan, numericEntry, numericTp, numericSl };
   }, [candles, entry, takeProfit, stopLoss]);
 
+  const stats = useMemo<Stats | null>(() => {
+    if (!candles.length) return null;
+    const closes = candles.map(c => c.close);
+    const latest = candles[candles.length - 1];
+    const first = candles[0];
+    const ema = (period: number) => {
+      if (closes.length < period) return null;
+      const multiplier = 2 / (period + 1);
+      return closes.slice(1).reduce((value, close) => value + (close - value) * multiplier, closes[0]);
+    };
+    let rsi: number | null = null;
+    if (closes.length > 14) {
+      let gains = 0, losses = 0;
+      for (let i = closes.length - 14; i < closes.length; i++) {
+        const delta = closes[i] - closes[i - 1];
+        if (delta > 0) gains += delta; else losses -= delta;
+      }
+      const averageGain = gains / 14, averageLoss = losses / 14;
+      rsi = averageLoss === 0 ? 100 : 100 - (100 / (1 + averageGain / averageLoss));
+    }
+    const ema20 = ema(20), ema50 = ema(50);
+    const trend = ema20 !== null && ema50 !== null && latest.close > ema20 && ema20 > ema50
+      ? 'Bullish' : ema20 !== null && ema50 !== null && latest.close < ema20 && ema20 < ema50 ? 'Bearish' : 'Sideways';
+    return {
+      price: latest.close,
+      change: first.close ? ((latest.close - first.close) / first.close) * 100 : 0,
+      high: Math.max(...candles.map(c => c.high)),
+      low: Math.min(...candles.map(c => c.low)),
+      volume: latest.volume || 0, rsi, ema20, ema50, trend
+    };
+  }, [candles]);
   const priceLabel = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 6 });
   return <section className="trading-chart-panel">
     <div className="trading-chart-head"><div><p className="eyebrow">MARKET CHART</p><h3>{symbol.toUpperCase()} <span>{timeframe}</span></h3><small>{source || 'Public candlestick feed'} · Candles may be delayed</small></div><div className="trading-chart-legend"><span><i className="buy"/> BUY / TAKE PROFIT</span><span><i className="sell"/> SELL / STOP LOSS</span></div></div>
+    {stats && <div className="trading-auto-stats">
+      <div><small>LAST PRICE</small><strong>{priceLabel(stats.price)}</strong><em className={stats.change >= 0 ? 'positive' : 'negative'}>{stats.change >= 0 ? '+' : ''}{stats.change.toFixed(2)}% in loaded period</em></div>
+      <div><small>PERIOD HIGH / LOW</small><strong>{priceLabel(stats.high)} / {priceLabel(stats.low)}</strong><em>From loaded candles</em></div>
+      <div><small>RSI (14)</small><strong>{stats.rsi === null ? '—' : stats.rsi.toFixed(1)}</strong><em>{stats.rsi === null ? 'Not enough candles' : stats.rsi >= 70 ? 'Upper momentum zone' : stats.rsi <= 30 ? 'Lower momentum zone' : 'Middle range'}</em></div>
+      <div><small>EMA 20 / 50</small><strong>{stats.ema20 === null || stats.ema50 === null ? '—' : priceLabel(stats.ema20) + ' / ' + priceLabel(stats.ema50)}</strong><em className={stats.trend.toLowerCase()}>{stats.trend} trend estimate</em></div>
+      <div><small>LAST CANDLE VOLUME</small><strong>{stats.volume ? stats.volume.toLocaleString(undefined,{maximumFractionDigits:2}) : '—'}</strong><em>Reported by source</em></div>
+    </div>}
+    <div className="trading-level-caption">Optional risk/reward planning levels</div>
     <div className="trading-chart-levels">
       <label>ENTRY <input inputMode="decimal" value={entry} onChange={e => setEntry(e.target.value)} placeholder="Set entry"/></label>
       <label>TAKE PROFIT <input inputMode="decimal" value={takeProfit} onChange={e => setTakeProfit(e.target.value)} placeholder="Set target"/></label>
