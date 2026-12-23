@@ -372,7 +372,13 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   }, [candles, timeframe]);
 
   useEffect(() => {
-    if (!fiveMinuteSignal || lastAlertedCandleRef.current === fiveMinuteSignal.id) return;
+    if (!fiveMinuteSignal) return;
+    // Establish a baseline on initial load; only alert on a newly completed candle afterwards.
+    if (!lastAlertedCandleRef.current) {
+      lastAlertedCandleRef.current = fiveMinuteSignal.id;
+      return;
+    }
+    if (lastAlertedCandleRef.current === fiveMinuteSignal.id) return;
     lastAlertedCandleRef.current = fiveMinuteSignal.id;
     setSignalToast(fiveMinuteSignal);
     const timer = window.setTimeout(() => setSignalToast(current => current?.id === fiveMinuteSignal.id ? null : current), 9000);
