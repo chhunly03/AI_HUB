@@ -24,27 +24,65 @@ export default function ChatWorkspacePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [activeId, setActiveId] = useState('');
+  const [cloudStatus, setCloudStatus] = useState('Checking cloud sync…');
   const [listening, setListening] = useState(false);
   const [speechLanguage, setSpeechLanguage] = useState('en-US');
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('sparktools-chats') || '[]');
-      if (Array.isArray(saved)) setHistory(saved);
-    } catch { setHistory([]); }
+    let active = true;
+    async function loadChats() {
+      let local: SavedChat[] = [];
+      try {
+        const saved = JSON.parse(localStorage.getItem('sparktools-chats') || '[]');
+        if (Array.isArray(saved)) local = saved;
+      } catch { local = []; }
+      try {
+        const response = await fetch('/api/chat/history', { cache: 'no-store' });
+        if (response.ok) {
+          const data = await response.json();
+          const cloud = Array.isArray(data.chats) ? data.chats.map((chat: any) => ({
+            id: chat.id, title: chat.title, messages: chat.messages, updatedAt: chat.updated_at
+          })) : [];
+          if (active) {
+            setHistory(cloud);
+            localStorage.setItem('sparktools-chats', JSON.stringify(cloud));
+            setCloudStatus('Cloud sync on');
+          }
+        } else if (response.status === 401) {
+          if (active) { setHistory(local); setCloudStatus('Sign in to sync across devices'); }
+        } else {
+          if (active) { setHistory(local); setCloudStatus('Cloud sync setup needed'); }
+        }
+      } catch {
+        if (active) { setHistory(local); setCloudStatus('Offline · saved on this device'); }
+      }
+    }
+    void loadChats();
+    return () => { active = false; };
   }, []);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [messages, busy]);
 
-  function persist(nextMessages: Message[], id = activeId) {
+  async function persist(nextMessages: Message[], id = activeId) {
     const nextId = id || crypto.randomUUID();
     const first = nextMessages.find(message => message.role === 'user')?.content || 'New conversation';
-    const nextHistory: SavedChat[] = [{ id: nextId, title: first.slice(0, 54), messages: nextMessages, updatedAt: new Date().toISOString() }, ...history.filter(chat => chat.id !== nextId)].slice(0, 30);
+    const savedAt = new Date().toISOString();
+    const nextHistory: SavedChat[] = [{ id: nextId, title: first.slice(0, 54), messages: nextMessages, updatedAt: savedAt }, ...history.filter(chat => chat.id !== nextId)].slice(0, 50);
     setActiveId(nextId);
     setHistory(nextHistory);
     localStorage.setItem('sparktools-chats', JSON.stringify(nextHistory));
+    try {
+      const response = await fetch('/api/chat/history', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: nextId, messages: nextMessages }),
+        cache: 'no-store'
+      });
+      if (response.ok) setCloudStatus('Cloud sync on');
+      else if (response.status === 401) setCloudStatus('Sign in to sync across devices');
+      else setCloudStatus('Saved on this device · cloud sync unavailable');
+    } catch { setCloudStatus('Offline · saved on this device'); }
   }
 
   async function send() {
@@ -62,7 +100,7 @@ export default function ChatWorkspacePage() {
       if (typeof data.result !== 'string' || !data.result.trim()) throw new Error('The assistant returned an empty response.');
       const completed = [...nextMessages, { role: 'assistant' as const, content: data.result.trim() }];
       setMessages(completed);
-      persist(completed);
+      await persist(completed);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
     } finally { setBusy(false); }
@@ -134,11 +172,16 @@ export default function ChatWorkspacePage() {
 
   function openChat(chat: SavedChat) { setActiveId(chat.id); setMessages(chat.messages); setError(''); }
   function newChat() { setActiveId(''); setMessages([]); setInput(''); setError(''); }
-  function deleteChat(id: string) {
+  async function deleteChat(id: string) {
     const next = history.filter(chat => chat.id !== id);
     setHistory(next);
     localStorage.setItem('sparktools-chats', JSON.stringify(next));
     if (activeId === id) newChat();
+    try {
+      const response = await fetch(`/api/chat/history?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (response.ok) setCloudStatus('Cloud sync on');
+      else if (response.status !== 401) setCloudStatus('Local copy deleted · cloud delete unavailable');
+    } catch { setCloudStatus('Offline · local copy deleted'); }
   }
 
   return <main className="chat-page">
