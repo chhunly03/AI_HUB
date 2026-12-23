@@ -665,3 +665,38 @@ html[data-theme="dark"] .trading-chart-panel{background:var(--surface)}
 @media(max-width:1150px){.trading-chat-layout{grid-template-columns:1fr}.trading-history{position:static}.trading-history-list{display:flex;max-height:none;overflow:auto}.trading-history-row{flex:none;min-width:140px}.trading-terminal-body{grid-template-columns:minmax(0,1fr) 320px}}
 @media(max-width:850px){.trading-terminal-body{grid-template-columns:1fr}.trading-chart-column{border-right:0;border-bottom:1px solid var(--line)}.trading-live-chat{min-height:520px}.trading-live-chat .trading-messages{max-height:520px;min-height:300px}}
 @media(max-width:560px){.trading-auto-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.trading-live-chat .trading-flow-steps{grid-template-columns:1fr}.trading-live-chat .trading-composer small{max-width:62%}}
+
+
+/* TradingView-inspired full terminal chart and automatic position overlay */
+.trading-chart-terminal{margin:0;padding:16px;border:0;border-radius:0;background:#11131a;color:#e8ebf3;min-height:100%;overflow:hidden}
+.trading-chart-terminal .trading-chart-head{align-items:center;padding:2px 2px 14px;border-bottom:1px solid #292d39}
+.trading-chart-terminal .trading-chart-head .eyebrow{color:#8c9bb7}
+.trading-chart-terminal .trading-chart-head h3{color:#f2f4fa;font-size:19px}
+.trading-chart-terminal .trading-chart-head h3 span{color:#9aa5b8}
+.trading-chart-terminal .trading-chart-head small{color:#929caf}
+.trading-auto-stats-terminal{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:12px 0}
+.trading-auto-stats-terminal>div{padding:9px 10px;background:#191d27;border-color:#303544}
+.trading-auto-stats-terminal small{color:#929caf}
+.trading-auto-stats-terminal strong{color:#f3f5fa;font-size:12px}
+.trading-auto-stats-terminal em{color:#aab2c2}
+.trading-position-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:11px 12px;border:1px solid #303544;border-radius:9px;background:#191d27}
+.trading-position-toolbar>div:first-child{display:grid;gap:4px}
+.trading-position-toolbar b{font:800 10px Manrope;letter-spacing:.7px;color:#e9edf6}
+.trading-position-toolbar small{font:9px 'DM Sans';color:#9da7b8}
+.trading-position-side{display:flex;gap:5px}
+.trading-position-side button{padding:7px 13px;border:1px solid #41495a;border-radius:6px;background:#242a37;color:#c3cada;font:800 9px 'DM Sans';cursor:pointer}
+.trading-position-side button.active.long{border-color:#159b6c;background:#116444;color:#e5fff3}
+.trading-position-side button.active.short{border-color:#d94c5b;background:#742d38;color:#fff0f1}
+.trading-chart-levels-terminal{align-items:end;margin:10px 0;padding:0 2px}
+.trading-chart-levels-terminal label{color:#aeb8ca}
+.trading-chart-levels-terminal input{width:130px;background:#191d27;border-color:#363d4d;color:#f3f5fa}
+.trading-chart-levels-terminal button{background:#242a37;border-color:#41495a;color:#d1d7e4}
+.trading-chart-scroll-terminal{border:1px solid #2a3040;border-radius:9px;background:#11131a;overflow-x:auto}
+.trading-chart-scroll-terminal svg{width:100%;min-width:760px;height:auto;display:block}
+.trading-chart-terminal .trading-chart-state{min-height:430px;background:#191d27;border-radius:8px;color:#cbd3e1}
+.trading-chart-terminal .trading-chart-state.error{color:#ff9ba3}
+.trading-chart-terminal .trading-chart-footnote{color:#9ca7ba;line-height:1.6}
+.trading-terminal-body{background:#11131a}
+.trading-chart-column{background:#11131a}
+@media(max-width:1100px){.trading-auto-stats-terminal{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){.trading-chart-terminal{padding:10px}.trading-auto-stats-terminal{grid-template-columns:repeat(2,minmax(0,1fr))}.trading-position-toolbar{align-items:flex-start;flex-direction:column}.trading-chart-levels-terminal label{min-width:105px}.trading-chart-levels-terminal input{width:100%}}
