@@ -375,10 +375,21 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
 
   useEffect(() => {
     if (!candleSeriesRef.current || !candles.length) return;
-    priceLinesRef.current.forEach(line => candleSeriesRef.current.removePriceLine(line));
+    // The chart can be recreated while React effects are being refreshed
+    // (notably in development Strict Mode). A previously-created overlay may
+    // already belong to a disposed chart, so cleanup must be idempotent.
+    const activeChart = chartRef.current;
+    const activeCandleSeries = candleSeriesRef.current;
+    const oldPriceLines = priceLinesRef.current;
+    const oldLineSeries = lineSeriesRef.current;
     priceLinesRef.current = [];
-    lineSeriesRef.current.forEach(series => chartRef.current?.removeSeries(series));
     lineSeriesRef.current = [];
+    oldPriceLines.forEach(line => {
+      try { activeCandleSeries?.removePriceLine(line); } catch { /* already removed with its chart */ }
+    });
+    oldLineSeries.forEach(series => {
+      try { activeChart?.removeSeries(series); } catch { /* series belongs to a disposed/replaced chart */ }
+    });
     if (showTechnicalIndicators && chartLibRef.current?.LineSeries && chartRef.current) {
       const makeEma = (period: number) => {
         if (candles.length < period) return [];
