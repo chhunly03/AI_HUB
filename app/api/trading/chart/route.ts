@@ -25,8 +25,8 @@ const binanceIntervals: Record<string, string> = { '5m': '5m', '15m': '15m', '30
 const coinbaseGranularity: Record<string, number> = { '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
 const okxBars: Record<string, string> = { '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '4h': '4H', '1d': '1Dutc', '1w': '1W' };
 
-async function fetchBinance(symbol: string, timeframe: string): Promise<Candle[] | null> {
-  const path = '/api/v3/klines?symbol=' + encodeURIComponent(symbol) + '&interval=' + binanceIntervals[timeframe] + '&limit=120';
+async function fetchBinance(symbol: string, timeframe: string, limit = 120): Promise<Candle[] | null> {
+  const path = '/api/v3/klines?symbol=' + encodeURIComponent(symbol) + '&interval=' + binanceIntervals[timeframe] + '&limit=' + Math.max(120, Math.min(1000, Math.floor(limit)));
   const hosts = ['https://api.binance.com', 'https://api1.binance.com', 'https://api2.binance.com', 'https://api3.binance.com'];
   const results = await Promise.all(hosts.map(async (host): Promise<Candle[] | null> => {
     try {
@@ -141,6 +141,8 @@ export async function GET(request: Request) {
   const market = url.searchParams.get('market') as Market;
   const symbol = (url.searchParams.get('symbol') || '').trim().toUpperCase();
   const timeframe = url.searchParams.get('timeframe') || '1h';
+  const requestedLimit = Number(url.searchParams.get('limit') || 120);
+  const candleLimit = Number.isFinite(requestedLimit) ? Math.max(120, Math.min(1000, Math.floor(requestedLimit))) : 120;
   if (!['crypto', 'stocks', 'forex', 'commodities', 'indices', 'etfs'].includes(market) || !symbol || symbol.length > 30 || !yahooIntervals[timeframe]) {
     return NextResponse.json({ error: 'Choose a valid market, symbol and timeframe.' }, { status: 400 });
   }
@@ -148,7 +150,7 @@ export async function GET(request: Request) {
   const isCrypto = market === 'crypto';
   const providers: Array<{ name: string; request: Promise<Candle[] | null> }> = [];
   if (isCrypto && /^[A-Z0-9]{5,20}$/.test(symbol) && (symbol.endsWith('USDT') || symbol.endsWith('BTC') || symbol.endsWith('ETH'))) {
-    providers.push({ name: 'Binance public candlestick data', request: fetchBinance(symbol, timeframe) });
+    providers.push({ name: 'Binance public candlestick data', request: fetchBinance(symbol, timeframe, candleLimit) });
     providers.push({ name: 'OKX public spot candlestick data', request: fetchOkx(symbol, timeframe) });
     providers.push({ name: 'Coinbase Exchange public candles', request: fetchCoinbase(symbol, timeframe) });
   }
