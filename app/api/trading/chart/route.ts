@@ -17,13 +17,13 @@ function yahooSymbol(market: Market, raw: string) {
 }
 
 const yahooIntervals: Record<string, { range: string; interval: string }> = {
-  '15m': { range: '5d', interval: '15m' }, '1h': { range: '1mo', interval: '1h' },
+  '15m': { range: '5d', interval: '15m' }, '30m': { range: '10d', interval: '30m' }, '1h': { range: '1mo', interval: '1h' },
   '4h': { range: '3mo', interval: '1h' }, '1d': { range: '6mo', interval: '1d' },
   '1wk': { range: '2y', interval: '1wk' }, '1mo': { range: '5y', interval: '1mo' }
 };
 
-const binanceIntervals: Record<string, string> = { '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d', '1wk': '1w', '1mo': '1M' };
-const coinbaseGranularity: Record<string, number> = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
+const binanceIntervals: Record<string, string> = { '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h', '1d': '1d', '1wk': '1w', '1mo': '1M' };
+const coinbaseGranularity: Record<string, number> = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };\nconst okxBars: Record<string, string> = { '15m': '15m', '30m': '30m', '1h': '1H', '4h': '4H', '1d': '1Dutc', '1wk': '1W', '1mo': '1M' };
 
 async function fetchBinance(symbol: string, timeframe: string): Promise<Candle[] | null> {
   const path = '/api/v3/klines?symbol=' + encodeURIComponent(symbol) + '&interval=' + binanceIntervals[timeframe] + '&limit=120';
@@ -41,6 +41,40 @@ async function fetchBinance(symbol: string, timeframe: string): Promise<Candle[]
     } catch { /* Try another public Binance endpoint. */ }
   }
   return null;
+}
+
+
+
+function okxInstrument(symbol: string) {
+  const normalized = symbol.trim().toUpperCase().replace(/\s+/g, '');
+  if (normalized.includes('-')) return normalized.replace(/-USD$/, '-USDT');
+  if (normalized.endsWith('USDT')) return normalized.replace(/USDT$/, '-USDT');
+  if (normalized.endsWith('USD')) return normalized.replace(/USD$/, '-USDT');
+  if (normalized.endsWith('BTC') && normalized !== 'BTC') return normalized.replace(/BTC$/, '-BTC');
+  return normalized + '-USDT';
+}
+
+async function fetchOkx(symbol: string, timeframe: string): Promise<Candle[] | null> {
+  const instId = okxInstrument(symbol);
+  if (!/^[A-Z0-9-]{3,24}$/.test(instId)) return null;
+  try {
+    const url = 'https://www.okx.com/api/v5/market/candles?instId=' + encodeURIComponent(instId) +
+      '&bar=' + encodeURIComponent(okxBars[timeframe]) + '&limit=120';
+    const response = await fetch(url, {
+      cache: 'no-store',
+      headers: { 'Accept': 'application/json', 'User-Agent': 'SparkToolsAI/1.0' },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    if (payload?.code !== '0' || !Array.isArray(payload?.data)) return null;
+    const candles: Candle[] = payload.data.map((row: string[]) => ({
+      time: Math.floor(Number(row[0]) / 1000),
+      open: Number(row[1]), high: Number(row[2]), low: Number(row[3]),
+      close: Number(row[4]), volume: Number(row[5])
+    })).filter(c => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) && c.open > 0 && c.high > 0 && c.low > 0 && c.close > 0);
+    return candles.length ? candles.reverse().slice(-120) : null;
+  } catch { return null; }
 }
 
 async function fetchCoinbase(symbol: string, timeframe: string): Promise<Candle[] | null> {
