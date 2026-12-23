@@ -150,7 +150,12 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         volumeSeries.setData(currentCandles.map(c => ({ time: c.time as any, value: c.volume || 0, color: c.close >= c.open ? 'rgba(22,163,106,.42)' : 'rgba(225,77,90,.42)' })));
         lastCandleTimeRef.current = currentCandles[currentCandles.length - 1].time;
         hasSetDataRef.current = true;
-        chart.timeScale().fitContent();
+        // Match the Binance mobile chart's practical viewport: show recent
+        // 5m candles at readable spacing, not the entire 500-candle history.
+        chart.timeScale().setVisibleLogicalRange({
+          from: Math.max(0, currentCandles.length - 52),
+          to: currentCandles.length + 7,
+        });
       } else {
         hasSetDataRef.current = false;
         lastCandleTimeRef.current = null;
@@ -314,15 +319,14 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       volumeSeriesRef.current?.setData(normalized.map(volumeData));
       hasSetDataRef.current = true;
       lastCandleTimeRef.current = normalized[normalized.length - 1]?.time ?? latest.time;
-      // Frame the chart like a professional trading terminal: recent
-      // historical candles fill the left ~80%, with a small future runway
-      // on the right for the dashed AI scenario. All older candles remain
-      // available by zooming out or dragging left.
+      // Match the Binance mobile chart: roughly 45-55 recent bars fill
+      // the plot at readable candle widths, leaving room for the forecast.
+      // The complete history stays loaded and is reachable by zooming out.
+      chartRef.current.timeScale().applyOptions({ rightOffset: 7, barSpacing: 10 });
       chartRef.current.timeScale().setVisibleLogicalRange({
-        from: Math.max(0, normalized.length - 38),
-        to: normalized.length + 6,
+        from: Math.max(0, normalized.length - 52),
+        to: normalized.length + 7,
       });
-      chartRef.current.timeScale().applyOptions({ rightOffset: 6, barSpacing: 12 });
     } else {
       const overlap = candles.find(c => c.time === previousTime);
       if (overlap) {
