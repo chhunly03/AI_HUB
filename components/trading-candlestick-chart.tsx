@@ -48,9 +48,12 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
           });
           const atr = ranges.reduce((sum, value) => sum + value, 0) / Math.max(1, ranges.length);
           const unit = atr || last.close * 0.005;
-          setEntry(last.close.toString());
-          setTakeProfit((last.close + unit * 2).toString());
-          setStopLoss((last.close - unit).toString());
+          if (!setup) {
+            setSide('long');
+            setEntry(last.close.toString());
+            setTakeProfit((last.close + unit * 2).toString());
+            setStopLoss((last.close - unit).toString());
+          }
         }
       } catch (e) {
         if (!controller.signal.aborted) { setCandles([]); setError(e instanceof Error ? e.message : 'Chart data is unavailable.'); }
@@ -58,7 +61,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     }
     void load();
     return () => controller.abort();
-  }, [market, symbol, timeframe]);
+  }, [market, symbol, timeframe, setup]);
 
   const stats = useMemo<Stats | null>(() => {
     if (!candles.length) return null;
@@ -137,6 +140,11 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       <div><small>EMA 20 / 50</small><strong>{stats.ema20 === null || stats.ema50 === null ? '—' : priceLabel(stats.ema20) + ' / ' + priceLabel(stats.ema50)}</strong><em className={stats.trend.toLowerCase()}>{stats.trend} trend estimate</em></div>
       <div><small>ATR (14) / VOLUME</small><strong>{priceLabel(stats.atr)} / {stats.volume ? stats.volume.toLocaleString(undefined,{maximumFractionDigits:2}) : '—'}</strong><em>Volatility / latest candle</em></div>
     </div>}
+    <div className="trading-ai-setup-card">
+      <div className="trading-ai-setup-title"><span>✦ AI TRADE ANALYSIS</span><strong className={setup?.bias === 'long' ? 'buy' : setup?.bias === 'short' ? 'sell' : 'wait'}>{setup ? setup.bias.toUpperCase() : 'AWAITING ANALYSIS'}</strong></div>
+      <p>{setup?.rationale || 'Send a message to the AI analyst to generate a market-specific setup. Its entry, take-profit and stop-loss levels will appear here and on the chart.'}</p>
+      {setup && setup.bias !== 'wait' && setup.entry !== null && setup.takeProfit !== null && setup.stopLoss !== null && <div className="trading-ai-setup-levels"><span>ENTRY <b>{priceLabel(setup.entry)}</b></span><span>TAKE PROFIT <b className="buy">{priceLabel(setup.takeProfit)}</b></span><span>STOP LOSS <b className="sell">{priceLabel(setup.stopLoss)}</b></span><span>R:R <b>1:{setup.riskReward ?? 2}</b></span></div>}
+    </div>
     <div className="trading-position-toolbar">
       <div><b>{setup ? 'AI ANALYSIS · ' + setup.bias.toUpperCase() : 'POSITION TOOL'}</b><small>{setup ? setup.rationale : 'Illustrative risk / reward map based on recent candle range'}</small></div>
       <div className="trading-position-side"><button type="button" className={side === 'long' ? 'active long' : ''} onClick={() => setSide('long')}>LONG</button><button type="button" className={side === 'short' ? 'active short' : ''} onClick={() => setSide('short')}>SHORT</button></div>
