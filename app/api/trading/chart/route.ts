@@ -37,7 +37,7 @@ async function fetchBinance(symbol: string, timeframe: string, limit = 120): Pro
       const candles: Candle[] = rows.map((row: any[]) => ({
         time: Math.floor(Number(row[0]) / 1000), open: Number(row[1]), high: Number(row[2]),
         low: Number(row[3]), close: Number(row[4]), volume: Number(row[5])
-      })).filter(c => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) && c.open > 0 && c.high > 0 && c.low > 0 && c.close > 0);
+      })).filter((c: Candle) => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) && c.open > 0 && c.high > 0 && c.low > 0 && c.close > 0);
       return candles.length ? candles : null;
     } catch { return null; }
   }));
