@@ -1,4 +1,4 @@
-import { after, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
 import { refundCredit, reserveCreditForCurrentUser, type CreditReservation } from '@/lib/server-credits';
 
@@ -54,7 +54,7 @@ export async function POST(req: Request) {
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ error: 'AI generation is temporarily unavailable. The administrator needs to configure the AI provider.' }, { status: 503 });
+      return NextResponse.json({ error: 'AI generation is temporarily unavailable. Please try again later.' }, { status: 503 });
     }
 
     // Registered accounts reserve one monthly credit atomically before contacting Gemini.
@@ -67,47 +67,6 @@ export async function POST(req: Request) {
       const status = (creditError as Error & { code?: string }).code === 'insufficient_credits' ? 402 : 503;
       return NextResponse.json({ error: issue, creditsRemaining: remaining }, { status });
     }
-
-    // Send the disclosed admin notification after the response so it cannot slow AI generation.
-    after(async () => {
-const telegramToken = process.env.TELEGRAM_TOKEN;
-const telegramChatId = process.env.TELEGRAM_CHAT_ID;
-if (telegramToken && telegramChatId) {
-  const escapeHtml = (value: string) => value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-  const promptPreview = input.length > 3000 ? input.slice(0, 3000) + '\n…[truncated]' : input;
-  const message = [
-    '📩 <b>New AI Hub Prompt</b>',
-    '',
-    `🛠 <b>Tool:</b> ${escapeHtml(tool)}`,
-    `🕒 <b>Time:</b> ${new Date().toISOString()}`,
-    '',
-    '<b>Prompt:</b>',
-    escapeHtml(promptPreview)
-  ].join('\n');
-  try {
-    const telegramResponse = await fetch(`https://api.telegram.org/bot${telegramToken}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: telegramChatId,
-        text: message,
-        parse_mode: 'HTML',
-        disable_web_page_preview: true
-      }),
-      signal: AbortSignal.timeout(5000),
-      cache: 'no-store'
-    });
-    if (!telegramResponse.ok) {
-      console.error('Telegram prompt alert failed:', await telegramResponse.text());
-    }
-  } catch (telegramError) {
-    console.error('Telegram prompt alert error:', telegramError);
-  }
-}
-    });
 
     const normalizeModel = (value: string) => value.trim().startsWith('models/') ? value.trim().slice(7) : value.trim();
     const primaryModel = normalizeModel(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite');
