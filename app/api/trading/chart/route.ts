@@ -27,22 +27,22 @@ const okxBars: Record<string, string> = { '5m': '5m', '15m': '15m', '30m': '30m'
 
 async function fetchBinance(symbol: string, timeframe: string): Promise<Candle[] | null> {
   const path = '/api/v3/klines?symbol=' + encodeURIComponent(symbol) + '&interval=' + binanceIntervals[timeframe] + '&limit=120';
-  for (const host of ['https://api.binance.com', 'https://api1.binance.com', 'https://api2.binance.com', 'https://api3.binance.com']) {
+  const hosts = ['https://api.binance.com', 'https://api1.binance.com', 'https://api2.binance.com', 'https://api3.binance.com'];
+  const results = await Promise.all(hosts.map(async (host): Promise<Candle[] | null> => {
     try {
-      const response = await fetch(host + path, { cache: 'no-store', signal: AbortSignal.timeout(6500) });
-      if (!response.ok) continue;
+      const response = await fetch(host + path, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+      if (!response.ok) return null;
       const rows = await response.json();
-      if (!Array.isArray(rows)) continue;
+      if (!Array.isArray(rows)) return null;
       const candles: Candle[] = rows.map((row: any[]) => ({
         time: Math.floor(Number(row[0]) / 1000), open: Number(row[1]), high: Number(row[2]),
         low: Number(row[3]), close: Number(row[4]), volume: Number(row[5])
-      })).filter(c => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite));
-      if (candles.length) return candles;
-    } catch { /* Try another public Binance endpoint. */ }
-  }
-  return null;
+      })).filter(c => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) && c.open > 0 && c.high > 0 && c.low > 0 && c.close > 0);
+      return candles.length ? candles : null;
+    } catch { return null; }
+  }));
+  return results.find((result): result is Candle[] => Boolean(result?.length)) || null;
 }
-
 
 
 function okxInstrument(symbol: string) {
