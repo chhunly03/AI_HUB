@@ -194,8 +194,14 @@ Answer this latest message in context. If asked for a technical analysis requiri
     })) : [];
     const safeFlow = flow.length >= 4 ? flow : fallbackFlow;
     const rawBias = parsed?.setup?.bias;
-    const bias: 'long' | 'short' | 'wait' = rawBias === 'long' || rawBias === 'short' ? rawBias : 'wait';
-    const rationale = typeof parsed?.setup?.rationale === 'string' ? parsed.setup.rationale.slice(0, 500) : 'Insufficient verified alignment; wait for confirmation.';
+    const proposedBias: 'long' | 'short' | 'wait' = rawBias === 'long' || rawBias === 'short' ? rawBias : 'wait';
+    const bias: 'long' | 'short' | 'wait' = !technical || technical.trend === 'mixed' ||
+      (proposedBias === 'long' && technical.trend !== 'bullish') ||
+      (proposedBias === 'short' && technical.trend !== 'bearish') ? 'wait' : proposedBias;
+    const modelRationale = typeof parsed?.setup?.rationale === 'string' ? parsed.setup.rationale.slice(0, 420) : '';
+    const rationale = bias === 'wait'
+      ? (!technical ? 'No verified candle data is available. Wait for a valid market feed.' : technical.trend === 'mixed' ? 'EMA trend alignment is mixed. Wait for clearer confirmation before considering a direction.' : 'The AI setup did not align with the verified candle trend. Wait for confirmation.')
+      : modelRationale || 'Directional setup agrees with the verified EMA trend. Confirm price action and risk before acting.';
     const entry = latestCandle?.close ?? null;
     const distance = atr && Number.isFinite(atr) ? atr : null;
     const setup: Setup = {
