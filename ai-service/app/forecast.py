@@ -138,7 +138,14 @@ def _short_horizon_path(bars: list[Bar], candle_seconds: int) -> list[dict]:
         labels = [math.log(bars[i + step].close / bars[i].close) for i in samples]
         split = max(30, int(len(samples) * 0.8))
         residuals = []
-        for j in range(split, len(samples)):
+        # Bound walk-forward work so the live chart does not stall while validating.
+        # Select 48 evenly spaced chronological holdout points; each fit still uses
+        # only labels that had matured before that prediction timestamp.
+        holdout = list(range(split, len(samples)))
+        if len(holdout) > 48:
+            stride = (len(holdout) - 1) / 47
+            holdout = [holdout[round(i * stride)] for i in range(48)]
+        for j in holdout:
             matured = [k for k, idx in enumerate(samples[:j]) if idx + step <= samples[j]]
             if len(matured) < 30:
                 continue
