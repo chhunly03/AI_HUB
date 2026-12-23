@@ -49,6 +49,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const hasSetDataRef = useRef(false);
   const lastCandleTimeRef = useRef<number | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const candlesRef = useRef<Candle[]>([]);
   candlesRef.current = candles;
   const [source, setSource] = useState('');
@@ -71,6 +72,19 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [simulatedEntry, setSimulatedEntry] = useState('');
   const [simulatedTakeProfit, setSimulatedTakeProfit] = useState('');
   const [simulatedStopLoss, setSimulatedStopLoss] = useState('');
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsFullscreen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.body.classList.add('trading-fullscreen-open');
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.classList.remove('trading-fullscreen-open');
+    };
+  }, [isFullscreen]);
 
   const drawingKey = `sparktools-chart-drawings:${market}:${symbol.toUpperCase()}:${timeframe}`;
 
@@ -150,7 +164,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       chart.subscribeCrosshairMove(crosshairHandler);
       resizeObserverRef.current = new ResizeObserver(entries => {
         const width = entries[0]?.contentRect.width;
-        if (width && chart) chart.applyOptions({ width });
+        const height = entries[0]?.contentRect.height;
+        if (chart) chart.applyOptions({ ...(width ? { width } : {}), ...(height ? { height } : {}) });
       });
       resizeObserverRef.current.observe(hostRef.current);
       if (candles.length) chart.timeScale().fitContent();
@@ -358,10 +373,15 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     setSimulatedStopLoss('');
   }
 
-  return <section className="trading-chart-panel trading-chart-terminal professional-trading-desk">
+  return <section className={'trading-chart-panel trading-chart-terminal professional-trading-desk' + (isFullscreen ? ' professional-trading-desk-fullscreen' : '')}>
     <div className="trading-chart-head">
       <div><p className="eyebrow">MARKET TERMINAL · {market.toUpperCase()}</p><h3>{symbol.toUpperCase()} <span>{timeframe.toUpperCase()}</span></h3><small>{source || 'Waiting for market provider'} · {candles.length} candles · {lastUpdated ? 'Updated '+new Date(lastUpdated).toLocaleTimeString() : 'Not updated'}</small></div>
-      <div className="trading-chart-legend"><span><i className="buy"/> BULLISH</span><span><i className="sell"/> BEARISH</span></div>
+      <div className="professional-chart-head-actions">
+        <div className="trading-chart-legend"><span><i className="buy"/> BULLISH</span><span><i className="sell"/> BEARISH</span></div>
+        <button type="button" className="professional-fullscreen-toggle" onClick={() => setIsFullscreen(value => !value)} aria-label={isFullscreen ? 'Exit full screen chart' : 'Expand chart to full screen'} title={isFullscreen ? 'Exit full screen (Esc)' : 'Full screen chart'}>
+          {isFullscreen ? '⤢ Exit full screen' : '⛶ Full screen'}
+        </button>
+      </div>
     </div>
     {stale && <div className="trading-chart-state warning">Market candles may be stale. Latest candle: {dataAsOf ? new Date(dataAsOf*1000).toLocaleString() : 'unknown'}. Refreshing does not guarantee a live feed.</div>}
     {stats && <div className="trading-auto-stats trading-auto-stats-terminal">
