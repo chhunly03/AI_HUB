@@ -52,16 +52,6 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         if (!response.ok) throw new Error(data.error || 'Chart data is unavailable.');
         const nextCandles: Candle[] = data.candles || [];
         setCandles(nextCandles); setSource(data.source || 'Public market data');
-        if (nextCandles.length) {
-          const last = nextCandles[nextCandles.length - 1];
-          const ranges = nextCandles.slice(-15).map((c, i, arr) => {
-            const previous = arr[i - 1]?.close ?? c.close;
-            return Math.max(c.high - c.low, Math.abs(c.high - previous), Math.abs(c.low - previous));
-          });
-          const atr = ranges.reduce((sum, value) => sum + value, 0) / Math.max(1, ranges.length);
-          const unit = atr || last.close * 0.005;
-
-        }
       } catch (e) {
         if (!controller.signal.aborted) { setCandles([]); setError(e instanceof Error ? e.message : 'Chart data is unavailable.'); }
       } finally { if (!controller.signal.aborted) setLoading(false); }
