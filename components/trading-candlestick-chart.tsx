@@ -73,6 +73,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [showTechnicalIndicators, setShowTechnicalIndicators] = useState(false);
   const [signalToast, setSignalToast] = useState<{ id: string; side: 'buy' | 'sell'; title: string; detail: string } | null>(null);
   const lastAlertedCandleRef = useRef<string>('');
+  const lastForecastAlertRef = useRef<string>('');
   const [drawingMode, setDrawingMode] = useState<'none' | 'horizontal'>('none');
   const [drawings, setDrawings] = useState<Drawing[]>([]);
   const [hover, setHover] = useState<{ time: string; price: string } | null>(null);
@@ -602,6 +603,34 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   }, [candles, market, symbol, timeframe, signalForLatestClosedCandle]);
 
   const stale = dataAsOf ? (Date.now()/1000-dataAsOf) > (timeframe === '1s' ? 15 : timeframe === '1m' ? 3*60 : timeframe === '3m' ? 9*60 : timeframe === '5m' ? 15*60 : timeframe === '15m' ? 45*60 : timeframe === '30m' ? 90*60 : timeframe === '1h' ? 3*3600 : timeframe === '2h' ? 6*3600 : timeframe === '4h' ? 12*3600 : timeframe === '6h' ? 18*3600 : timeframe === '8h' ? 24*3600 : timeframe === '12h' ? 36*3600 : timeframe === '1d' ? 48*3600 : timeframe === '3d' ? 6*86400 : timeframe === '1w' ? 10*86400 : 40*86400) : false;
+  useEffect(() => {
+    // On a 1-minute chart, alert from the model's next-candle forecast as soon
+    // as it is available. The prediction uses only candles available at issue
+    // time; it is a watch alert, never a claim that the future is known.
+    if (timeframe !== '1m' || !candles.length || !forecastData?.data_as_of) return;
+    const latest = candles[candles.length - 1];
+    const issuedAt = Number(forecastData.data_as_of);
+    if (!Number.isFinite(issuedAt) || latest.time - issuedAt > 180 || issuedAt > latest.time + 60) return;
+    const next = forecastData.forecast_path?.find(point => point.step === 1);
+    if (!next || ![next.predicted_mid, next.lower, next.upper].every(Number.isFinite)) return;
+    const side = next.lower > latest.close ? 'buy' : next.upper < latest.close ? 'sell' : null;
+    if (!side) return;
+    const key = market + ':' + symbol.toUpperCase() + ':1m:' + issuedAt + ':' + side;
+    if (lastForecastAlertRef.current === key) return;
+    lastForecastAlertRef.current = key;
+    const detail = 'AI next-1-minute scenario: midpoint ' + priceLabel(next.predicted_mid) +
+      ', empirical range ' + priceLabel(next.lower) + '–' + priceLabel(next.upper) +
+      '. Based on ' + (forecastData.candle_count || candles.length) +
+      ' historical candles. Wait for price confirmation; this is not a guaranteed signal.';
+    setSignalToast({
+      id: key, side,
+      title: 'AI 1M ' + (side === 'buy' ? 'BUY' : 'SELL') + ' WATCH',
+      detail
+    });
+    const timer = window.setTimeout(() => setSignalToast(current => current?.id === key ? null : current), 15000);
+    return () => window.clearTimeout(timer);
+  }, [timeframe, candles, forecastData, market, symbol]);
+
   function priceLabel(value: number) { return value.toLocaleString(undefined, { maximumFractionDigits: 6 }); }
 
   function removeDrawing(id: string) { setDrawings(previous => previous.filter(item => item.id !== id)); }
