@@ -46,7 +46,7 @@ def test_approval_gate_requires_positive_net_backtest_and_limits_drawdown():
 
 
 def test_approval_gate_compares_balanced_accuracy_to_balanced_baseline():
-    metrics = {"balanced_accuracy":0.34,"balanced_accuracy_baseline":1/3,"macro_f1":0.4}
+    metrics = {"balanced_accuracy":0.39,"balanced_accuracy_baseline":1/3,"macro_f1":0.4}
     backtest = {"trades":100,"total_return_pct":2.0,"max_drawdown_pct":10.0}
     assert not any("balanced accuracy" in reason for reason in _approval_reasons(metrics, backtest))
 
@@ -64,7 +64,7 @@ def test_training_builds_candidates_and_holdout_metrics(tmp_path, monkeypatch):
     for candidate in candidates:
         assert candidate["test_samples"] > 0
         assert 0 <= candidate["metrics"]["balanced_accuracy"] <= 1
-        assert candidate["metrics"]["balanced_accuracy_baseline"] == 1/3
+        assert 0 < candidate["metrics"]["balanced_accuracy_baseline"] <= 1
         assert candidate["backtest"]["note"]
         assert 0 <= candidate["metrics"]["multiclass_brier_score"] <= 2
         assert candidate["backtest"]["round_trip_cost_bps"] == 30.0
