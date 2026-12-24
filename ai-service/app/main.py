@@ -45,6 +45,13 @@ class AnalysisRequest(BaseModel):
     higher_timeframe_candles: list[CandleInput] = Field(default_factory=list, max_length=2000)
 
 
+@app.get("/v1/knowledge/trading")
+def trading_knowledge():
+    """Return the versioned trading-concepts reference used by the analyst."""
+    from app.knowledge.trading import TRADING_KNOWLEDGE
+    return TRADING_KNOWLEDGE
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "future-trade-zones", "at": datetime.now(timezone.utc).isoformat()}
@@ -144,6 +151,52 @@ def train(request: TrainingRequest):
     try:
         from app.training.engine import train_crypto_ensemble
         return train_crypto_ensemble([item.model_dump() for item in request.candles], request.symbol, request.timeframe)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class HistoricalTrainingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=3, max_length=30)
+    timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"]
+    limit: int = Field(default=1000, ge=500, le=1000)
+
+
+@app.post("/v1/training/train-historical")
+def train_historical(request: HistoricalTrainingRequest):
+    """Fetch genuine historical OHLCV through configured provider failover, then train."""
+    try:
+        from app.training.engine import train_crypto_ensemble
+        from app.training.scheduler import _fetch_historical_with_source
+        candles, source = _fetch_historical_with_source(request.symbol.upper(), request.timeframe, request.limit)
+        result = train_crypto_ensemble(candles, request.symbol, request.timeframe)
+        result["data_source"] = source
+        result["candles_used"] = len(candles)
+        return result
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Historical market data unavailable: {str(exc)[:700]}") from exc
+
+
+class DirectionPredictionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=3, max_length=30)
+    timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"]
+    horizon: Literal["15m", "1h", "4h", "24h"]
+    candles: list[CandleInput] = Field(min_length=50, max_length=500)
+
+
+@app.post("/v1/training/predict")
+def training_predict(request: DirectionPredictionRequest):
+    try:
+        from app.training.engine import predict_with_active_model
+        return predict_with_active_model(
+            [item.model_dump() for item in request.candles],
+            request.symbol,
+            request.timeframe,
+            request.horizon,
+        )
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
