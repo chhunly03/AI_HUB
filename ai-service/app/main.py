@@ -54,6 +54,18 @@ class ForecastRequest(BaseModel):
     candles: list[CandleInput] = Field(min_length=350, max_length=2000)
 
 
+@app.get("/v1/forecast/performance")
+def forecast_performance_endpoint(
+    symbol: str = Query(min_length=1, max_length=30),
+    timeframe: str = Query(default="5m")
+):
+    allowed = {"1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"}
+    if timeframe not in allowed:
+        raise HTTPException(status_code=400, detail="Unsupported timeframe.")
+    from app.forecast import forecast_performance
+    return forecast_performance(symbol, timeframe)
+
+
 @app.post("/v1/forecast")
 def forecast(request: ForecastRequest):
     try:
