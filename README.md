@@ -42,7 +42,15 @@ The `/trading` workspace provides a ChatGPT-style multi-turn conversation. It su
 
 The analyst is educational only. It does not connect to brokers, execute trades or guarantee returns.
 
-## Future Trade Zones (Module 21)\n\nA first implementation slice is available at `/future-trade-zones`. It uses a separate FastAPI analysis engine (`ai-service/`), the existing public candle adapter, and the `supabase/future_trade_zones.sql` migration. Set `FUTURE_ZONES_AI_URL` to the private FastAPI service URL. See [Module 21 documentation](docs/future-trade-zones.md) for setup, current coverage and remaining integration work. This is analysis-only; it does not execute trades.\n\n## Self-learning crypto model training\n\nThe `/training` dashboard supports historical crypto ensemble training, chronological holdout evaluation, model registry and explicit candidate approval. Docker Compose enables continuous historical retraining for BTCUSDT, ETHUSDT and SOLUSDT on 1h candles by default; candidates are never auto-promoted. Configure `TRAINING_AUTO_ENABLED`, `TRAINING_AUTO_SYMBOLS`, `TRAINING_AUTO_TIMEFRAMES` and `TRAINING_AUTO_INTERVAL_SECONDS` to control it. See [continuous training documentation](docs/continuous-crypto-training.md).\n\n## Real-time Kafka market stream
+## Future Trade Zones (Module 21)
+
+A first implementation slice is available at `/future-trade-zones`. It uses a separate FastAPI analysis engine (`ai-service/`), the existing public candle adapter, and the `supabase/future_trade_zones.sql` migration. Set `FUTURE_ZONES_AI_URL` to the private FastAPI service URL. See [Module 21 documentation](docs/future-trade-zones.md) for setup, current coverage and remaining integration work. This is analysis-only; it does not execute trades.
+
+## Self-learning crypto model training
+
+The `/training` dashboard supports historical crypto ensemble training, chronological holdout evaluation, model registry and explicit candidate approval. Docker Compose enables continuous historical retraining for BTCUSDT, ETHUSDT and SOLUSDT on 1h candles by default; candidates are never auto-promoted. Configure `TRAINING_AUTO_ENABLED`, `TRAINING_AUTO_SYMBOLS`, `TRAINING_AUTO_TIMEFRAMES` and `TRAINING_AUTO_INTERVAL_SECONDS` to control it. See [continuous training documentation](docs/continuous-crypto-training.md).
+
+## Real-time Kafka market stream
 
 A local Kafka KRaft pipeline streams Binance kline updates through market.candles into the trading chart using Server-Sent Events, with a direct Binance fallback when Kafka is offline. See docs/kafka-market-stream.md. Set FUTURE_ZONES_AI_URL=http://localhost:8000 in .env.local, then run docker compose up -d --build kafka market-stream ai-service and npm run dev. The bundled single-node broker is for local development, not production.
 
