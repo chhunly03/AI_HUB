@@ -115,7 +115,7 @@ export default function TrainingPage() {
             {model.status==='CANDIDATE' && <button type="button" disabled={!!approving} onClick={()=>void approve(model.model_id)}>{approving===model.model_id?'Approving…':'Approve model'}</button>}
           </article>)}</div>}
       </section>
-      <p className="training-disclaimer">Research and paper-backtest tooling only. Historical metrics can overfit and do not predict future returns. Backtest results omit slippage, funding and market impact. Approval only changes registry status; this first version does not yet connect the classifier to live BUY/SELL decisions.</p>
+      <p className="training-disclaimer">Research and paper-backtest tooling only. Historical metrics can overfit and do not predict future returns. Backtest estimates two-sided fees and slippage but omits funding, spread variation, market impact, latency and partial fills. Approval only changes registry status; this first version does not yet connect the classifier to live BUY/SELL decisions.</p>
     </section>
   </main>;
 }
