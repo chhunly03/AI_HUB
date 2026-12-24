@@ -32,6 +32,14 @@ jobs:
         run: npm run typecheck
       - name: Build Next.js app
         run: npm run build
+
+  ai-service-tests:
+    name: Python AI-service tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -39,6 +47,6 @@ jobs:
       - name: Install AI service dependencies
         run: pip install -r requirements.txt
         working-directory: ai-service
-      - name: Test AI zone engine
+      - name: Run AI service tests
         run: pytest -q
         working-directory: ai-service
