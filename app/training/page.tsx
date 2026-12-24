@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 type MetricSet = { accuracy:number; balanced_accuracy:number; macro_f1:number; macro_precision:number; macro_recall:number; multiclass_brier_score?:number; majority_class_baseline:number };
 type TrainModel = { horizon:string; status:string; model_id?:string; training_samples?:number; test_samples?:number; metrics?:MetricSet; backtest?:{trades:number;win_rate:number|null;total_return_pct:number;max_drawdown_pct:number;fee_bps_per_side:number;slippage_bps_per_side:number;round_trip_cost_bps:number;note:string}; required_candles?:number };
-type TrainingResult = { status:string; symbol:string; timeframe:string; candles_used:number; candle_source?:string; split:string; models:TrainModel[]; note:string };
+type TrainingResult = { status:string; symbol:string; timeframe:string; candles_used:number; candle_source?:string; data_source?:string; split:string; models:TrainModel[]; note:string };
 type RegistryModel = { model_id:string;symbol:string;timeframe:string;horizon:string;created_at:string;status:string;metrics:MetricSet;backtest:NonNullable<TrainModel['backtest']>;approval_eligible?:boolean;approval_reasons?:string[] };
 type SchedulerStatus = { enabled:boolean; running:boolean; last_run?:string|null; last_error?:string|null; last_results?:Array<{symbol:string;timeframe:string;status:string;candidate_count?:number;data_source?:string;error?:string}> };
 
@@ -82,7 +82,7 @@ export default function TrainingPage() {
       {result && <>
         <section className="training-results panel-surface">
           <div className="training-section-heading"><div><p className="eyebrow">TRAINING RUN</p><h2>{result.symbol} · {result.timeframe}</h2></div><span>{result.status}</span></div>
-          <div className="training-summary"><div><b>{result.candles_used}</b><small>Historical candles</small></div><div><b>{result.models.filter(x=>x.model_id).length}</b><small>Candidate models</small></div><div><b>{result.candle_source || 'Market API'}</b><small>Data source</small></div></div>
+          <div className="training-summary"><div><b>{result.candles_used}</b><small>Historical candles</small></div><div><b>{result.models.filter(x=>x.model_id).length}</b><small>Candidate models</small></div><div><b>{result.data_source || result.candle_source || 'Unknown'}</b><small>Data source</small></div></div>
           <p className="training-footnote">Split: {result.split}. The validation period is later in time than the training period; labels overlapping the test period are purged.</p>
           <div className="training-horizon-list">{result.models.map(item=><article className="training-horizon" key={item.horizon}>
             <div className="training-section-heading"><h3>{item.horizon} horizon</h3><span>{item.status}</span></div>
