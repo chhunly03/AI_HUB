@@ -1,4 +1,4 @@
-"""Opt-in continuous retraining from public historical Binance OHLCV candles.
+"""Continuous crypto retraining with exchange-provider failover.
 
 The scheduler creates candidate versions only. It never activates a model
 without the existing explicit validation/approval workflow.
@@ -17,15 +17,21 @@ from typing import Any
 _task: asyncio.Task | None = None
 _stop: asyncio.Event | None = None
 
+TIMEFRAME_BYBIT_INTERVAL = {
+    "1m": "1", "3m": "3", "5m": "5", "15m": "15", "30m": "30",
+    "1h": "60", "2h": "120", "4h": "240", "6h": "360",
+    "12h": "720", "1d": "D",
+}
 
-def _state_path() -> Path:
+
+def _registry_dir() -> Path:
     root = Path(os.getenv("MODEL_REGISTRY_DIR", "models"))
     root.mkdir(parents=True, exist_ok=True)
-    return root / "continuous-training.json"
+    return root
 
 
 def scheduler_status() -> dict[str, Any]:
-    path = _state_path()
+    path = _registry_dir() / "continuous-training.json"
     if not path.exists():
         return {
             "enabled": os.getenv("TRAINING_AUTO_ENABLED", "false").lower() == "true",
@@ -45,17 +51,16 @@ def scheduler_status() -> dict[str, Any]:
 
 
 def _save_state(**values: Any) -> None:
-    path = _state_path()
+    path = _registry_dir() / "continuous-training.json"
     previous = scheduler_status()
     previous.update(values)
     path.write_text(json.dumps(previous, indent=2))
 
 
-def normalize_binance_klines(rows: list[list[Any]]) -> list[dict[str, Any]]:
-    """Convert Binance REST kline arrays into the project's canonical OHLCV shape."""
+def _normalize_rows(rows: list[list[Any]]) -> list[dict[str, Any]]:
     candles = []
     for row in rows:
-        if not isinstance(row, list) or len(row) < 6:
+        if not isinstance(row, (list, tuple)) or len(row) < 6:
             continue
         try:
             candles.append({
@@ -68,22 +73,97 @@ def normalize_binance_klines(rows: list[list[Any]]) -> list[dict[str, Any]]:
             })
         except (TypeError, ValueError, OverflowError):
             continue
-    return candles
+    return sorted(candles, key=lambda candle: candle["time"])
+
+
+def normalize_binance_klines(rows: list[list[Any]]) -> list[dict[str, Any]]:
+    """Convert Binance REST kline arrays into ascending canonical OHLCV candles."""
+    return _normalize_rows(rows)
+
+
+def normalize_bybit_klines(rows: list[list[Any]]) -> list[dict[str, Any]]:
+    """Convert Bybit V5 kline arrays into ascending canonical OHLCV candles."""
+    return _normalize_rows(rows)
+
+
+def _request_json(url: str) -> dict[str, Any] | list[Any]:
+    timeout = max(3, min(60, int(os.getenv("TRAINING_HTTP_TIMEOUT_SECONDS", "10"))))
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "AI_HUB-HistoricalTrainer/1.0", "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _fetch_binance(symbol: str, timeframe: str, limit: int) -> tuple[list[dict[str, Any]], str]:
+    query = urllib.parse.urlencode({"symbol": symbol, "interval": timeframe, "limit": limit})
+    configured = os.getenv(
+        "TRAINING_BINANCE_BASE_URLS",
+        "https://api.binance.com,https://api1.binance.com,https://api2.binance.com,https://api3.binance.com",
+    )
+    errors = []
+    for base_url in [item.strip().rstrip("/") for item in configured.split(",") if item.strip()]:
+        try:
+            payload = _request_json(f"{base_url}/api/v3/klines?{query}")
+            if not isinstance(payload, list):
+                raise ValueError("Binance returned a non-list kline response.")
+            candles = normalize_binance_klines(payload)
+            if len(candles) < 500:
+                raise ValueError(f"Binance returned only {len(candles)} candles; at least 500 are required.")
+            return candles, "binance"
+        except Exception as exc:
+            errors.append(f"{base_url}: {str(exc)[:180]}")
+    raise RuntimeError("Binance endpoints failed: " + " | ".join(errors))
+
+
+def _fetch_bybit(symbol: str, timeframe: str, limit: int) -> tuple[list[dict[str, Any]], str]:
+    interval = TIMEFRAME_BYBIT_INTERVAL.get(timeframe)
+    if interval is None:
+        raise ValueError(f"Bybit does not support the {timeframe} training interval.")
+    query = urllib.parse.urlencode({
+        "category": "spot", "symbol": symbol, "interval": interval, "limit": limit,
+    })
+    payload = _request_json(f"https://api.bybit.com/v5/market/kline?{query}")
+    if not isinstance(payload, dict):
+        raise ValueError("Bybit returned an unexpected response.")
+    if payload.get("retCode") != 0:
+        raise RuntimeError(f"Bybit API error {payload.get('retCode')}: {payload.get('retMsg', 'unknown error')}")
+    result = payload.get("result")
+    rows = result.get("list") if isinstance(result, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError("Bybit response did not contain a kline list.")
+    candles = normalize_bybit_klines(rows)
+    if len(candles) < 500:
+        raise ValueError(f"Bybit returned only {len(candles)} candles; at least 500 are required.")
+    return candles, "bybit_spot"
+
+
+def _fetch_historical_with_source(
+    symbol: str, timeframe: str, limit: int
+) -> tuple[list[dict[str, Any]], str]:
+    providers = [
+        provider.strip().lower()
+        for provider in os.getenv("TRAINING_DATA_PROVIDERS", "bybit,binance").split(",")
+        if provider.strip()
+    ]
+    fetchers = {"binance": _fetch_binance, "bybit": _fetch_bybit}
+    errors = []
+    for provider in providers:
+        fetcher = fetchers.get(provider)
+        if fetcher is None:
+            errors.append(f"{provider}: unsupported provider")
+            continue
+        try:
+            return fetcher(symbol, timeframe, limit)
+        except Exception as exc:
+            errors.append(f"{provider}: {str(exc)[:300]}")
+    raise RuntimeError("All historical data providers failed. " + " | ".join(errors))
 
 
 def _fetch_historical(symbol: str, timeframe: str, limit: int) -> list[dict[str, Any]]:
-    query = urllib.parse.urlencode({"symbol": symbol, "interval": timeframe, "limit": limit})
-    request = urllib.request.Request(
-        "https://api.binance.com/api/v3/klines?" + query,
-        headers={"User-Agent": "AI_HUB-HistoricalTrainer/1.0"},
-    )
-    with urllib.request.urlopen(request, timeout=20) as response:
-        rows = json.loads(response.read().decode("utf-8"))
-    if not isinstance(rows, list):
-        raise ValueError("Binance returned an unexpected historical candle response.")
-    candles = normalize_binance_klines(rows)
-    if len(candles) < 500:
-        raise ValueError(f"Only {len(candles)} historical candles were returned; at least 500 are required.")
+    """Backward-compatible helper returning candles only."""
+    candles, _ = _fetch_historical_with_source(symbol, timeframe, limit)
     return candles
 
 
@@ -99,15 +179,20 @@ async def run_training_cycle() -> dict[str, Any]:
     for symbol in symbols:
         for timeframe in timeframes:
             try:
-                candles = await asyncio.to_thread(_fetch_historical, symbol, timeframe, limit)
+                candles, source = await asyncio.to_thread(
+                    _fetch_historical_with_source, symbol, timeframe, limit
+                )
                 result = await asyncio.to_thread(train_crypto_ensemble, candles, symbol, timeframe)
                 outcomes.append({
                     "symbol": symbol, "timeframe": timeframe, "status": result["status"],
-                    "candles_used": result["candles_used"],
-                    "candidate_count": sum(1 for m in result["models"] if m.get("model_id")),
+                    "candles_used": result["candles_used"], "data_source": source,
+                    "candidate_count": sum(1 for model in result["models"] if model.get("model_id")),
                 })
             except Exception as exc:
-                outcomes.append({"symbol": symbol, "timeframe": timeframe, "status": "FAILED", "error": str(exc)[:500]})
+                outcomes.append({
+                    "symbol": symbol, "timeframe": timeframe,
+                    "status": "FAILED", "error": str(exc)[:700],
+                })
     failed = sum(1 for item in outcomes if item["status"] == "FAILED")
     summary = {
         "last_run": datetime.now(timezone.utc).isoformat(),
