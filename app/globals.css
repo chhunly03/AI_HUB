@@ -906,3 +906,44 @@ body.trading-fullscreen-open{overflow:hidden}
 .forecast-performance-row{display:grid;grid-template-columns:.8fr .8fr 1.2fr .9fr;gap:8px;padding:9px 4px;border-top:1px solid rgba(148,163,184,.14);font-size:12px;font-variant-numeric:tabular-nums}
 .forecast-performance-row.heading{font-size:10px;opacity:.65;text-transform:uppercase}
 @media(max-width:640px){.forecast-performance-row{grid-template-columns:.6fr .65fr 1fr .8fr;font-size:10px;gap:4px}.forecast-performance-summary b{font-size:17px}}
+
+
+/* AI_HUB historical model training center */
+.training-page{min-height:100vh;background:#080d24;color:#e5eaf6;padding-bottom:60px}
+.training-shell{max-width:1120px;padding-top:44px}
+.training-shell>h1{font-size:clamp(30px,5vw,48px);margin:8px 0;color:#fff;letter-spacing:-1.4px}
+.training-intro{max-width:760px;color:#9eabc3;line-height:1.7;font-size:14px}
+.training-control{display:grid;grid-template-columns:1fr 180px auto;gap:12px;align-items:end;padding:18px;margin:24px 0;background:#101a33;border:1px solid #293650;border-radius:14px}
+.training-control label{display:grid;gap:7px;color:#aab8d2;font-size:10px;font-weight:800;letter-spacing:.8px}
+.training-control input,.training-control select{width:100%;padding:12px;border:1px solid #34415d;border-radius:8px;background:#080f24;color:#fff;font-size:14px}
+.training-control button,.training-section-heading button,.training-model-row button{border:1px solid #7c3aed;border-radius:8px;background:#6d28d9;color:#fff;padding:12px 16px;font-weight:800;cursor:pointer}
+.training-control button:disabled,.training-model-row button:disabled{opacity:.55;cursor:wait}
+.training-notice,.training-error{padding:12px 14px;border-radius:9px;font-size:12px;background:#102b31;color:#a7f3d0}
+.training-error{background:#351820;color:#fecdd3}
+.training-results,.training-registry{padding:18px;margin:16px 0;background:#101a33;border:1px solid #293650;border-radius:14px}
+.training-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.training-section-heading h2{font-size:19px;margin:0;color:#fff}
+.training-section-heading h3{font-size:14px;margin:0;color:#fff}
+.training-section-heading>span{font-size:10px;font-weight:800;letter-spacing:.7px;color:#c4b5fd;border:1px solid #5b3a91;border-radius:6px;padding:5px 8px}
+.training-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
+.training-summary>div,.training-metrics>div{display:flex;flex-direction:column;gap:5px;padding:12px;background:#0b1225;border:1px solid #293650;border-radius:9px;min-width:0}
+.training-summary b{font-size:20px;color:#fff;overflow-wrap:anywhere}
+.training-summary small,.training-metrics small{font-size:10px;color:#9eabc3}
+.training-horizon-list{display:grid;gap:10px;margin-top:14px}
+.training-horizon{padding:14px;border:1px solid #293650;border-radius:10px;background:#0b1225}
+.training-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.training-metrics b{font-size:15px;color:#fff;font-variant-numeric:tabular-nums}
+.training-footnote{font-size:10px;line-height:1.6;color:#9eabc3;overflow-wrap:anywhere}
+.training-model-list{display:grid;gap:9px;margin-top:14px}
+.training-model-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:12px;border:1px solid #293650;border-radius:9px;background:#0b1225}
+.training-model-row>div{display:grid;gap:5px;min-width:0}
+.training-model-row b{font-size:12px;color:#fff}
+.training-model-row small{font-size:10px;color:#9eabc3}
+.training-model-id{overflow-wrap:anywhere}
+.training-model-row button{padding:8px 10px;font-size:10px}
+.training-status{font-size:9px;font-weight:900;letter-spacing:.6px;padding:5px 7px;border-radius:6px;border:1px solid #475569;color:#cbd5e1}
+.training-status.active{color:#86efac;border-color:#246c50}
+.training-status.retired{color:#94a3b8}
+.training-disclaimer{margin-top:18px;color:#fbbf24;font-size:11px;line-height:1.7}
+@media(max-width:700px){.training-control{grid-template-columns:1fr 1fr}.training-control button{grid-column:1/-1}.training-model-row{grid-template-columns:1fr auto}.training-model-row button{grid-column:1/-1}.training-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:430px){.training-control{grid-template-columns:1fr}.training-summary{grid-template-columns:1fr}.training-model-row{grid-template-columns:1fr}}
