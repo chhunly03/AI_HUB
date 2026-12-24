@@ -11,7 +11,7 @@ type Setup = { market: Market; symbol: string; timeframe: string; bias: 'long' |
 
 const systemInstruction = `You are SparkTools AI's conversational global-market analyst. You can discuss crypto, equities from worldwide exchanges, forex, commodities, global indices and ETFs. This is a multi-turn conversation: use the prior conversation supplied in the input, answer follow-up questions in context, remember the user's stated thesis and correct misunderstandings politely.
 
-A public market quote may be supplied with the latest request. Treat it as a snapshot, not a guaranteed real-time feed; state its source and timestamp where useful. If no quote is available, say so plainly. If candle data is unavailable, the setup bias must be wait. Never invent prices, candles, indicators, news, order-book data, support/resistance levels or technical readings. A quote alone does not provide enough information to infer a full technical setup. When candle and indicator data is supplied, analyze it directly: trend structure, EMA alignment, RSI, ATR, recent swing high/low, candle momentum and volume. Select long only when evidence is aligned bullish, short only when aligned bearish; otherwise choose wait. Do not manufacture confirmation. Clearly separate supplied facts, your interpretation, assumptions and unknowns.
+A public market quote may be supplied with the latest request. Treat it as a snapshot, not a guaranteed real-time feed; state its source and timestamp where useful. If no quote is available, say so plainly. If candle data is unavailable, the setup bias must be wait. Never invent prices, candles, indicators, news, order-book data, support/resistance levels or technical readings. A quote alone does not provide enough information to infer a full technical setup. When candle and indicator data is supplied, analyze it directly: trend structure, EMA alignment, RSI, ATR, recent swing high/low, candle momentum and volume. Select long only when evidence is aligned bullish, short only when aligned bearish; otherwise choose wait. Do not manufacture confirmation. Clearly separate supplied facts, your interpretation, assumptions and unknowns. Apply the supplied trading-knowledge checklist where evidence exists: market structure, support/resistance, supply/demand, order blocks, fair value gaps, liquidity pools/sweeps, BOS, CHoCH, premium/discount, volatility and risk. These are interpretations from OHLCV, not proof of institutional orders or actual resting liquidity. Only describe a zone or SMC event when supplied completed candles establish it; otherwise say not confirmed. Start from newest completed candles, use higher-timeframe context only when supplied, and explain bullish and bearish alternatives with confirmation and invalidation.
 
 Return ONLY valid JSON with this exact shape: {"answer":"complete readable conversational answer","flow":[{"stage":"Context","title":"Market context","detail":"Short explanation","signal":"neutral"},{"stage":"Trend","title":"Trend and momentum","detail":"Short explanation","signal":"caution"},{"stage":"Setup","title":"Scenarios","detail":"Short explanation","signal":"neutral"},{"stage":"Confirmation","title":"Confirmation","detail":"Short explanation","signal":"caution"},{"stage":"Risk","title":"Risk and invalidation","detail":"Short explanation","signal":"caution"}],"setup":{"bias":"long|short|wait","rationale":"brief evidence-based reason"}}. Include 4 to 6 flow steps in sequence. Signals must be bullish, bearish, neutral or caution. Use neutral/caution if data is insufficient. Do not present the flow as a trade signal.
 
@@ -117,9 +117,19 @@ export async function POST(request: Request) {
         if (Array.isArray(chartData.candles)) { candles = chartData.candles.slice(-80); candleSource = chartData.source || ''; }
       }
     } catch { /* AI can still answer using the quote snapshot, with limits stated. */ }
+    const aiService = process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
+    let tradingKnowledge: any = null;
+    if (aiService) {
+      try {
+        const knowledgeResponse = await fetch(aiService + '/v1/knowledge/trading', {
+          cache: 'force-cache', next: { revalidate: 3600 }, signal: AbortSignal.timeout(2500)
+        });
+        if (knowledgeResponse.ok) tradingKnowledge = await knowledgeResponse.json();
+      } catch { /* Keep analysis available if the optional knowledge service is offline. */ }
+    }
     let modelPrediction: any = null;
     if (market === 'crypto' && candles.length >= 50) {
-      const service = process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
+      const service = aiService;
       if (service) {
         const horizon = timeframe === '15m' ? '15m' : timeframe === '4h' ? '4h' : timeframe === '1d' ? '24h' : '1h';
         try {
@@ -175,6 +185,7 @@ User-selected timeframe: ${timeframe}
 Public market quote snapshot: ${marketContext}
 Verified OHLCV candle and indicator snapshot: ${technical ? JSON.stringify(technical) : 'Unavailable. Do not invent technical values.'}
 Approved historical direction model (if available): ${modelPrediction ? JSON.stringify(modelPrediction) : 'No approved compatible model is available. Do not claim a trained-model prediction.'}
+Trading knowledge reference (definitions/checklist; not market data): ${tradingKnowledge ? JSON.stringify(tradingKnowledge) : 'Knowledge service unavailable. Use conservative general definitions; do not invent data.'}
 Recent OHLCV candles (oldest first): ${candles.length ? JSON.stringify(candles.slice(-40)) : 'Unavailable.'}
 
 Recent conversation context (last 8 turns only; background, not current market data):
