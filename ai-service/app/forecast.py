@@ -96,33 +96,91 @@ def _db() -> sqlite3.Connection:
     path = Path(os.getenv("FORECAST_DB_PATH", "data/forecasts.sqlite3"))
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
     conn.execute("""CREATE TABLE IF NOT EXISTS forecasts (
         id TEXT PRIMARY KEY, symbol TEXT NOT NULL, timeframe TEXT NOT NULL,
         horizon TEXT NOT NULL, issued_at INTEGER NOT NULL, target_at INTEGER NOT NULL,
         reference_price REAL NOT NULL, predicted_return REAL NOT NULL,
         lower_price REAL NOT NULL, upper_price REAL NOT NULL, model_version TEXT NOT NULL,
-        outcome_price REAL, outcome_at INTEGER, absolute_error REAL
+        outcome_price REAL, outcome_at INTEGER, absolute_error REAL,
+        direction_correct INTEGER, predicted_mid REAL
     )""")
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(forecasts)")}
+    if "direction_correct" not in columns:
+        conn.execute("ALTER TABLE forecasts ADD COLUMN direction_correct INTEGER")
+    if "predicted_mid" not in columns:
+        conn.execute("ALTER TABLE forecasts ADD COLUMN predicted_mid REAL")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_forecasts_due ON forecasts(symbol,timeframe,target_at,outcome_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_forecasts_perf ON forecasts(symbol,timeframe,horizon,outcome_at)")
     return conn
 
 
 def _evaluate_due(conn: sqlite3.Connection, symbol: str, timeframe: str, bars: list[Bar]) -> int:
-    latest = bars[-1]
-    due = conn.execute("SELECT id,target_at FROM forecasts WHERE symbol=? AND timeframe=? AND outcome_at IS NULL AND target_at<=?",
-                       (symbol,timeframe,latest.time)).fetchall()
     evaluated = 0
-    for forecast_id, target_at in due:
-        # Use the first observed candle at or after target time; never use it to create that forecast.
-        actual = next((b.close for b in bars if b.time >= target_at), None)
-        if actual is None: continue
-        reference = conn.execute("SELECT reference_price FROM forecasts WHERE id=?", (forecast_id,)).fetchone()[0]
-        predicted = conn.execute("SELECT upper_price,lower_price FROM forecasts WHERE id=?", (forecast_id,)).fetchone()
-        midpoint = (predicted[0]+predicted[1])/2
-        conn.execute("UPDATE forecasts SET outcome_price=?,outcome_at=?,absolute_error=? WHERE id=?",
-                     (actual,latest.time,abs(actual-midpoint)/max(reference,1e-12),forecast_id))
+    due = conn.execute(
+        "SELECT id,target_at,reference_price,predicted_return,predicted_mid FROM forecasts "
+        "WHERE symbol=? AND timeframe=? AND outcome_at IS NULL AND target_at<=?",
+        (symbol, timeframe, bars[-1].time)
+    ).fetchall()
+    for row in due:
+        # Use the first observed close at/after the target, not the latest close.
+        actual_bar = next((bar for bar in bars if bar.time >= row["target_at"]), None)
+        if actual_bar is None:
+            continue
+        reference = float(row["reference_price"])
+        predicted_mid = row["predicted_mid"]
+        if predicted_mid is None:
+            predicted_mid = reference * math.exp(float(row["predicted_return"]))
+        actual_return = math.log(actual_bar.close / reference)
+        predicted_return = math.log(float(predicted_mid) / reference)
+        direction_correct = int((predicted_return == 0 and abs(actual_return) < 1e-12) or predicted_return * actual_return > 0)
+        absolute_error = abs(actual_bar.close - float(predicted_mid)) / max(reference, 1e-12)
+        conn.execute(
+            "UPDATE forecasts SET outcome_price=?,outcome_at=?,absolute_error=?,direction_correct=?,predicted_mid=? WHERE id=?",
+            (actual_bar.close, actual_bar.time, absolute_error, direction_correct, predicted_mid, row["id"])
+        )
         evaluated += 1
     return evaluated
+
+
+def forecast_performance(symbol: str, timeframe: str) -> dict:
+    conn = _db()
+    rows = conn.execute(
+        "SELECT horizon, COUNT(*) AS evaluated, AVG(absolute_error) AS mae, "
+        "AVG(direction_correct) AS directional_accuracy, "
+        "SUM(CASE WHEN outcome_at IS NULL THEN 1 ELSE 0 END) AS pending "
+        "FROM forecasts WHERE symbol=? AND timeframe=? GROUP BY horizon ORDER BY horizon",
+        (symbol.upper(), timeframe)
+    ).fetchall()
+    recent = conn.execute(
+        "SELECT horizon,issued_at,target_at,reference_price,predicted_mid,outcome_price,absolute_error,direction_correct "
+        "FROM forecasts WHERE symbol=? AND timeframe=? ORDER BY issued_at DESC LIMIT 50",
+        (symbol.upper(), timeframe)
+    ).fetchall()
+    total = conn.execute(
+        "SELECT COUNT(*) AS issued, SUM(CASE WHEN outcome_at IS NOT NULL THEN 1 ELSE 0 END) AS evaluated "
+        "FROM forecasts WHERE symbol=? AND timeframe=?",
+        (symbol.upper(), timeframe)
+    ).fetchone()
+    result = {
+        "symbol": symbol.upper(), "timeframe": timeframe,
+        "issued": int(total["issued"] or 0), "evaluated": int(total["evaluated"] or 0),
+        "by_horizon": [
+            {"horizon": row["horizon"], "evaluated": int(row["evaluated"] or 0),
+             "mae_fraction": row["mae"], "directional_accuracy": row["directional_accuracy"]}
+            for row in rows
+        ],
+        "recent": [
+            {"horizon": row["horizon"], "issued_at": row["issued_at"], "target_at": row["target_at"],
+             "reference_price": row["reference_price"], "predicted_mid": row["predicted_mid"],
+             "outcome_price": row["outcome_price"], "absolute_error_fraction": row["absolute_error"],
+             "direction_correct": bool(row["direction_correct"]) if row["direction_correct"] is not None else None}
+            for row in recent
+        ],
+        "note": "Only matured forecasts are scored. Accuracy is descriptive historical performance, not a guarantee."
+    }
+    conn.close()
+    return result
 
 
 def _short_horizon_path(bars: list[Bar], candle_seconds: int) -> list[dict]:
@@ -268,8 +326,8 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
         }
         if has_predictive_edge:
             forecast_id = str(uuid.uuid4())
-            conn.execute("INSERT INTO forecasts(id,symbol,timeframe,horizon,issued_at,target_at,reference_price,predicted_return,lower_price,upper_price,model_version) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                         (forecast_id,symbol,timeframe,name,latest.time,latest.time+target_seconds,latest.close,predicted_return,lower,upper,"ridge-ohlcv-v2-quality-gated"))
+            conn.execute("INSERT INTO forecasts(id,symbol,timeframe,horizon,issued_at,target_at,reference_price,predicted_return,lower_price,upper_price,model_version,predicted_mid) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                         (forecast_id,symbol,timeframe,name,latest.time,latest.time+target_seconds,latest.close,predicted_return,lower,upper,"ridge-ohlcv-v2-quality-gated",center))
             record["forecast_id"] = forecast_id
         else:
             record["message"] = "Model did not outperform the no-change baseline with sufficient directional validation. No directional signal is issued."
@@ -285,7 +343,7 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
     conn.close()
     return {
         "status":"READY" if any(x.get("status")=="READY" for x in output) else ("INSUFFICIENT_EDGE" if any(x.get("status")=="INSUFFICIENT_EDGE" for x in output) else "INSUFFICIENT_DATA"),
-        "symbol":symbol,"timeframe":timeframe,"model_version":"ridge-ohlcv-v1",
+        "symbol":symbol,"timeframe":timeframe,"model_version":"ridge-ohlcv-v2-quality-gated",
         "issued_at":datetime.fromtimestamp(latest.time,timezone.utc).isoformat(),
         "data_as_of":latest.time,"evaluated_forecasts_this_run":evaluated,
         "historical_evaluations":metrics[0],"mean_absolute_price_error_fraction":metrics[1],
