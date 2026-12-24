@@ -151,7 +151,21 @@ def _short_horizon_path(bars: list[Bar], candle_seconds: int) -> list[dict]:
                 continue
             fitted = _fit_predict([rows[k] for k in matured], [labels[k] for k in matured], rows[j])
             residuals.append(labels[j] - fitted)
-        if len(residuals) < 20:
+        if len(residuals) < 30:
+            return []
+        # Reject a projected line when it does not beat a zero-return baseline
+        # or its out-of-sample directional hit rate is no better than chance.
+        validation_pairs = []
+        for j in holdout:
+            matured = [k for k, idx in enumerate(samples[:j]) if idx + step <= samples[j]]
+            if len(matured) < 30:
+                continue
+            fitted = _fit_predict([rows[k] for k in matured], [labels[k] for k in matured], rows[j])
+            validation_pairs.append((fitted, labels[j]))
+        model_mae = sum(abs(actual - predicted) for predicted, actual in validation_pairs) / max(1, len(validation_pairs))
+        baseline_mae = sum(abs(actual) for _, actual in validation_pairs) / max(1, len(validation_pairs))
+        hit_rate = sum(1 for predicted, actual in validation_pairs if predicted * actual > 0) / max(1, len(validation_pairs))
+        if len(validation_pairs) < 30 or model_mae >= baseline_mae * 0.98 or hit_rate < 0.52:
             return []
         train = [k for k, idx in enumerate(samples) if idx + step <= len(bars) - 1]
         if len(train) < 30:
@@ -207,7 +221,8 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
             if len(matured) < 30: continue
             fit_rows = [rows[k] for k in matured]
             fit_labels = [labels[k] for k in matured]
-            validation_predictions.append((labels[j]-_fit_predict(fit_rows,fit_labels,rows[j]), labels[j]))
+            fitted_return = _fit_predict(fit_rows, fit_labels, rows[j])
+            validation_predictions.append((labels[j] - fitted_return, labels[j]))
         train_indices = [k for k, idx in enumerate(samples) if idx+steps <= len(bars)-1]
         train_rows = [rows[k] for k in train_indices]
         train_labels = [labels[k] for k in train_indices]
@@ -229,23 +244,36 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
         bias = "bullish" if lower > latest.close else "bearish" if upper < latest.close else "neutral"
         mae = sum(abs(e) for e,_ in validation_predictions)/max(1,len(validation_predictions)) if validation_predictions else None
         baseline_mae = sum(abs(y) for _,y in validation_predictions)/max(1,len(validation_predictions)) if validation_predictions else None
-        direction_accuracy = sum(1 for e,y in validation_predictions if (y-e)*(y) > 0)/max(1,len(validation_predictions)) if validation_predictions else None
+        direction_accuracy = sum(1 for e,y in validation_predictions if (y-e)*y > 0)/max(1,len(validation_predictions)) if validation_predictions else None
+        # Abstain unless the model beats a zero-return baseline by a small
+        # margin and directional performance is above chance on unseen data.
+        has_predictive_edge = bool(
+            len(validation_predictions) >= 30 and mae is not None and baseline_mae is not None
+            and mae < baseline_mae * 0.98 and direction_accuracy is not None and direction_accuracy >= 0.52
+        )
+        forecast_status = "READY" if has_predictive_edge else "INSUFFICIENT_EDGE"
+        if not has_predictive_edge:
+            bias = "neutral"
         # Residual envelope is empirical and is explicitly not a calibrated probability.
         record = {
-            "horizon":name,"status":"READY","bias":bias,"reference_price":latest.close,
+            "horizon":name,"status":forecast_status,"bias":bias,"reference_price":latest.close,
             "predicted_mid":center,"lower":lower,"upper":upper,
             "predicted_return_pct":predicted_return*100,
             "uncertainty_method":"chronological out-of-sample residual 10th/90th percentile",
             "validation_samples":len(validation_predictions),"validation_mae_return_pct":mae*100 if mae is not None else None,
             "baseline_mae_return_pct":baseline_mae*100 if baseline_mae is not None else None,
             "directional_hit_rate":direction_accuracy,
-            "model_version":"ridge-ohlcv-v1","target_at":latest.time+target_seconds,
+            "model_version":"ridge-ohlcv-v2-quality-gated","target_at":latest.time+target_seconds,
             "training_samples":len(train_rows)
         }
-        forecast_id = str(uuid.uuid4())
-        conn.execute("INSERT INTO forecasts(id,symbol,timeframe,horizon,issued_at,target_at,reference_price,predicted_return,lower_price,upper_price,model_version) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                     (forecast_id,symbol,timeframe,name,latest.time,latest.time+target_seconds,latest.close,predicted_return,lower,upper,"ridge-ohlcv-v1"))
-        record["forecast_id"] = forecast_id
+        if has_predictive_edge:
+            forecast_id = str(uuid.uuid4())
+            conn.execute("INSERT INTO forecasts(id,symbol,timeframe,horizon,issued_at,target_at,reference_price,predicted_return,lower_price,upper_price,model_version) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                         (forecast_id,symbol,timeframe,name,latest.time,latest.time+target_seconds,latest.close,predicted_return,lower,upper,"ridge-ohlcv-v2-quality-gated"))
+            record["forecast_id"] = forecast_id
+        else:
+            record["message"] = "Model did not outperform the no-change baseline with sufficient directional validation. No directional signal is issued."
+        record["quality_gate"] = {"beats_no_change_baseline": bool(mae is not None and baseline_mae is not None and mae < baseline_mae * 0.98), "minimum_directional_hit_rate": 0.52}
         output.append(record)
     conn.commit()
     metrics = conn.execute("SELECT COUNT(*),AVG(absolute_error) FROM forecasts WHERE symbol=? AND timeframe=? AND outcome_at IS NOT NULL",(symbol,timeframe)).fetchone()
@@ -256,13 +284,13 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
     drift_detected = bool(recent_mae is not None and baseline_mae is not None and len(recent_errors)>=10 and len(baseline_errors)>=20 and recent_mae > baseline_mae*1.5)
     conn.close()
     return {
-        "status":"READY" if any(x.get("status")=="READY" for x in output) else "INSUFFICIENT_DATA",
+        "status":"READY" if any(x.get("status")=="READY" for x in output) else ("INSUFFICIENT_EDGE" if any(x.get("status")=="INSUFFICIENT_EDGE" for x in output) else "INSUFFICIENT_DATA"),
         "symbol":symbol,"timeframe":timeframe,"model_version":"ridge-ohlcv-v1",
         "issued_at":datetime.fromtimestamp(latest.time,timezone.utc).isoformat(),
         "data_as_of":latest.time,"evaluated_forecasts_this_run":evaluated,
         "historical_evaluations":metrics[0],"mean_absolute_price_error_fraction":metrics[1],
         "recent_error_fraction":recent_mae,"baseline_error_fraction":baseline_mae,"model_drift_detected":drift_detected,
-        "forecast_accuracy_note":"Directional hit rate and error are walk-forward diagnostics, not guaranteed future accuracy. Residual ranges are empirical intervals, not calibrated probabilities.",
+        "forecast_accuracy_note":"Forecasts are issued only when chronological out-of-sample MAE beats a no-change baseline by at least 2% and directional hit rate is at least 52%. Otherwise the model abstains. These checks do not guarantee future accuracy; residual ranges are not calibrated probabilities.",
         "forecasts":output,
         "forecast_path": _short_horizon_path(bars, seconds),
         "path_note": f"Five direct {timeframe} candle-step models with chronological walk-forward residual ranges; scenario only, not a guaranteed trajectory.",
