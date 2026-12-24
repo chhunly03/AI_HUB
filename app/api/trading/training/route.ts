@@ -43,27 +43,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Choose a valid crypto symbol and timeframe.' }, { status: 400 });
   }
   try {
-    const chartUrl = new URL('/api/trading/chart', request.url);
-    chartUrl.searchParams.set('market', 'crypto');
-    chartUrl.searchParams.set('symbol', symbol);
-    chartUrl.searchParams.set('timeframe', timeframe);
-    chartUrl.searchParams.set('limit', '1000');
-    const chart = await fetch(chartUrl, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
-    const chartData = await chart.json().catch(() => ({}));
-    if (!chart.ok || !Array.isArray(chartData.candles)) {
-      return NextResponse.json({ error: chartData.error || 'Historical crypto candles could not be loaded.' }, { status: 502 });
-    }
-    if (chartData.candles.length < 500) {
-      return NextResponse.json({ error: 'At least 500 historical candles are required. Received ' + chartData.candles.length + '.' }, { status: 422 });
-    }
-    const response = await fetch(service + '/v1/training/train', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ symbol, timeframe, candles: chartData.candles }),
-      cache: 'no-store', signal: AbortSignal.timeout(120000)
+    // Fetch historical OHLCV inside the AI service so manual training uses the
+    // same configured Bybit/Binance provider failover as scheduled training.
+    const response = await fetch(service + '/v1/training/train-historical', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol, timeframe, limit: 1000 }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(120000)
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) return NextResponse.json({ error: data.detail || data.error || 'Training failed.' }, { status: response.status });
-    return NextResponse.json({ ...data, candle_source: chartData.source, candle_count: chartData.candles.length });
+    if (!response.ok) return NextResponse.json({ error: data.detail || data.error || 'Historical training failed.' }, { status: response.status });
+    return NextResponse.json(data);
+
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Training service unavailable.' }, { status: 502 });
   }
