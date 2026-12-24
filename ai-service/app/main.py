@@ -117,3 +117,34 @@ async def market_stream(symbol: str = Query(min_length=3, max_length=20), timefr
         "Connection": "keep-alive",
         "X-Accel-Buffering": "no",
     })
+
+
+class TrainingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=3, max_length=30)
+    timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"]
+    candles: list[CandleInput] = Field(min_length=500, max_length=50000)
+
+
+@app.post("/v1/training/train")
+def train(request: TrainingRequest):
+    try:
+        from app.training.engine import train_crypto_ensemble
+        return train_crypto_ensemble([item.model_dump() for item in request.candles], request.symbol, request.timeframe)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/v1/training/models")
+def training_models():
+    from app.training.engine import list_models
+    return list_models()
+
+
+@app.post("/v1/training/approve/{model_id}")
+def training_approve(model_id: str):
+    try:
+        from app.training.engine import approve_model
+        return approve_model(model_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
