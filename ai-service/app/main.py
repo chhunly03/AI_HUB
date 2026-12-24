@@ -172,6 +172,28 @@ def train_historical(request: HistoricalTrainingRequest):
         raise HTTPException(status_code=502, detail=f"Historical market data unavailable: {str(exc)[:700]}") from exc
 
 
+class DirectionPredictionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=3, max_length=30)
+    timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"]
+    horizon: Literal["15m", "1h", "4h", "24h"]
+    candles: list[CandleInput] = Field(min_length=50, max_length=500)
+
+
+@app.post("/v1/training/predict")
+def training_predict(request: DirectionPredictionRequest):
+    try:
+        from app.training.engine import predict_with_active_model
+        return predict_with_active_model(
+            [item.model_dump() for item in request.candles],
+            request.symbol,
+            request.timeframe,
+            request.horizon,
+        )
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.get("/v1/training/models")
 def training_models():
     from app.training.engine import list_models
