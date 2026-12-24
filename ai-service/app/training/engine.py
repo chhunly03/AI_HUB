@@ -93,7 +93,7 @@ def _backtest(
             "total_return_pct":float((equity[-1]-1.0)*100) if len(equity) else 0.0,
             "max_drawdown_pct":float(abs(np.min(drawdown))*100) if len(drawdown) else 0.0,
             "fee_bps_per_side":fee_bps,"slippage_bps_per_side":slippage_bps,"round_trip_cost_bps":round_trip_cost_bps,
-            "note":"Chronological holdout simulation; one-bar holding with two-sided fee and slippage estimates. Excludes funding, spread variation, market impact, latency and partial fills. Not live performance."}
+            "note":"Chronological holdout simulation; overlapping forecast-horizon positions with two-sided fee and slippage estimates. Excludes funding, spread variation, market impact, latency and partial fills. Not live performance."}
 
 
 def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timeframe: str) -> dict:
