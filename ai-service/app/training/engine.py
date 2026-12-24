@@ -199,7 +199,7 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         class_counts = [int(np.sum(y_test == label)) for label in CLASSES]
         majority_baseline = float(max(class_counts)/len(y_test))
         # A constant classifier has balanced accuracy 1/number of target classes.
-        balanced_baseline = float(1.0/len(CLASSES))
+        balanced_baseline = float(1.0/len(np.unique(y_test)))
         matrix = confusion_matrix(y_test,pred,labels=CLASSES).tolist()
         backtest = _backtest(pred,test_returns)
         model_id = str(uuid.uuid4())
