@@ -110,7 +110,7 @@ export async function POST(request: Request) {
     let candles: Candle[] = [];
     let candleSource = '';
     try {
-      const chartUrl = new URL('/api/trading/chart?market=' + encodeURIComponent(market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe), request.url);
+      const chartUrl = new URL('/api/trading/chart?market=' + encodeURIComponent(market as Market) + '&symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(timeframe), request.url);
       const chartResponse = await fetch(chartUrl, { cache: 'no-store', signal: AbortSignal.timeout(18000) });
       if (chartResponse.ok) {
         const chartData = await chartResponse.json();
