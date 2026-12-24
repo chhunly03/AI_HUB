@@ -52,7 +52,10 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+    volumes:
+      - forecast_data:/srv/data
     restart: unless-stopped
 
 volumes:
+  forecast_data:
   kafka_data:
