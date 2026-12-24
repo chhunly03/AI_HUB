@@ -50,3 +50,5 @@ jobs:
       - name: Run AI service tests
         run: pytest -q
         working-directory: ai-service
+        env:
+          PYTHONPATH: .
