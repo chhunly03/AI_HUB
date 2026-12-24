@@ -249,6 +249,48 @@ def list_models() -> dict:
     return registry
 
 
+def predict_with_active_model(
+    raw_candles: list[dict[str, Any]], symbol: str, timeframe: str, horizon: str
+) -> dict:
+    """Return a prediction only when an explicitly approved compatible model exists."""
+    if horizon not in HORIZONS:
+        raise ValueError("Unsupported prediction horizon.")
+    symbol = symbol.strip().upper()
+    bars = _validate(raw_candles)
+    registry = list_models()
+    active = next((m for m in reversed(registry.get("models", []))
+                   if m.get("symbol") == symbol and m.get("timeframe") == timeframe
+                   and m.get("horizon") == horizon and m.get("status") == "ACTIVE"), None)
+    if not active:
+        return {"status":"NO_ACTIVE_MODEL","symbol":symbol,"timeframe":timeframe,
+                "horizon":horizon,"bias":"wait","reason":"No approved model matches this symbol, timeframe and forecast horizon."}
+    model_path = _registry_dir() / str(active.get("model_file", ""))
+    if not model_path.is_file():
+        return {"status":"MODEL_FILE_MISSING","symbol":symbol,"timeframe":timeframe,
+                "horizon":horizon,"bias":"wait","reason":"The approved model artifact is unavailable."}
+    artifact = joblib.load(model_path)
+    if artifact.get("features") != FEATURE_VERSION:
+        return {"status":"FEATURE_VERSION_MISMATCH","symbol":symbol,"timeframe":timeframe,
+                "horizon":horizon,"bias":"wait","reason":"The approved model uses an incompatible feature version."}
+    features = np.asarray([_features(bars, len(bars)-1)], dtype=np.float64)
+    model = artifact["model"]
+    probabilities = model.predict_proba(features)[0]
+    probs = {int(label):float(probabilities[index]) for index,label in enumerate(model.classes_)}
+    # A directional signal requires both a directional class and minimum model
+    # probability; otherwise explicitly return WAIT.
+    predicted = int(model.predict(features)[0])
+    confidence = probs.get(predicted, 0.0)
+    bias = {-1:"sell",0:"wait",1:"buy"}.get(predicted,"wait")
+    if predicted == 0 or confidence < 0.55:
+        bias = "wait"
+    return {"status":"PREDICTED","symbol":symbol,"timeframe":timeframe,"horizon":horizon,
+            "bias":bias,"raw_class":predicted,"confidence":confidence,
+            "probabilities":{"bearish":probs.get(-1,0.0),"neutral":probs.get(0,0.0),"bullish":probs.get(1,0.0)},
+            "model_id":active["model_id"],"model_created_at":active.get("created_at"),
+            "latest_candle_time":bars[-1]["time"],
+            "disclaimer":"Historical holdout performance is not a guarantee. This is a model estimate, not an instruction to trade."}
+
+
 def approve_model(model_id: str) -> dict:
     path = _registry_dir() / "registry.json"
     registry = json.loads(path.read_text()) if path.exists() else {"models":[]}
