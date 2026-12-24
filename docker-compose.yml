@@ -54,8 +54,10 @@ services:
         condition: service_healthy
     volumes:
       - forecast_data:/srv/data
+      - trained_models:/srv/models
     restart: unless-stopped
 
 volumes:
   forecast_data:
+  trained_models:
   kafka_data:
