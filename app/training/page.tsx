@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { FormEvent } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 
-type MetricSet = { accuracy:number; balanced_accuracy:number; macro_f1:number; macro_precision:number; macro_recall:number; multiclass_brier_score?:number; majority_class_baseline:number };
+type MetricSet = { accuracy:number; balanced_accuracy:number; macro_f1:number; macro_precision:number; macro_recall:number; multiclass_brier_score?:number; majority_class_baseline:number; balanced_accuracy_baseline?:number };
 type TrainModel = { horizon:string; status:string; model_id?:string; training_samples?:number; test_samples?:number; metrics?:MetricSet; backtest?:{trades:number;win_rate:number|null;total_return_pct:number;max_drawdown_pct:number;fee_bps_per_side:number;slippage_bps_per_side:number;round_trip_cost_bps:number;note:string}; required_candles?:number };
 type TrainingResult = { status:string; symbol:string; timeframe:string; candles_used:number; candle_source?:string; data_source?:string; split:string; models:TrainModel[]; note:string };
 type RegistryModel = { model_id:string;symbol:string;timeframe:string;horizon:string;created_at:string;status:string;metrics:MetricSet;backtest:NonNullable<TrainModel['backtest']>;approval_eligible?:boolean;approval_reasons?:string[] };
@@ -66,6 +66,15 @@ export default function TrainingPage() {
       <h1>AI Training Center</h1>
       <p className="training-intro">Train crypto models on historical OHLCV data, evaluate them on a chronological holdout, and manage candidate versions. Training uses historical OHLCV only, does not execute trades, and does not guarantee future accuracy.</p>
       <section className="training-registry panel-surface">
+        <div className="training-section-heading"><div><p className="eyebrow">MODEL OPERATIONS</p><h2>Training overview</h2></div><span className="training-status active">HISTORICAL MODE</span></div>
+        <div className="training-summary">
+          <div><b>{models.filter(model=>model.status==='ACTIVE').length}</b><small>Approved active models</small></div>
+          <div><b>{models.filter(model=>model.status==='CANDIDATE').length}</b><small>Candidate versions</small></div>
+          <div><b>{models.filter(model=>model.status==='CANDIDATE' && model.approval_eligible).length}</b><small>Eligible for review</small></div>
+        </div>
+        <p className="training-footnote">Approved crypto direction models are queried by the trading analyst. The analyst only uses a compatible active model; missing models, low-confidence outputs or disagreement produce WAIT. Approval never enables automatic trading.</p>
+      </section>
+      <section className="training-registry panel-surface">
         <div className="training-section-heading"><div><p className="eyebrow">CONTINUOUS LEARNING</p><h2>Scheduled retraining</h2></div><span className={'training-status '+(scheduler?.enabled?'active':'candidate')}>{scheduler?.enabled?'ENABLED':'DISABLED'}</span></div>
         <p className="training-footnote">{scheduler?.running ? 'Scheduler is running. It downloads genuine historical OHLCV using the configured exchange-provider failover and evaluates new candidate versions.' : 'Scheduler is not currently running. In Docker Compose it is enabled by default; set TRAINING_AUTO_ENABLED=true to enable it.'}</p>
         <div className="training-summary"><div><b>{scheduler?.last_run ? new Date(scheduler.last_run).toLocaleString() : '—'}</b><small>Last training cycle</small></div><div><b>{scheduler?.last_results?.length ?? 0}</b><small>Targets in last cycle</small></div><div><b>{scheduler?.last_results?.reduce((n,x)=>n+(x.candidate_count||0),0) ?? 0}</b><small>New candidates</small></div></div>
@@ -116,7 +125,7 @@ export default function TrainingPage() {
             {model.status==='CANDIDATE' && (model.approval_eligible ? <button type="button" disabled={!!approving} onClick={()=>void approve(model.model_id)}>{approving===model.model_id?'Approving…':'Approve model'}</button> : <small className="training-footnote">{model.approval_reasons?.join('; ') || 'Not eligible for approval'}</small>)}
           </article>)}</div>}
       </section>
-      <p className="training-disclaimer">Research and paper-backtest tooling only. Historical metrics can overfit and do not predict future returns. Backtest estimates two-sided fees and slippage but omits funding, spread variation, market impact, latency and partial fills. Approval only changes registry status; this first version does not yet connect the classifier to live BUY/SELL decisions.</p>
+      <p className="training-disclaimer">Research and paper-backtest tooling only. Historical metrics can overfit and do not predict future returns. Backtest estimates two-sided fees and slippage but omits funding, spread variation, market impact, latency and partial fills. Approval makes a compatible classifier available to the crypto analyst as one additional confirmation layer; no model output guarantees a profitable trade.</p>
     </section>
   </main>;
 }
