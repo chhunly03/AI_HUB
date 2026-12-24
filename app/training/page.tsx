@@ -5,9 +5,9 @@ import type { FormEvent } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 
 type MetricSet = { accuracy:number; balanced_accuracy:number; macro_f1:number; macro_precision:number; macro_recall:number; majority_class_baseline:number };
-type TrainModel = { horizon:string; status:string; model_id?:string; training_samples?:number; test_samples?:number; metrics?:MetricSet; backtest?:{trades:number;win_rate:number|null;total_return_pct:number;max_drawdown_pct:number;fee_bps_per_trade:number;note:string}; required_candles?:number };
+type TrainModel = { horizon:string; status:string; model_id?:string; training_samples?:number; test_samples?:number; metrics?:MetricSet; backtest?:{trades:number;win_rate:number|null;total_return_pct:number;max_drawdown_pct:number;fee_bps_per_side:number;slippage_bps_per_side:number;round_trip_cost_bps:number;note:string}; required_candles?:number };
 type TrainingResult = { status:string; symbol:string; timeframe:string; candles_used:number; candle_source?:string; split:string; models:TrainModel[]; note:string };
-type RegistryModel = { model_id:string;symbol:string;timeframe:string;horizon:string;created_at:string;status:string;metrics:MetricSet;backtest:NonNullable<TrainModel['backtest']> };
+type RegistryModel = { model_id:string;symbol:string;timeframe:string;horizon:string;created_at:string;status:string;metrics:MetricSet;backtest:NonNullable<TrainModel['backtest']> };\ntype SchedulerStatus = { enabled:boolean; running:boolean; last_run?:string|null; last_error?:string|null; last_results?:Array<{symbol:string;timeframe:string;status:string;candidate_count?:number;error?:string}> };
 
 export default function TrainingPage() {
   const [symbol,setSymbol] = useState('BTCUSDT');
@@ -16,7 +16,7 @@ export default function TrainingPage() {
   const [approving,setApproving] = useState('');
   const [error,setError] = useState('');
   const [result,setResult] = useState<TrainingResult|null>(null);
-  const [models,setModels] = useState<RegistryModel[]>([]);
+  const [models,setModels] = useState<RegistryModel[]>([]);\n  const [scheduler,setScheduler] = useState<SchedulerStatus|null>(null);
   const [notice,setNotice] = useState('');
 
   const loadModels = useCallback(async () => {
@@ -24,7 +24,7 @@ export default function TrainingPage() {
       const response = await fetch('/api/trading/training',{cache:'no-store'});
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load model registry.');
-      setModels(Array.isArray(data.models) ? data.models : []);
+      setModels(Array.isArray(data.models) ? data.models : []);\n      setScheduler(data.scheduler || null);
     } catch (e) { setError(e instanceof Error ? e.message : 'Model registry unavailable.'); }
   },[]);
 
@@ -62,6 +62,13 @@ export default function TrainingPage() {
       <p className="eyebrow">AI_HUB · MODEL DEVELOPMENT</p>
       <h1>AI Training Center</h1>
       <p className="training-intro">Train crypto models on historical OHLCV data, evaluate them on a chronological holdout, and manage candidate versions. Training does not execute trades or guarantee future accuracy.</p>
+      <section className="training-registry panel-surface">
+        <div className="training-section-heading"><div><p className="eyebrow">CONTINUOUS LEARNING</p><h2>Scheduled retraining</h2></div><span className={'training-status '+(scheduler?.enabled?'active':'candidate')}>{scheduler?.enabled?'ENABLED':'DISABLED'}</span></div>
+        <p className="training-footnote">{scheduler?.running ? 'Scheduler is running. It downloads historical Binance candles and evaluates new candidate versions.' : 'Scheduler is not currently running. In Docker Compose it is enabled by default; set TRAINING_AUTO_ENABLED=true to enable it.'}</p>
+        <div className="training-summary"><div><b>{scheduler?.last_run ? new Date(scheduler.last_run).toLocaleString() : '—'}</b><small>Last training cycle</small></div><div><b>{scheduler?.last_results?.length ?? 0}</b><small>Targets in last cycle</small></div><div><b>{scheduler?.last_results?.reduce((n,x)=>n+(x.candidate_count||0),0) ?? 0}</b><small>New candidates</small></div></div>
+        {scheduler?.last_error && <p className="training-error" role="status">{scheduler.last_error}</p>}
+        {scheduler?.last_results?.map(item=><p className="training-footnote" key={item.symbol+'-'+item.timeframe}>{item.symbol} · {item.timeframe}: {item.status}{item.error ? ' — '+item.error : ''}</p>)}
+      </section>
       <form className="training-control panel-surface" onSubmit={startTraining}>
         <label>CRYPTO SYMBOL<input value={symbol} onChange={e=>setSymbol(e.target.value.toUpperCase())} maxLength={30} required placeholder="BTCUSDT"/></label>
         <label>TIMEFRAME<select value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{['1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d'].map(x=><option key={x} value={x}>{x}</option>)}</select></label>
