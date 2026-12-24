@@ -728,7 +728,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
             <span>Return estimate {Number(item.predicted_return_pct).toFixed(3)}%</span>
             <span>Walk-forward samples {item.validation_samples ?? 0}</span>
             {item.directional_hit_rate !== null && item.directional_hit_rate !== undefined && <span>Historical directional hit rate {(item.directional_hit_rate*100).toFixed(1)}% · not a probability</span>}
-          </> : <span>{item.status === 'UNSUPPORTED_RESOLUTION' ? 'Use a smaller chart timeframe' : 'More history required'}</span>}
+          </> : <span>{item.status === 'UNSUPPORTED_RESOLUTION' ? 'Use a smaller chart timeframe' : item.status === 'INSUFFICIENT_EDGE' ? 'WAIT · Model did not beat its historical baseline' : 'More verified history required'}</span>}
         </div>)}
       </div>
       {forecastData && <small className="professional-forecast-footnote">{forecastData.candle_count || 0} historical candles · {forecastData.historical_evaluations || 0} matured forecasts evaluated · {forecastData.model_drift_detected ? 'Model drift warning: recent error is elevated.' : 'No drift threshold breached.'} {forecastData.forecast_accuracy_note || ''}</small>}
