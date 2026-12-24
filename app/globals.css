@@ -895,3 +895,14 @@ body.trading-fullscreen-open{overflow:hidden}
 .trading-forecast-note,.trading-forecast-disclaimer{margin:9px 0 0;font-size:10px;line-height:1.5;color:#9eabc3}
 .trading-forecast-disclaimer{color:#fbbf24}
 @media(max-width:760px){.trading-forecast-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+.forecast-performance-panel{margin-top:14px;padding:16px;border:1px solid var(--border,#29304b);border-radius:14px;background:rgba(12,18,42,.55)}
+.forecast-performance-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+.forecast-performance-summary>div{padding:12px;border-radius:10px;background:rgba(255,255,255,.035);display:flex;flex-direction:column;gap:4px}
+.forecast-performance-summary b{font-size:20px;font-variant-numeric:tabular-nums}
+.forecast-performance-summary small{opacity:.7;font-size:11px}
+.forecast-performance-table{display:flex;flex-direction:column;gap:0;margin-top:10px}
+.forecast-performance-row{display:grid;grid-template-columns:.8fr .8fr 1.2fr .9fr;gap:8px;padding:9px 4px;border-top:1px solid rgba(148,163,184,.14);font-size:12px;font-variant-numeric:tabular-nums}
+.forecast-performance-row.heading{font-size:10px;opacity:.65;text-transform:uppercase}
+@media(max-width:640px){.forecast-performance-row{grid-template-columns:.6fr .65fr 1fr .8fr;font-size:10px;gap:4px}.forecast-performance-summary b{font-size:17px}}
