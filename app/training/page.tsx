@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { FormEvent } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 
 type MetricSet = { accuracy:number; balanced_accuracy:number; macro_f1:number; macro_precision:number; macro_recall:number; majority_class_baseline:number };
@@ -29,7 +30,7 @@ export default function TrainingPage() {
 
   useEffect(()=>{ void loadModels(); },[loadModels]);
 
-  async function startTraining(e:React.FormEvent) {
+  async function startTraining(e:FormEvent) {
     e.preventDefault();
     setBusy(true); setError(''); setNotice('Loading up to 1,000 historical candles and training candidate models…'); setResult(null);
     try {
