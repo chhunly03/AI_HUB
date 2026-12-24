@@ -2,12 +2,18 @@
 
 ## What is implemented
 
-- Historical OHLCV ingestion with configurable Bybit Spot and Binance provider failover.
+- Historical OHLCV ingestion with configurable Bybit Spot and Binance provider failover for both scheduled and manual training.
+- Manual training fetches historical candles inside the AI service via POST /v1/training/train-historical; it no longer depends on the website chart route's Binance-only feed.
+- Advanced direction features (20 causal OHLCV features) include returns, volatility, ATR, EMA spreads, RSI, MACD proxy, Bollinger position, volume momentum, candle wicks/body and a simple trend/range regime feature.
+- Soft-voting ensemble combines balanced Random Forest, Extra Trees and HistGradientBoosting classifiers. No deep-learning/LSTM dependency is introduced in this version.
 - Bybit V5 public spot klines are requested first by default; Binance public klines are fallback.
 - Binance fallback tries api.binance.com and api1/api2/api3.binance.com.
 - Provider and timeout settings are configurable through Docker Compose environment variables.
 - Scheduled training cycles in the FastAPI service when TRAINING_AUTO_ENABLED=true.
-- Candidate model creation through the existing chronological, forward-label-purged ensemble pipeline.
+- Candidate model creation through a chronological 80/20 holdout with forward-label purge; feature calculations use only candles available at each prediction timestamp.
+- Validation reports both majority-class accuracy and a like-for-like balanced-accuracy baseline.
+- Approval requires balanced accuracy above a minimum threshold and its balanced baseline, macro F1 of at least 0.35, at least 30 holdout trades, positive net holdout return after estimated costs, and maximum drawdown no greater than 25%.
+- The dashboard displays data provider per scheduler target and hides approval actions for candidates that fail the server-side gate.
 - A persistent scheduler status file in the model registry volume, exposed by GET /v1/training/models.
 - Failed symbol/timeframe targets are recorded individually; one failed target does not stop the rest.
 - The scheduler records which provider supplied each successful training dataset.
@@ -30,7 +36,7 @@ No market-data API key is required for these public historical kline endpoints. 
 
 ## Evaluation and safety
 
-The existing engine uses chronological 80/20 holdout evaluation and purges training examples whose forward labels overlap the validation period. It reports accuracy, balanced accuracy, macro F1, precision/recall, a majority-class baseline, confusion matrix and a simplified paper backtest.
+The engine uses a chronological 80/20 holdout and purges training examples whose forward labels overlap the validation period. The feature set is versioned as ohlcv-regime-v2. It combines three tree-based classifiers; it is an advanced tabular ensemble, not an LSTM or Transformer model. It reports accuracy, balanced accuracy, macro F1, precision/recall, a majority-class baseline, confusion matrix and a simplified paper backtest.
 
 These results are not proof of future profitability. The current backtest has simplified execution assumptions and does not model market impact, funding, partial fills or latency. Do not treat model confidence as a guarantee. A candidate is not used for live BUY/SELL decisions merely because training completed.
 
@@ -38,5 +44,7 @@ These results are not proof of future profitability. The current backtest has si
 
     docker compose up -d --build ai-service
     docker compose logs -f ai-service
+
+Manual training uses the same provider failover endpoint as scheduled training. A provider/network failure returns an explicit error; no synthetic candles are generated to fill gaps.
 
 Check http://localhost:8000/v1/training/models for model versions, the scheduler's last run, and the actual data provider used for each successful target. The dashboard is available at http://localhost:3000/training.
