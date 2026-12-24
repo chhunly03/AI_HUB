@@ -136,6 +136,13 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         balanced = float(balanced_accuracy_score(y_test,pred))
         macro_f1 = float(f1_score(y_test,pred,labels=CLASSES,average="macro",zero_division=0))
         precision,recall,_,_ = precision_recall_fscore_support(y_test,pred,labels=CLASSES,average="macro",zero_division=0)
+        probabilities = model.predict_proba(x_test)
+        class_index = {int(label): index for index, label in enumerate(model.classes_)}
+        one_hot = np.zeros((len(y_test), len(model.classes_)), dtype=float)
+        for row_index, label in enumerate(y_test):
+            if int(label) in class_index:
+                one_hot[row_index, class_index[int(label)]] = 1.0
+        multiclass_brier = float(np.mean(np.sum((probabilities - one_hot) ** 2, axis=1)))
         baseline = float(max(np.mean(y_test==label) for label in CLASSES))
         matrix = confusion_matrix(y_test,pred,labels=CLASSES).tolist()
         backtest = _backtest(pred,test_returns)
@@ -147,7 +154,7 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         results.append({"horizon":horizon,"status":status,"model_id":model_id,
             "training_samples":len(x_train),"test_samples":len(x_test),
             "metrics":{"accuracy":accuracy,"balanced_accuracy":balanced,"macro_f1":macro_f1,
-                       "macro_precision":float(precision),"macro_recall":float(recall),
+                       "macro_precision":float(precision),"macro_recall":float(recall),"multiclass_brier_score":multiclass_brier,
                        "majority_class_baseline":baseline,"confusion_matrix_labels":["bearish","neutral","bullish"],
                        "confusion_matrix":matrix},
             "backtest":backtest})
@@ -155,7 +162,7 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         registry = json.loads(registry_path.read_text()) if registry_path.exists() else {"models":[]}
         registry["models"].append({"model_id":model_id,"symbol":symbol,"timeframe":timeframe,"horizon":horizon,
             "created_at":datetime.now(timezone.utc).isoformat(),"status":status,"model_file":model_path.name,
-            "metrics":{"accuracy":accuracy,"balanced_accuracy":balanced,"macro_f1":macro_f1,"majority_class_baseline":baseline},
+            "metrics":{"accuracy":accuracy,"balanced_accuracy":balanced,"macro_f1":macro_f1,"multiclass_brier_score":multiclass_brier,"majority_class_baseline":baseline},
             "backtest":backtest})
         registry_path.write_text(json.dumps(registry,indent=2))
     return {"status":"COMPLETED","symbol":symbol,"timeframe":timeframe,"candles_used":len(bars),
