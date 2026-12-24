@@ -100,6 +100,9 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
     feature_start = 50
     results = []
     for horizon, horizon_seconds in HORIZONS.items():
+        if horizon_seconds < seconds:
+            results.append({"horizon":horizon,"status":"UNSUPPORTED_RESOLUTION"})
+            continue
         steps = max(1, round(horizon_seconds / seconds))
         if steps >= len(bars) - 200:
             results.append({"horizon":horizon,"status":"INSUFFICIENT_HISTORY","required_candles":steps+200})
