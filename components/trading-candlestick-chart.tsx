@@ -129,7 +129,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         rightPriceScale: { borderColor: 'rgba(148,163,184,.18)', scaleMargins: { top: .08, bottom: .23 } },
         timeScale: { borderColor: 'rgba(148,163,184,.18)', timeVisible: true, secondsVisible: false, rightOffset: 6, barSpacing: 12, minBarSpacing: 3, tickMarkFormatter: (time: any) => { if (typeof time !== 'number') return String(time); const date = new Date(time * 1000); return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Phnom_Penh', ...(timeframe === '1d' || timeframe === '1w' ? { day: '2-digit', month: 'short' } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) }).format(date); } },
         crosshair: { mode: lib.CrosshairMode.Normal, vertLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' }, horzLine: { color: '#8b5cf6', width: 1, style: 2, labelBackgroundColor: '#6d28d9' } },
-        handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+        handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
         handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true, axisDoubleClickReset: true }
       });
       candleSeries = chart.addSeries(lib.CandlestickSeries, {
