@@ -148,6 +148,30 @@ def train(request: TrainingRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+class HistoricalTrainingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=3, max_length=30)
+    timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"]
+    limit: int = Field(default=1000, ge=500, le=1000)
+
+
+@app.post("/v1/training/train-historical")
+def train_historical(request: HistoricalTrainingRequest):
+    """Fetch genuine historical OHLCV through configured provider failover, then train."""
+    try:
+        from app.training.engine import train_crypto_ensemble
+        from app.training.scheduler import _fetch_historical_with_source
+        candles, source = _fetch_historical_with_source(request.symbol.upper(), request.timeframe, request.limit)
+        result = train_crypto_ensemble(candles, request.symbol, request.timeframe)
+        result["data_source"] = source
+        result["candles_used"] = len(candles)
+        return result
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Historical market data unavailable: {str(exc)[:700]}") from exc
+
+
 @app.get("/v1/training/models")
 def training_models():
     from app.training.engine import list_models
