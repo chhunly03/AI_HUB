@@ -21,7 +21,7 @@ class Bar:
     volume: float = 0.0
 
 
-HORIZONS = {"15m": 900, "1h": 3600, "4h": 14400, "24h": 86400}
+HORIZONS = {"1m": 60, "15m": 900, "1h": 3600, "4h": 14400, "24h": 86400}
 
 
 def _features(bars: list[Bar], i: int) -> list[float]:
