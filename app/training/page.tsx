@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { FormEvent } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 
-type MetricSet = { accuracy:number; balanced_accuracy:number; macro_f1:number; macro_precision:number; macro_recall:number; majority_class_baseline:number };
+type MetricSet = { accuracy:number; balanced_accuracy:number; macro_f1:number; macro_precision:number; macro_recall:number; multiclass_brier_score:number; majority_class_baseline:number };
 type TrainModel = { horizon:string; status:string; model_id?:string; training_samples?:number; test_samples?:number; metrics?:MetricSet; backtest?:{trades:number;win_rate:number|null;total_return_pct:number;max_drawdown_pct:number;fee_bps_per_side:number;slippage_bps_per_side:number;round_trip_cost_bps:number;note:string}; required_candles?:number };
 type TrainingResult = { status:string; symbol:string; timeframe:string; candles_used:number; candle_source?:string; split:string; models:TrainModel[]; note:string };
 type RegistryModel = { model_id:string;symbol:string;timeframe:string;horizon:string;created_at:string;status:string;metrics:MetricSet;backtest:NonNullable<TrainModel['backtest']> };\ntype SchedulerStatus = { enabled:boolean; running:boolean; last_run?:string|null; last_error?:string|null; last_results?:Array<{symbol:string;timeframe:string;status:string;candidate_count?:number;error?:string}> };
@@ -87,7 +87,8 @@ export default function TrainingPage() {
               <div><small>Accuracy</small><b>{pct(item.metrics.accuracy)}</b></div>
               <div><small>Balanced accuracy</small><b>{pct(item.metrics.balanced_accuracy)}</b></div>
               <div><small>Macro F1</small><b>{pct(item.metrics.macro_f1)}</b></div>
-              <div><small>Baseline</small><b>{pct(item.metrics.majority_class_baseline)}</b></div>
+              <div><small>Majority baseline</small><b>{pct(item.metrics.majority_class_baseline)}</b></div>
+              <div><small>Multiclass Brier</small><b>{item.metrics.multiclass_brier_score.toFixed(3)}</b></div>
             </div>
             <div className="training-metrics">
               <div><small>Backtest return</small><b>{item.backtest?.total_return_pct.toFixed(2)}%</b></div>
