@@ -191,11 +191,16 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         precision,recall,_,_ = precision_recall_fscore_support(y_test,pred,labels=CLASSES,average="macro",zero_division=0)
         probabilities = model.predict_proba(x_test)
         class_index = {int(label): index for index, label in enumerate(model.classes_)}
-        one_hot = np.zeros((len(y_test), len(model.classes_)), dtype=float)
+        # Align every probability vector to the complete bearish/neutral/bullish
+        # class set. A class absent from training receives probability zero.
+        aligned_probabilities = np.zeros((len(y_test), len(CLASSES)), dtype=float)
+        class_position = {label: index for index, label in enumerate(CLASSES)}
+        for label, source_index in class_index.items():
+            aligned_probabilities[:, class_position[label]] = probabilities[:, source_index]
+        one_hot = np.zeros((len(y_test), len(CLASSES)), dtype=float)
         for row_index, label in enumerate(y_test):
-            if int(label) in class_index:
-                one_hot[row_index, class_index[int(label)]] = 1.0
-        multiclass_brier = float(np.mean(np.sum((probabilities - one_hot) ** 2, axis=1)))
+            one_hot[row_index, class_position[int(label)]] = 1.0
+        multiclass_brier = float(np.mean(np.sum((aligned_probabilities - one_hot) ** 2, axis=1)))
         class_counts = [int(np.sum(y_test == label)) for label in CLASSES]
         majority_baseline = float(max(class_counts)/len(y_test))
         # A constant classifier has balanced accuracy 1/number of target classes.
