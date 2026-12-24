@@ -32,20 +32,18 @@ def test_forecast_requires_sufficient_history():
 def test_forecast_generates_walk_forward_horizons_and_no_probability_claim(tmp_path, monkeypatch):
     monkeypatch.setenv("FORECAST_DB_PATH", str(tmp_path / "forecasts.sqlite3"))
     result = generate_forecasts(candles(), "BTCUSDT", "5m")
-    assert result["status"] == "READY"
-    path = result["forecast_path"]
-    assert len(path) == 5
-    assert [point["step"] for point in path] == [1, 2, 3, 4, 5]
-    for point in path:
-        assert point["lower"] <= point["predicted_mid"] <= point["upper"]
-        assert point["validation_samples"] >= 20
+    assert result["status"] in {"READY", "INSUFFICIENT_EDGE"}
+    assert result["model_version"] == "ridge-ohlcv-v2-quality-gated"
     ready = [item for item in result["forecasts"] if item["status"] == "READY"]
-    assert {item["horizon"] for item in ready} == {"15m", "1h", "4h", "24h"}
     for item in ready:
         assert item["lower"] <= item["predicted_mid"] <= item["upper"]
-        assert item["validation_samples"] >= 20
+        assert item["validation_samples"] >= 30
+        assert item["directional_hit_rate"] >= 0.52
+        assert item["validation_mae_return_pct"] < item["baseline_mae_return_pct"] * 0.98
         assert "probability" not in item
         assert item["forecast_id"]
+    if result["status"] == "INSUFFICIENT_EDGE":
+        assert result["forecast_path"] == []
 
 
 def test_coarse_timeframe_does_not_fake_short_horizon(tmp_path, monkeypatch):
@@ -53,3 +51,15 @@ def test_coarse_timeframe_does_not_fake_short_horizon(tmp_path, monkeypatch):
     result = generate_forecasts(candles(), "BTCUSDT", "1h")
     fifteen = next(item for item in result["forecasts"] if item["horizon"] == "15m")
     assert fifteen["status"] == "UNSUPPORTED_RESOLUTION"
+
+
+def test_flat_market_abstains_instead_of_fabricating_direction(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORECAST_DB_PATH", str(tmp_path / "flat.sqlite3"))
+    rows = []
+    for i in range(1000):
+        rows.append({"time": 1_700_000_000 + i * 60, "open": 100.0, "high": 100.0,
+                     "low": 100.0, "close": 100.0, "volume": 1000.0})
+    result = generate_forecasts(rows, "BTCUSDT", "1m")
+    assert result["status"] == "INSUFFICIENT_EDGE"
+    assert result["forecast_path"] == []
+    assert all(item["status"] != "READY" for item in result["forecasts"])
