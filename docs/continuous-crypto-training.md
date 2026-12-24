@@ -48,3 +48,12 @@ These results are not proof of future profitability. The current backtest has si
 Manual training uses the same provider failover endpoint as scheduled training. A provider/network failure returns an explicit error; no synthetic candles are generated to fill gaps.
 
 Check http://localhost:8000/v1/training/models for model versions, the scheduler's last run, and the actual data provider used for each successful target. The dashboard is available at http://localhost:3000/training.
+
+
+## Trading knowledge and analyst integration
+
+The AI service exposes `GET /v1/knowledge/trading`, a versioned reference pack covering market structure, support/resistance, supply and demand, order blocks, fair value gaps, liquidity pools and sweeps, BOS, CHoCH, premium/discount, volatility and risk management. The conversational analyst retrieves this reference and uses it as an evidence checklist; it is not additional live market data and does not fine-tune the Gemini foundation model.
+
+The crypto analyst also requests `POST /v1/training/predict` when at least 50 chart candles are available. This endpoint only loads an explicitly ACTIVE model matching symbol, timeframe and horizon. It returns WAIT when no compatible approved artifact exists, the artifact is missing/incompatible, the model predicts neutral, or its top-class probability is below the configured 0.55 threshold. The Next.js analyst requires agreement between its own proposed direction, the verified EMA trend and the model output; disagreement forces WAIT. Stocks, forex, commodities, indices and ETFs do not use this crypto-trained classifier.
+
+SMC zones and liquidity are interpretations of price action. OHLCV does not reveal actual order-book liquidity, stop orders, participant identities or institutional intent. The analyst must label unconfirmed concepts as unconfirmed and never invent levels or probabilities.
