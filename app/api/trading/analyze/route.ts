@@ -117,6 +117,21 @@ export async function POST(request: Request) {
         if (Array.isArray(chartData.candles)) { candles = chartData.candles.slice(-80); candleSource = chartData.source || ''; }
       }
     } catch { /* AI can still answer using the quote snapshot, with limits stated. */ }
+    let modelPrediction: any = null;
+    if (market === 'crypto' && candles.length >= 50) {
+      const service = process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
+      if (service) {
+        const horizon = timeframe === '15m' ? '15m' : timeframe === '4h' ? '4h' : timeframe === '1d' ? '24h' : '1h';
+        try {
+          const predictionResponse = await fetch(service + '/v1/training/predict', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ symbol: symbol.toUpperCase(), timeframe, horizon, candles: candles.slice(-80) }),
+            cache: 'no-store', signal: AbortSignal.timeout(5000)
+          });
+          if (predictionResponse.ok) modelPrediction = await predictionResponse.json();
+        } catch { /* Conversational analysis remains available without an approved model. */ }
+      }
+    }
     const closes = candles.map(c => c.close);
     const ema = (period: number) => {
       if (closes.length < period) return null;
@@ -159,6 +174,7 @@ Symbol: ${symbol.toUpperCase()}
 User-selected timeframe: ${timeframe}
 Public market quote snapshot: ${marketContext}
 Verified OHLCV candle and indicator snapshot: ${technical ? JSON.stringify(technical) : 'Unavailable. Do not invent technical values.'}
+Approved historical direction model (if available): ${modelPrediction ? JSON.stringify(modelPrediction) : 'No approved compatible model is available. Do not claim a trained-model prediction.'}
 Recent OHLCV candles (oldest first): ${candles.length ? JSON.stringify(candles.slice(-40)) : 'Unavailable.'}
 
 Recent conversation context (last 8 turns only; background, not current market data):
@@ -203,9 +219,13 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
     const safeFlow = flow.length >= 4 ? flow : fallbackFlow;
     const rawBias = parsed?.setup?.bias;
     const proposedBias: 'long' | 'short' | 'wait' = rawBias === 'long' || rawBias === 'short' ? rawBias : 'wait';
-    const bias: 'long' | 'short' | 'wait' = !technical || technical.trend === 'mixed' ||
+    let bias: 'long' | 'short' | 'wait' = !technical || technical.trend === 'mixed' ||
       (proposedBias === 'long' && technical.trend !== 'bullish') ||
       (proposedBias === 'short' && technical.trend !== 'bearish') ? 'wait' : proposedBias;
+    if (modelPrediction?.status === 'PREDICTED') {
+      const modelBias = modelPrediction.bias === 'buy' ? 'long' : modelPrediction.bias === 'sell' ? 'short' : 'wait';
+      if (modelBias === 'wait' || modelBias !== bias) bias = 'wait';
+    }
     const modelRationale = typeof parsed?.setup?.rationale === 'string' ? parsed.setup.rationale.slice(0, 420) : '';
     const rationale = bias === 'wait'
       ? (!technical ? 'No verified candle data is available. Wait for a valid market feed.' : technical.trend === 'mixed' ? 'EMA trend alignment is mixed. Wait for clearer confirmation before considering a direction.' : 'The AI setup did not align with the verified candle trend. Wait for confirmation.')
@@ -224,7 +244,8 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
     catch (error) { console.error('Could not save trading analysis:', error); }
     return NextResponse.json({
       answer: parsed.answer, flow: safeFlow, quote, technical, setup,
-      marketData: { symbol: symbol.toUpperCase(), market, timeframe, source: quote?.source || 'No public quote available' }
+      marketData: { symbol: symbol.toUpperCase(), market, timeframe, source: quote?.source || 'No public quote available' },
+      modelPrediction
     });
   } catch (error) {
     console.error('Trading chat error:', error);
