@@ -32,7 +32,7 @@ TRADING_KNOWLEDGE = {
         "Separate observed facts, calculated indicators, interpretation and unknowns.",
     ],
     "data_limitations": [
-        "OHLCV does not contain the true order book, participant identity, institutional intent, news context or actual stop orders.",
+        "OHLCV cannot reveal actual resting orders, the true order book, participant identity, institutional intent or news context.",
         "Order blocks, liquidity and supply/demand zones are price-action interpretations, not directly observed facts.",
         "Never invent price levels, candles, probabilities, news, indicators or forecast paths.",
         "A model probability is not a calibrated probability of profit unless separately calibrated and validated.",
