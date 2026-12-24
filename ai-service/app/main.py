@@ -45,6 +45,13 @@ class AnalysisRequest(BaseModel):
     higher_timeframe_candles: list[CandleInput] = Field(default_factory=list, max_length=2000)
 
 
+@app.get("/v1/knowledge/trading")
+def trading_knowledge():
+    """Return the versioned trading-concepts reference used by the analyst."""
+    from app.knowledge.trading import TRADING_KNOWLEDGE
+    return TRADING_KNOWLEDGE
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "future-trade-zones", "at": datetime.now(timezone.utc).isoformat()}
