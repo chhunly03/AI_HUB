@@ -70,3 +70,15 @@ def test_training_builds_candidates_and_holdout_metrics(tmp_path, monkeypatch):
         assert candidate["backtest"]["round_trip_cost_bps"] == 30.0
         assert candidate["backtest"]["slippage_bps_per_side"] == 5.0
         assert isinstance(candidate["approval_eligible"], bool)
+
+
+
+def test_prediction_waits_when_no_approved_compatible_model(tmp_path, monkeypatch):
+    from app.training.engine import predict_with_active_model
+
+    monkeypatch.setenv("MODEL_REGISTRY_DIR", str(tmp_path))
+    rows = sample_rows(80)
+    result = predict_with_active_model(rows, "BTCUSDT", "1h", "1h")
+    assert result["status"] == "NO_ACTIVE_MODEL"
+    assert result["bias"] == "wait"
+    assert "No approved model" in result["reason"]
