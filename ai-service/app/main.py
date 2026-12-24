@@ -14,6 +14,19 @@ from app.forecast import generate_forecasts
 app = FastAPI(title="SparkTools Future Trade Zone Engine", version="0.1.0")
 
 
+@app.on_event("startup")
+async def start_continuous_training():
+    from app.training.scheduler import start_scheduler
+    await start_scheduler()
+
+
+@app.on_event("shutdown")
+async def stop_continuous_training():
+    from app.training.scheduler import stop_scheduler
+    await stop_scheduler()
+
+
+
 class CandleInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     time: int
@@ -138,7 +151,8 @@ def train(request: TrainingRequest):
 @app.get("/v1/training/models")
 def training_models():
     from app.training.engine import list_models
-    return list_models()
+    from app.training.scheduler import scheduler_status
+    return {**list_models(), "scheduler": scheduler_status()}
 
 
 @app.post("/v1/training/approve/{model_id}")
