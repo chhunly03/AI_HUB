@@ -16,6 +16,8 @@ type Conversation = { id: string; title: string; messages: Message[]; updatedAt:
 type ForecastItem = { horizon: string; status: string; bias?: 'bullish' | 'bearish' | 'neutral'; predicted_mid?: number; lower?: number; upper?: number; validation_samples?: number; directional_hit_rate?: number | null; message?: string };
 type ForecastPathPoint = { step: number; time: number; predicted_mid: number; lower: number; upper: number; validation_samples: number };
 type ForecastResult = { status?: string; candle_source?: string; candle_count?: number; forecast_path?: ForecastPathPoint[]; path_note?: string; forecasts?: ForecastItem[]; forecast_accuracy_note?: string; message?: string; error?: string };
+type ForecastPerformance = { symbol: string; timeframe: string; issued: number; evaluated: number; by_horizon: { horizon: string; evaluated: number; mae_fraction: number | null; directional_accuracy: number | null }[]; recent: { horizon: string; issued_at: number; target_at: number; reference_price: number; predicted_mid: number | null; outcome_price: number | null; absolute_error_fraction: number | null; direction_correct: boolean | null }[]; note: string };
+
 
 const marketOptions: { id: Market; label: string; placeholder: string; examples: string[] }[] = [
   { id: 'crypto', label: '₿ Crypto', placeholder: 'BTCUSDT', examples: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] },
@@ -53,6 +55,8 @@ export default function TradingAnalystPage() {
   const [forecastResult, setForecastResult] = useState<ForecastResult | null>(null);
   const [forecastLoading, setForecastLoading] = useState(false);
   const [forecastError, setForecastError] = useState('');
+  const [forecastPerformance, setForecastPerformance] = useState<ForecastPerformance | null>(null);
+  const [performanceError, setPerformanceError] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const activeConversation = useMemo(() => conversations.find(item => item.id === activeId) || null, [conversations, activeId]);
@@ -152,6 +156,27 @@ export default function TradingAnalystPage() {
     const timer = window.setInterval(() => { if (!controller.signal.aborted) void loadForecast(); }, refreshMs);
     return () => { window.clearInterval(timer); controller.abort(); };
   }, [historyReady, market, symbol, timeframe]);
+
+  useEffect(() => {
+    if (!historyReady || !symbol.trim()) return;
+    const controller = new AbortController();
+    setForecastPerformance(null);
+    setPerformanceError('');
+    const loadPerformance = async () => {
+      try {
+        const query = new URLSearchParams({ symbol: symbol.trim().toUpperCase(), timeframe });
+        const response = await fetch('/api/trading/forecast/performance?' + query.toString(), { cache: 'no-store', signal: controller.signal });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Forecast performance is unavailable.');
+        if (!controller.signal.aborted) setForecastPerformance(data as ForecastPerformance);
+      } catch (error) {
+        if (!controller.signal.aborted) setPerformanceError(error instanceof Error ? error.message : 'Could not load forecast performance.');
+      }
+    };
+    void loadPerformance();
+    const timer = window.setInterval(() => { if (!controller.signal.aborted) void loadPerformance(); }, timeframe === '1s' ? 30_000 : 60_000);
+    return () => { window.clearInterval(timer); controller.abort(); };
+  }, [historyReady, symbol, timeframe]);
 
   useEffect(() => {
     if (historyReady && activeConversation) {
@@ -321,6 +346,30 @@ export default function TradingAnalystPage() {
                 </article>)}
               </div> : null}
               {forecastResult?.forecast_accuracy_note && <p className="trading-forecast-note">{forecastResult.forecast_accuracy_note}</p>}
+              <section className="forecast-performance-panel" aria-live="polite">
+                <div className="trading-forecast-top">
+                  <div><p className="eyebrow">FORECAST PERFORMANCE LEDGER</p><h3>Measured results · {timeframe.toUpperCase()}</h3></div>
+                  <span>{forecastPerformance ? forecastPerformance.evaluated + ' evaluated' : 'Collecting outcomes'}</span>
+                </div>
+                {performanceError && <p className="trading-forecast-note">{performanceError}</p>}
+                {forecastPerformance && <>
+                  <div className="forecast-performance-summary">
+                    <div><b>{forecastPerformance.issued}</b><small>Forecasts issued</small></div>
+                    <div><b>{forecastPerformance.evaluated}</b><small>Outcomes measured</small></div>
+                    <div><b>{forecastPerformance.issued - forecastPerformance.evaluated}</b><small>Awaiting outcome</small></div>
+                  </div>
+                  {forecastPerformance.by_horizon.length > 0 ? <div className="forecast-performance-table">
+                    <div className="forecast-performance-row heading"><span>Horizon</span><span>Evaluated</span><span>Direction hit rate</span><span>MAE</span></div>
+                    {forecastPerformance.by_horizon.map(item => <div className="forecast-performance-row" key={item.horizon}>
+                      <b>{item.horizon}</b><span>{item.evaluated}</span>
+                      <span>{item.directional_accuracy === null ? '—' : (item.directional_accuracy * 100).toFixed(1) + '%'}</span>
+                      <span>{item.mae_fraction === null ? '—' : (item.mae_fraction * 100).toFixed(3) + '%'}</span>
+                    </div>)}
+                  </div> : <p className="trading-forecast-note">No forecast outcomes have matured yet. The ledger will score predictions after their target candles arrive.</p>}
+                  <p className="trading-forecast-note">{forecastPerformance.note}</p>
+                </>}
+              </section>
+
               <p className="trading-forecast-disclaimer">Statistical scenarios, not guaranteed outcomes. No calibrated probability is claimed. Forecasts are withheld when source or history is insufficient.</p>
             </section>
 
