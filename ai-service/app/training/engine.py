@@ -71,11 +71,18 @@ def _make_ensemble(seed: int):
     return VotingClassifier(estimators=[("forest",forest),("boost",boost)], voting="soft", weights=[1,1])
 
 
-def _backtest(predicted: np.ndarray, actual_returns: np.ndarray, fee_bps: float = 10.0) -> dict:
-    # Position uses only the prediction available at the candle close.
+def _backtest(
+    predicted: np.ndarray,
+    actual_returns: np.ndarray,
+    fee_bps: float = 10.0,
+    slippage_bps: float = 5.0,
+) -> dict:
+    # Each signal represents an entry and exit. Charge both sides for fees
+    # and slippage; this remains a simplified paper simulation, not execution.
     positions = predicted.astype(float)
     gross = positions * actual_returns
-    costs = (positions != 0).astype(float) * (fee_bps / 10000.0)
+    round_trip_cost_bps = 2.0 * (fee_bps + slippage_bps)
+    costs = (positions != 0).astype(float) * (round_trip_cost_bps / 10000.0)
     net = gross - costs
     equity = np.cumprod(1.0 + np.clip(net, -0.99, None))
     peaks = np.maximum.accumulate(np.r_[1.0,equity])[1:]
@@ -85,8 +92,8 @@ def _backtest(predicted: np.ndarray, actual_returns: np.ndarray, fee_bps: float 
     return {"trades":trades,"win_rate":float(np.mean(net[active] > 0)) if trades else None,
             "total_return_pct":float((equity[-1]-1.0)*100) if len(equity) else 0.0,
             "max_drawdown_pct":float(abs(np.min(drawdown))*100) if len(drawdown) else 0.0,
-            "fee_bps_per_trade":fee_bps,
-            "note":"Chronological holdout simulation; one-bar holding, one-way fee assumption, no slippage or funding. Not live performance."}
+            "fee_bps_per_side":fee_bps,"slippage_bps_per_side":slippage_bps,"round_trip_cost_bps":round_trip_cost_bps,
+            "note":"Chronological holdout simulation; overlapping forecast-horizon positions with two-sided fee and slippage estimates. Excludes funding, spread variation, market impact, latency and partial fills. Not live performance."}
 
 
 def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timeframe: str) -> dict:
@@ -129,6 +136,13 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         balanced = float(balanced_accuracy_score(y_test,pred))
         macro_f1 = float(f1_score(y_test,pred,labels=CLASSES,average="macro",zero_division=0))
         precision,recall,_,_ = precision_recall_fscore_support(y_test,pred,labels=CLASSES,average="macro",zero_division=0)
+        probabilities = model.predict_proba(x_test)
+        class_index = {int(label): index for index, label in enumerate(model.classes_)}
+        one_hot = np.zeros((len(y_test), len(model.classes_)), dtype=float)
+        for row_index, label in enumerate(y_test):
+            if int(label) in class_index:
+                one_hot[row_index, class_index[int(label)]] = 1.0
+        multiclass_brier = float(np.mean(np.sum((probabilities - one_hot) ** 2, axis=1)))
         baseline = float(max(np.mean(y_test==label) for label in CLASSES))
         matrix = confusion_matrix(y_test,pred,labels=CLASSES).tolist()
         backtest = _backtest(pred,test_returns)
@@ -140,7 +154,7 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         results.append({"horizon":horizon,"status":status,"model_id":model_id,
             "training_samples":len(x_train),"test_samples":len(x_test),
             "metrics":{"accuracy":accuracy,"balanced_accuracy":balanced,"macro_f1":macro_f1,
-                       "macro_precision":float(precision),"macro_recall":float(recall),
+                       "macro_precision":float(precision),"macro_recall":float(recall),"multiclass_brier_score":multiclass_brier,
                        "majority_class_baseline":baseline,"confusion_matrix_labels":["bearish","neutral","bullish"],
                        "confusion_matrix":matrix},
             "backtest":backtest})
@@ -148,7 +162,7 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         registry = json.loads(registry_path.read_text()) if registry_path.exists() else {"models":[]}
         registry["models"].append({"model_id":model_id,"symbol":symbol,"timeframe":timeframe,"horizon":horizon,
             "created_at":datetime.now(timezone.utc).isoformat(),"status":status,"model_file":model_path.name,
-            "metrics":{"accuracy":accuracy,"balanced_accuracy":balanced,"macro_f1":macro_f1,"majority_class_baseline":baseline},
+            "metrics":{"accuracy":accuracy,"balanced_accuracy":balanced,"macro_f1":macro_f1,"multiclass_brier_score":multiclass_brier,"majority_class_baseline":baseline},
             "backtest":backtest})
         registry_path.write_text(json.dumps(registry,indent=2))
     return {"status":"COMPLETED","symbol":symbol,"timeframe":timeframe,"candles_used":len(bars),

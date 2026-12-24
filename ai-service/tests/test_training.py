@@ -31,3 +31,6 @@ def test_training_builds_candidates_and_holdout_metrics(tmp_path, monkeypatch):
         assert candidate["test_samples"] > 0
         assert 0 <= candidate["metrics"]["balanced_accuracy"] <= 1
         assert candidate["backtest"]["note"]
+        assert 0 <= candidate["metrics"]["multiclass_brier_score"] <= 2
+        assert candidate["backtest"]["round_trip_cost_bps"] == 30.0
+        assert candidate["backtest"]["slippage_bps_per_side"] == 5.0
