@@ -71,11 +71,18 @@ def _make_ensemble(seed: int):
     return VotingClassifier(estimators=[("forest",forest),("boost",boost)], voting="soft", weights=[1,1])
 
 
-def _backtest(predicted: np.ndarray, actual_returns: np.ndarray, fee_bps: float = 10.0) -> dict:
-    # Position uses only the prediction available at the candle close.
+def _backtest(
+    predicted: np.ndarray,
+    actual_returns: np.ndarray,
+    fee_bps: float = 10.0,
+    slippage_bps: float = 5.0,
+) -> dict:
+    # Each signal represents an entry and exit. Charge both sides for fees
+    # and slippage; this remains a simplified paper simulation, not execution.
     positions = predicted.astype(float)
     gross = positions * actual_returns
-    costs = (positions != 0).astype(float) * (fee_bps / 10000.0)
+    round_trip_cost_bps = 2.0 * (fee_bps + slippage_bps)
+    costs = (positions != 0).astype(float) * (round_trip_cost_bps / 10000.0)
     net = gross - costs
     equity = np.cumprod(1.0 + np.clip(net, -0.99, None))
     peaks = np.maximum.accumulate(np.r_[1.0,equity])[1:]
@@ -85,8 +92,8 @@ def _backtest(predicted: np.ndarray, actual_returns: np.ndarray, fee_bps: float 
     return {"trades":trades,"win_rate":float(np.mean(net[active] > 0)) if trades else None,
             "total_return_pct":float((equity[-1]-1.0)*100) if len(equity) else 0.0,
             "max_drawdown_pct":float(abs(np.min(drawdown))*100) if len(drawdown) else 0.0,
-            "fee_bps_per_trade":fee_bps,
-            "note":"Chronological holdout simulation; one-bar holding, one-way fee assumption, no slippage or funding. Not live performance."}
+            "fee_bps_per_side":fee_bps,"slippage_bps_per_side":slippage_bps,"round_trip_cost_bps":round_trip_cost_bps,
+            "note":"Chronological holdout simulation; one-bar holding with two-sided fee and slippage estimates. Excludes funding, spread variation, market impact, latency and partial fills. Not live performance."}
 
 
 def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timeframe: str) -> dict:
