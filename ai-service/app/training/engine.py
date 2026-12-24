@@ -256,7 +256,17 @@ def predict_with_active_model(
     if horizon not in HORIZONS:
         raise ValueError("Unsupported prediction horizon.")
     symbol = symbol.strip().upper()
-    bars = _validate(raw_candles)
+    if len(raw_candles) < 50:
+        raise ValueError("At least 50 verified candles are required for inference.")
+    bars = sorted(({"time":int(item["time"]),"open":float(item["open"]),"high":float(item["high"]),
+                    "low":float(item["low"]),"close":float(item["close"]),"volume":float(item.get("volume",0) or 0)}
+                   for item in raw_candles), key=lambda item:item["time"])
+    if len({item["time"] for item in bars}) != len(bars):
+        raise ValueError("Inference candles contain duplicate timestamps.")
+    for item in bars:
+        values = [item[k] for k in ("open","high","low","close","volume")]
+        if not all(math.isfinite(v) for v in values) or min(values[:4]) <= 0 or item["volume"] < 0 or item["high"] < max(item["open"],item["close"],item["low"]) or item["low"] > min(item["open"],item["close"],item["high"]):
+            raise ValueError("Inference candles contain invalid OHLCV values.")
     registry = list_models()
     active = next((m for m in reversed(registry.get("models", []))
                    if m.get("symbol") == symbol and m.get("timeframe") == timeframe
