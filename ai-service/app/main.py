@@ -13,10 +13,12 @@ from app.zones.engine import Candle, analyze_zones
 from app.forecast import generate_forecasts
 from app.analyst.api import router as analyst_router
 from app.analyst.tracking import router as analyst_tracking_router
+from app.forecast_intelligence import router as forecast_intelligence_router
 
 app = FastAPI(title="SparkTools Future Trade Zone Engine", version="0.1.0")
 app.include_router(analyst_router)
 app.include_router(analyst_tracking_router)
+app.include_router(forecast_intelligence_router)
 
 
 @app.on_event("startup")
@@ -136,10 +138,7 @@ def analyze_multi_timeframe(request: MultiTimeframeAnalysisRequest):
         aligned_rows, common_cutoff = _align_completed_timeframes(request.candles_by_timeframe)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    series = {
-        tf: [Candle(**item) for item in rows]
-        for tf, rows in aligned_rows.items()
-    }
+    series = {tf: [Candle(**item) for item in rows] for tf, rows in aligned_rows.items()}
     ordered = [tf for tf in allowed if tf in series]
     analyses = {}
     for index, tf in enumerate(ordered):
@@ -155,7 +154,6 @@ def analyze_multi_timeframe(request: MultiTimeframeAnalysisRequest):
         else:
             votes[tf] = "neutral"
 
-    # Require 1h structure, 4h/1d confirmation, and a 5m/15m trigger.
     one_hour = votes.get("1h", "neutral")
     higher_votes = [votes[tf] for tf in ("4h", "1d") if tf in votes]
     lower_votes = [votes[tf] for tf in ("5m", "15m") if tf in votes]
@@ -168,8 +166,7 @@ def analyze_multi_timeframe(request: MultiTimeframeAnalysisRequest):
         "symbol": request.symbol.upper(),
         "data_as_of": datetime.fromtimestamp(common_cutoff, timezone.utc).isoformat(),
         "alignment": "All supplied timeframes are filtered to the latest shared completed-candle close.",
-        "decision": decision,
-        "directional_bias": one_hour if one_hour in ("bullish", "bearish") else "neutral",
+        "decision": decision, "directional_bias": one_hour if one_hour in ("bullish", "bearish") else "neutral",
         "timeframe_votes": votes,
         "requirements": {
             "one_hour_structure": one_hour in ("bullish", "bearish"),
@@ -191,13 +188,9 @@ def backtest_zones(request: BacktestRequest):
         from app.zones.backtest import run_walk_forward_backtest
         candles = [Candle(**item.model_dump()) for item in request.candles]
         return run_walk_forward_backtest(
-            candles=candles,
-            symbol=request.symbol,
-            timeframe=request.timeframe,
-            fee_bps=request.fee_bps,
-            slippage_bps=request.slippage_bps,
-            risk_per_trade_pct=request.risk_per_trade_pct,
-            max_holding_bars=request.max_holding_bars,
+            candles=candles, symbol=request.symbol, timeframe=request.timeframe,
+            fee_bps=request.fee_bps, slippage_bps=request.slippage_bps,
+            risk_per_trade_pct=request.risk_per_trade_pct, max_holding_bars=request.max_holding_bars,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -210,10 +203,7 @@ class ForecastRequest(BaseModel):
 
 
 @app.get("/v1/forecast/performance")
-def forecast_performance_endpoint(
-    symbol: str = Query(min_length=1, max_length=30),
-    timeframe: str = Query(default="5m")
-):
+def forecast_performance_endpoint(symbol: str = Query(min_length=1, max_length=30), timeframe: str = Query(default="5m")):
     allowed = {"1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"}
     if timeframe not in allowed:
         raise HTTPException(status_code=400, detail="Unsupported timeframe.")
@@ -243,12 +233,11 @@ async def market_stream(symbol: str = Query(min_length=3, max_length=20), timefr
         consumer = AIOKafkaConsumer(
             "market.candles", bootstrap_servers=bootstrap,
             group_id=f"sparktools-chart-{uuid.uuid4().hex}",
-            auto_offset_reset="latest", enable_auto_commit=False,
-            consumer_timeout_ms=15000,
+            auto_offset_reset="latest", enable_auto_commit=False, consumer_timeout_ms=15000,
         )
         try:
             await consumer.start()
-            yield "event: connected\ndata: " + json.dumps({"symbol": normalized, "timeframe": timeframe, "transport": "Kafka"}) + "\n\n"
+            yield "event: connected\\ndata: " + json.dumps({"symbol": normalized, "timeframe": timeframe, "transport": "Kafka"}) + "\\n\\n"
             while True:
                 try:
                     batches = await consumer.getmany(timeout_ms=1000, max_records=200)
@@ -258,19 +247,17 @@ async def market_stream(symbol: str = Query(min_length=3, max_length=20), timefr
                                 item = json.loads(record.value)
                                 if item.get("symbol") != normalized or item.get("timeframe") != timeframe:
                                     continue
-                                yield "event: candle\ndata: " + json.dumps(item, separators=(",", ":")) + "\n\n"
+                                yield "event: candle\\ndata: " + json.dumps(item, separators=(",", ":")) + "\\n\\n"
                             except (ValueError, TypeError):
                                 continue
                     if not batches:
-                        yield ": keep-alive\n\n"
+                        yield ": keep-alive\\n\\n"
                 except asyncio.CancelledError:
                     raise
         finally:
             await consumer.stop()
     return StreamingResponse(events(), media_type="text/event-stream", headers={
-        "Cache-Control": "no-cache, no-transform",
-        "Connection": "keep-alive",
-        "X-Accel-Buffering": "no",
+        "Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no",
     })
 
 
@@ -299,7 +286,6 @@ class HistoricalTrainingRequest(BaseModel):
 
 @app.post("/v1/training/train-historical")
 def train_historical(request: HistoricalTrainingRequest):
-    """Fetch genuine historical OHLCV through configured provider failover, then train."""
     try:
         from app.training.engine import train_crypto_ensemble
         from app.training.scheduler import _fetch_historical_with_source
@@ -326,12 +312,7 @@ class DirectionPredictionRequest(BaseModel):
 def training_predict(request: DirectionPredictionRequest):
     try:
         from app.training.engine import predict_with_active_model
-        return predict_with_active_model(
-            [item.model_dump() for item in request.candles],
-            request.symbol,
-            request.timeframe,
-            request.horizon,
-        )
+        return predict_with_active_model([item.model_dump() for item in request.candles], request.symbol, request.timeframe, request.horizon)
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -341,8 +322,6 @@ def training_models():
     from app.training.engine import list_models
     from app.training.scheduler import scheduler_status
     return {**list_models(), "scheduler": scheduler_status()}
-
-
 
 
 class PaperTradingEvaluateRequest(BaseModel):
@@ -366,40 +345,29 @@ def _authorize_paper_api(x_paper_trading_key: str | None) -> None:
 
 
 @app.get("/v1/paper-trading")
-def paper_trading_state(
-    account_id: str = Query(min_length=1, max_length=128),
-    limit: int = Query(default=100, ge=1, le=500),
-    x_paper_trading_key: str | None = Header(default=None),
-):
+def paper_trading_state(account_id: str = Query(min_length=1, max_length=128), limit: int = Query(default=100, ge=1, le=500), x_paper_trading_key: str | None = Header(default=None)):
     _authorize_paper_api(x_paper_trading_key)
     from app.training.paper_trading import get_paper_state
     return get_paper_state(account_id, limit=limit)
 
 
 @app.post("/v1/paper-trading/evaluate")
-def paper_trading_evaluate(
-    request: PaperTradingEvaluateRequest,
-    x_paper_trading_key: str | None = Header(default=None),
-):
+def paper_trading_evaluate(request: PaperTradingEvaluateRequest, x_paper_trading_key: str | None = Header(default=None)):
     _authorize_paper_api(x_paper_trading_key)
-    from app.training.paper_trading import TIMEFRAME_SECONDS, evaluate_paper_signal
+    from app.training.paper_trading import evaluate_paper_signal
     required = {"5m", "15m", "1h", "4h", "1d"}
     if set(request.candles_by_timeframe) != required:
         raise HTTPException(status_code=422, detail="All five timeframes (5m, 15m, 1h, 4h, 1d) are required.")
     if any(len(rows) > 500 for rows in request.candles_by_timeframe.values()):
         raise HTTPException(status_code=422, detail="At most 500 candles per timeframe are accepted.")
     try:
-        completed_by_tf, common_cutoff = _align_completed_timeframes(request.candles_by_timeframe)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if len(completed_by_tf[request.timeframe]) < 50:
-        raise HTTPException(status_code=422, detail="At least 50 completed candles are required for the selected model timeframe.")
-    try:
+        completed_by_tf, _ = _align_completed_timeframes(request.candles_by_timeframe)
+        if len(completed_by_tf[request.timeframe]) < 50:
+            raise ValueError("At least 50 completed candles are required for the selected model timeframe.")
         return evaluate_paper_signal(
             completed_by_tf[request.timeframe], request.symbol, request.timeframe, request.horizon,
             account_id=request.account_id, candles_by_timeframe=completed_by_tf,
-            risk_per_trade_pct=request.risk_per_trade_pct,
-            fee_bps=request.fee_bps, slippage_bps=request.slippage_bps,
+            risk_per_trade_pct=request.risk_per_trade_pct, fee_bps=request.fee_bps, slippage_bps=request.slippage_bps,
         )
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
