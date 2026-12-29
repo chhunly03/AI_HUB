@@ -11,7 +11,8 @@ export async function GET() {
       process.env.NEXT_PUBLIC_SUPABASE_URL &&
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     ),
-    gemini: Boolean(process.env.GEMINI_API_KEY)
+    gemini: Boolean(process.env.GEMINI_API_KEY),
+    orchestration: Boolean(process.env.FUTURE_ZONES_AI_URL && process.env.ORCHESTRATION_API_KEY)
   };
   const ready = dependencies.gemini;
 
