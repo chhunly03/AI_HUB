@@ -84,19 +84,24 @@ export default function FutureTradeZonesPage() {
     finally { setMultiLoading(false); }
   }, [market, symbol]);
   const runBacktest = useCallback(async () => {
-    if (candles.length < 100) { setBacktestError('At least 100 chart candles are required. Refresh market data first.'); return; }
     setBacktestLoading(true); setBacktestError(''); setBacktest(null);
     try {
+      const chartMarket = market === 'gold' || market === 'oil' ? 'commodities' : market;
+      const historyUrl = `/api/trading/chart?market=${encodeURIComponent(chartMarket)}&symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&limit=1000`;
+      const historyResponse = await fetch(historyUrl, { cache: 'no-store' });
+      const historyData = await historyResponse.json();
+      const historicalCandles = Array.isArray(historyData.candles) ? historyData.candles : [];
+      if (!historyResponse.ok || historicalCandles.length < 100) throw new Error(historyData.error || 'At least 100 historical candles are required.');
       const response = await fetch('/api/future-trade-zones/backtest', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol, timeframe, candles, fee_bps: 5, slippage_bps: 2, risk_per_trade_pct: 1, max_holding_bars: 48 }),
+        body: JSON.stringify({ symbol, timeframe, candles: historicalCandles, fee_bps: 5, slippage_bps: 2, risk_per_trade_pct: 1, max_holding_bars: 48 }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Backtest unavailable.');
       setBacktest(data);
     } catch (e) { setBacktestError(e instanceof Error ? e.message : 'Backtest failed.'); }
     finally { setBacktestLoading(false); }
-  }, [candles, symbol, timeframe]);
+  }, [market, symbol, timeframe]);
   const zones = analysis?.zones || [];
   const counts = useMemo(() => ({ supply: zones.filter(z=>z.kind==='supply').length, demand: zones.filter(z=>z.kind==='demand').length, fvg: zones.filter(z=>z.kind.includes('fvg')).length, blocks: zones.filter(z=>z.kind.includes('order_block') || z.kind.includes('breaker_block') || z.kind.includes('mitigation_block')).length }), [zones]);
   const scenarioCard = (title: string, scenario: Scenario | null, tone: string) => <section className="ftz-card"><div className="ftz-card-head"><h3>{title}</h3><span className={`ftz-pill ${tone}`}>{scenario ? 'CONDITIONAL' : 'NO SETUP'}</span></div>{scenario ? <><div className="ftz-levels"><div><small>Entry zone</small><b>{money(scenario.entry_zone.lower)} – {money(scenario.entry_zone.upper)}</b></div><div><small>Stop loss</small><b>{money(scenario.stop_loss)}</b></div><div><small>Risk / reward</small><b>{scenario.risk_reward ? `1 : ${scenario.risk_reward}` : '—'}</b></div>{scenario.take_profits.map((tp,i)=><div key={i}><small>Take profit {i+1}</small><b>{money(tp)}</b></div>)}</div><p>{scenario.invalidation}</p><ul>{scenario.basis.map((b,i)=><li key={i}>{b}</li>)}</ul></> : <p>There is no validated scenario from the current data. Wait for price and structure confirmation.</p>}</section>;
@@ -107,7 +112,7 @@ export default function FutureTradeZonesPage() {
       <label>Market<select value={market} onChange={e=>{const m=markets.find(x=>x.value===e.target.value)!;setMarket(m.value);setSymbol(m.symbol);}}>{markets.map(m=><option key={m.value} value={m.value}>{m.label}</option>)}</select></label>
       <label>Symbol<input value={symbol} onChange={e=>setSymbol(e.target.value.toUpperCase())}/></label>
       <label>Timeframe<select value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{frames.map(f=><option key={f}>{f}</option>)}</select></label>
-      <button onClick={()=>void run()} disabled={loading}>{loading?'Analyzing…':'Refresh analysis'}</button><button onClick={()=>void runMultiTimeframe()} disabled={multiLoading}>{multiLoading?'Checking timeframes…':'Multi-timeframe check'}</button><button onClick={()=>void runBacktest()} disabled={backtestLoading || candles.length<100}>{backtestLoading?'Backtesting…':'Backtest history'}</button>
+      <button onClick={()=>void run()} disabled={loading}>{loading?'Analyzing…':'Refresh analysis'}</button><button onClick={()=>void runMultiTimeframe()} disabled={multiLoading}>{multiLoading?'Checking timeframes…':'Multi-timeframe check'}</button><button onClick={()=>void runBacktest()} disabled={backtestLoading}>{backtestLoading?'Backtesting…':'Backtest history'}</button>
     </section>
     <div className="ftz-warning">Analysis only · No automatic execution · Zone score is a heuristic confluence score, not a probability. Confirm data freshness before using any level.</div>
     {error && <div className="ftz-error">{error}</div>}
