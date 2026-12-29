@@ -7,6 +7,8 @@
 - Market selection for Gold, Forex, Crypto and Oil; symbols are editable.
 - Timeframes: 5m, 15m, 1h, 4h and 1d.
 - FastAPI `POST /v1/zones/analyze` with validated OHLCV input.
+- Multi-timeframe endpoint `POST /v1/zones/analyze-multi-timeframe`: independently supplied 5m/15m/1h/4h/1d candle series, with BUY/SELL gated on 1h structure, 4h/1d confirmation and a 5m/15m trigger.
+- Walk-forward endpoint `POST /v1/backtest/zones`: next-bar-open entries, fee/slippage assumptions, fixed fractional risk, conservative stop-first handling when stop and target are touched in the same candle, and trade-level audit output.
 - Deterministic supply/demand pivots, FVGs, displacement order blocks, confirmed breaker blocks (order-block invalidation followed by a rejection retest), mitigation blocks (valid order-block retest and directional close), liquidity clusters/sweeps, BOS/CHoCH, premium/discount, and previous UTC day/week levels where candle history covers those periods.
 - Zone score decomposed into freshness (20), departure (20), liquidity confluence (15), market structure (15), higher-timeframe alignment (15), historical reactions (10), and volume confirmation (5). This is a heuristic confluence score, never a win probability.
 - Conditional bullish/bearish scenarios and explicit WAIT when requirements are not met.
@@ -41,9 +43,9 @@ The first slice is not the complete requested production module:
 1. Spring Boot endpoints, WebSocket streaming, Redis caching, Kafka topics/consumers, scheduled refresh and alert delivery are not present in the repository yet.
 2. The SQL schema exists, but the current Next.js route does not persist zone snapshots or lifecycle events yet.
 3. The current chart endpoint is the existing public-provider adapter. Provider availability, delayed feeds and instrument coverage vary; every analysis timestamp and source must be checked.
-4. Multi-timeframe confirmation currently uses daily candles as the higher-timeframe input for non-daily analyses. A full 5m/15m/1h/4h/1d matrix is still needed.
+4. Multi-timeframe endpoint now accepts real, independently supplied 5m/15m/1h/4h/1d candle series. The caller must fetch and align those feeds; missing timeframes are not synthesized. BUY/SELL remains WAIT unless the 1h, 4h-or-1d, and 5m-or-15m conditions agree.
 5. Previous day/week levels are returned only if the selected candle history contains complete prior periods.
-6. Formal alert subscriptions, FVG fill events, persistent zone lifecycle events and historical zone backtesting still need dedicated implementation. Breaker/mitigation detection is now available but remains a deterministic heuristic requiring broader market fixtures and walk-forward validation.
+6. Formal alert subscriptions, FVG fill events and persistent zone lifecycle events still need dedicated implementation. The first walk-forward backtest endpoint is now available, but its results must be validated against larger out-of-sample datasets, multiple symbols and venues before use.
 7. Support/resistance are exposed as confirmed swing levels, not separate scored zone objects.
 8. The first-pass structure/zone heuristics require fixture expansion and walk-forward/backtest validation before any production trust.
 
@@ -54,4 +56,5 @@ The first slice is not the complete requested production module:
 - No synthetic candle, price, news item, probability or performance result may be displayed.
 - WAIT is the correct result when data is stale, incomplete or confluence is insufficient.
 - No broker order placement or automatic trade execution is implemented.
-- A stop/target estimate is an analytical reference only; spread, slippage, fees, contract size and execution venue are not modeled in this first slice.
+- Backtest fees and slippage are configurable assumptions; actual spread, funding, market impact, partial fills, contract specifications and venue execution may differ materially.
+- Backtest results are historical simulations and can be affected by data quality, parameter selection and market regime changes. Require out-of-sample and paper-trading validation before risking capital.
