@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from app.training import paper_trading as paper
 
 
@@ -179,7 +181,7 @@ def test_unfinished_model_candle_is_not_used(tmp_path, monkeypatch):
     candles.append(unfinished)
     # Keep a valid MTF feed ending at the completed candle's close.
     result = paper.evaluate_paper_signal(
-        candles[:-1], "BTCUSDT", "1h", "1h", "user-a", candles_by_timeframe=sample_mtf()
+        candles, "BTCUSDT", "1h", "1h", "user-a", candles_by_timeframe=sample_mtf()
     )
     assert result["signal"]["decision"] == "WAIT"
     assert captured["last_time"] == candles[-2]["time"]
