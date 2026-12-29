@@ -26,8 +26,8 @@ The audit extracted **44 traceable requirements** across Functional, Non-Functio
 | Priority | Count | Meaning |
 |---|---:|---|
 | P0 | 12 | Safety, correctness, security or release policy |
-| P1 | 26 | Core product behavior and required engineering capabilities |
-| P2 | 6 | Important follow-on UX and integration work |
+| P1 | 27 | Core product behavior and required engineering capabilities |
+| P2 | 5 | Important follow-on UX and integration work |
 
 ## Key explicit asks
 
