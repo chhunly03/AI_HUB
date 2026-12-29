@@ -40,7 +40,7 @@ Run `supabase/cloud_chat_history.sql` after `supabase/custom_auth.sql` to enable
 
 The `/trading` workspace provides a ChatGPT-style multi-turn conversation. It supports crypto, worldwide stocks, forex, commodities, indices and ETFs. For quote context it attempts Binance 24-hour ticker data for supported crypto pairs and Yahoo Finance chart snapshots for other supported tickers. Public quote endpoints can be delayed, unavailable or rate-limited; a quote is not a full candle feed, and the analyst must never invent missing news, chart patterns or indicator values. Signed-in conversation sync uses the existing `supabase/cloud_chat_history.sql` migration; guests retain local browser history.
 
-The analyst is educational only. It does not connect to brokers, execute trades or guarantee returns.
+The analyst is educational only. It does not connect to brokers, execute trades or guarantee returns. The `/trading/accuracy` dashboard records distinct AI Analyst decisions and evaluates matured 15m, 1h, 4h and 24h outcomes against subsequent chart candles. See [AI Analyst intelligence documentation](docs/ai-analyst-intelligence.md) for evaluation rules and limitations.
 
 ## Future Trade Zones (Module 21)
 
