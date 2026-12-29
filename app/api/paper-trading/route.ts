@@ -5,7 +5,8 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const serviceBase = () => process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
-const allowedTimeframes = new Set(['1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d']);
+const allowedTimeframes = new Set(['5m','15m','1h','4h','1d']);
+const requiredTimeframes = ['5m','15m','1h','4h','1d'];
 const allowedHorizons = new Set(['15m','1h','4h','24h']);
 
 export async function GET() {
@@ -34,14 +35,17 @@ export async function POST(request: Request) {
     const symbol = typeof body.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';
     const timeframe = typeof body.timeframe === 'string' ? body.timeframe : '';
     const horizon = typeof body.horizon === 'string' ? body.horizon : '';
-    if (!/^[A-Z0-9-]{3,30}$/.test(symbol) || !allowedTimeframes.has(timeframe) || !allowedHorizons.has(horizon)) {
-      return NextResponse.json({ error: 'Choose a valid crypto symbol, timeframe and prediction horizon.' }, { status: 400 });
+    const candlesByTimeframe = body.candles_by_timeframe;
+    if (!/^[A-Z0-9-]{3,30}$/.test(symbol) || !allowedTimeframes.has(timeframe) || !allowedHorizons.has(horizon) ||
+        !candlesByTimeframe || typeof candlesByTimeframe !== 'object' ||
+        requiredTimeframes.some(tf => !Array.isArray(candlesByTimeframe[tf]) || candlesByTimeframe[tf].length < 35 || candlesByTimeframe[tf].length > 500)) {
+      return NextResponse.json({ error: 'Provide valid symbol, timeframe, horizon and at least 35 candles for each of 5m, 15m, 1h, 4h and 1d.' }, { status: 400 });
     }
     const response = await fetch(base + '/v1/paper-trading/evaluate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        account_id: user.id, symbol, timeframe, horizon, candles: body.candles,
+        account_id: user.id, symbol, timeframe, horizon, candles_by_timeframe: candlesByTimeframe,
         risk_per_trade_pct: Number.isFinite(body.risk_per_trade_pct) ? body.risk_per_trade_pct : 1,
         fee_bps: Number.isFinite(body.fee_bps) ? body.fee_bps : 5,
         slippage_bps: Number.isFinite(body.slippage_bps) ? body.slippage_bps : 2,
