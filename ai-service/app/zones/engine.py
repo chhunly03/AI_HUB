@@ -34,7 +34,7 @@ class Zone:
 
 def _valid(c: Candle) -> bool:
     values = (c.open, c.high, c.low, c.close, c.volume)
-    return all(math.isfinite(v) for v in values) and c.low > 0 and c.high >= max(c.open, c.close) and c.low <= min(c.open, c.close)
+    return all(math.isfinite(v) for v in values) and c.volume >= 0 and c.low > 0 and c.high >= max(c.open, c.close) and c.low <= min(c.open, c.close)
 
 
 def _atr(candles: list[Candle], period: int = 14) -> float:
