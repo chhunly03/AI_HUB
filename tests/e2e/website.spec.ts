@@ -27,7 +27,12 @@ test('successful AI response is rendered and clears the prompt', async ({ page }
   await page.route('**/api/generate', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ result: '# A clear answer\n\nHere is the short explanation.\n\n- First point\n- Second point' })
+    body: JSON.stringify({ result: '# A clear answer
+
+Here is the short explanation.
+
+- First point
+- Second point' })
   }));
   await page.goto('/');
   await page.locator('#prompt').fill('Explain this simply.');
@@ -84,7 +89,11 @@ test('health endpoint reports configured service state', async ({ request }) => 
   expect(typeof body.dependencies?.gemini).toBe('boolean');
 });
 
-test('model training actions require authentication', async ({ request }) => {\n  expect((await request.post('/api/trading/training', { data: { symbol: 'BTCUSDT', timeframe: '1h' } })).status()).toBe(401);\n});\n\ntest('paper trading requires authentication', async ({ request }) => {
+test('model training actions require authentication', async ({ request }) => {
+  expect((await request.post('/api/trading/training', { data: { symbol: 'BTCUSDT', timeframe: '1h' } })).status()).toBe(401);
+});
+
+test('paper trading requires authentication', async ({ request }) => {
   expect((await request.get('/api/paper-trading')).status()).toBe(401);
   expect((await request.post('/api/paper-trading', { data: {} })).status()).toBe(401);
 });
