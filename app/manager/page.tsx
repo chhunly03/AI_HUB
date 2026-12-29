@@ -1,5 +1,7 @@
 'use client';
 
+import './manager.css';
+
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 
