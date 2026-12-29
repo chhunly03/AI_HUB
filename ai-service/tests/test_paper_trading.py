@@ -187,6 +187,33 @@ def test_unfinished_model_candle_is_not_used(tmp_path, monkeypatch):
     assert captured["last_time"] == candles[-2]["time"]
 
 
+def test_api_timeframe_alignment_drops_unfinished_and_future_rows():
+    from app.main import _align_completed_timeframes
+
+    end_time = 1_800_000_000
+    payload = {
+        tf: sample_candles(35, TIMEFRAME_SECONDS[tf], end_time)
+        for tf in ("5m", "15m", "1h", "4h", "1d")
+    }
+    unfinished = dict(payload["5m"][-1])
+    unfinished["time"] = end_time
+    payload["5m"].append(unfinished)
+    future = dict(payload["1d"][-1])
+    future["time"] = end_time + TIMEFRAME_SECONDS["1d"]
+    payload["1d"].append(future)
+
+    aligned, cutoff = _align_completed_timeframes(payload, now_ts=end_time + 5000)
+
+    assert cutoff == end_time
+    assert all(rows for rows in aligned.values())
+    assert all(
+        row["time"] + TIMEFRAME_SECONDS[tf] <= cutoff
+        for tf, rows in aligned.items() for row in rows
+    )
+    assert all(row["time"] != future["time"] for row in aligned["1d"])
+    assert all(row["time"] != unfinished["time"] for row in aligned["5m"])
+
+
 def test_paper_api_requires_internal_service_key(monkeypatch):
     from fastapi import HTTPException
     from app.main import _authorize_paper_api
