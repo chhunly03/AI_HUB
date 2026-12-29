@@ -120,3 +120,26 @@ def test_conflicting_higher_timeframe_forces_wait(tmp_path, monkeypatch):
     assert result["position_opened"] is False
     assert result["paper"]["open_positions"] == []
     assert result["mtf_votes"]["4h"] == "bearish"
+
+
+def test_paper_api_requires_internal_service_key(monkeypatch):
+    from fastapi import HTTPException
+    from app.main import _authorize_paper_api
+
+    monkeypatch.delenv("PAPER_TRADING_API_KEY", raising=False)
+    try:
+        _authorize_paper_api("anything")
+    except HTTPException as exc:
+        assert exc.status_code == 503
+    else:
+        raise AssertionError("Expected missing service key to disable the endpoint")
+
+    monkeypatch.setenv("PAPER_TRADING_API_KEY", "strong-test-secret")
+    try:
+        _authorize_paper_api("wrong-secret")
+    except HTTPException as exc:
+        assert exc.status_code == 401
+    else:
+        raise AssertionError("Expected invalid service key rejection")
+
+    _authorize_paper_api("strong-test-secret")
