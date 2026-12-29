@@ -186,7 +186,7 @@ def analyze_zones(
                 kind = "bullish_breaker_block"
                 evidence = "confirmed: bearish order block closed above, then retested and reclaimed"
             else:
-                retest = next((i for i in range(origin_index + 1, len(candles)) if candles[i].low <= block.upper and candles[i].high >= block.lower and candles[i].close < block.lower), None)
+                retest = next((i for i in range(origin_index + 2, len(candles)) if candles[i].low <= block.upper and candles[i].high >= block.lower and candles[i].close < block.lower), None)
                 kind = "bearish_mitigation_block"
                 evidence = "confirmed: bearish order block retested and closed back below the zone"
         if retest is not None:
