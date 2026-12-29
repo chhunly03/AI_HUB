@@ -170,17 +170,17 @@ def analyze_zones(
             continue
         bullish_source = block.kind == "bullish_order_block"
         if bullish_source:
-            broken = next((i for i in range(origin_index + 1, len(candles)) if candles[i].close < block.lower), None)
+            broken = next((i for i in range(origin_index + 2, len(candles)) if candles[i].close < block.lower), None)
             if broken is not None:
                 retest = next((i for i in range(broken + 1, len(candles)) if candles[i].low <= block.upper and candles[i].high >= block.lower and candles[i].close < block.lower), None)
                 kind = "bearish_breaker_block"
                 evidence = "confirmed: bullish order block closed below, then retested and rejected"
             else:
-                retest = next((i for i in range(origin_index + 1, len(candles)) if candles[i].low <= block.upper and candles[i].high >= block.lower and candles[i].close > block.upper), None)
+                retest = next((i for i in range(origin_index + 2, len(candles)) if candles[i].low <= block.upper and candles[i].high >= block.lower and candles[i].close > block.upper), None)
                 kind = "bullish_mitigation_block"
                 evidence = "confirmed: bullish order block retested and closed back above the zone"
         else:
-            broken = next((i for i in range(origin_index + 1, len(candles)) if candles[i].close > block.upper), None)
+            broken = next((i for i in range(origin_index + 2, len(candles)) if candles[i].close > block.upper), None)
             if broken is not None:
                 retest = next((i for i in range(broken + 1, len(candles)) if candles[i].low <= block.upper and candles[i].high >= block.lower and candles[i].close > block.upper), None)
                 kind = "bullish_breaker_block"
