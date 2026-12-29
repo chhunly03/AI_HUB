@@ -78,7 +78,11 @@ def run_walk_forward_backtest(
             target_hit = bar.high >= target if side == "long" else bar.low <= target
             # Conservative intrabar assumption: stop wins if both levels are touched.
             if stop_hit:
-                exit_index, exit_price, exit_reason = j, stop, "stop_loss"
+                # A gap through the stop fills at the worse opening price, not the stop.
+                gap_through_stop = bar.open <= stop if side == "long" else bar.open >= stop
+                exit_index = j
+                exit_price = bar.open if gap_through_stop else stop
+                exit_reason = "stop_loss_gap" if gap_through_stop else "stop_loss"
                 break
             if target_hit:
                 exit_index, exit_price, exit_reason = j, target, "take_profit"
@@ -115,7 +119,6 @@ def run_walk_forward_backtest(
     losses = [t for t in trades if t["r_multiple_net"] < 0]
     gross_profit = sum(t["net_return_pct_on_notional"] for t in wins)
     gross_loss = abs(sum(t["net_return_pct_on_notional"] for t in losses))
-    net_returns = [t["account_return_pct"] for t in trades]
     return {
         "symbol": symbol.upper(),
         "timeframe": timeframe,
