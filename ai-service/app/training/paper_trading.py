@@ -154,6 +154,8 @@ def evaluate_paper_signal(
     aligned_by_timeframe: dict[str, list[dict[str, Any]]] = {}
     mtf_votes: dict[str, str] = {}
     if candles_by_timeframe and set(candles_by_timeframe) == set(required_frames):
+        if timeframe not in required_frames:
+            raise ValueError("The selected paper model timeframe must be one of 5m, 15m, 1h, 4h or 1d.")
         latest_closes: list[int] = []
         normalized_by_timeframe: dict[str, list[dict[str, Any]]] = {}
         for tf in required_frames:
