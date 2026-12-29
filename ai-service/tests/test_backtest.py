@@ -53,3 +53,24 @@ def test_backtest_rejects_non_finite_ohlc():
         assert "Invalid OHLC" in str(exc)
     else:
         raise AssertionError("Expected invalid OHLC validation")
+
+
+def test_backtest_uses_adverse_open_when_stop_is_gapped(monkeypatch):
+    rows = candles()
+    rows[36].high = 100.5
+    rows[36].low = 99.5
+    rows[37].open = 98.0
+    rows[37].high = 98.5
+    rows[37].low = 97.5
+    rows[37].close = 98.2
+
+    def fake_analyze(history, symbol, timeframe):
+        if len(history) == 36:
+            return {"scenarios": {"bullish": {"stop_loss": 99.0, "take_profits": [102.0]}, "bearish": None}}
+        return {"scenarios": {"bullish": None, "bearish": None}}
+
+    monkeypatch.setattr(backtest, "analyze_zones", fake_analyze)
+    result = backtest.run_walk_forward_backtest(rows, "BTCUSDT", "5m")
+    assert result["trades_count"] == 1
+    assert result["trades"][0]["exit_reason"] == "stop_loss_gap"
+    assert result["trades"][0]["exit_price"] < 99.0
