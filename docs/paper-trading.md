@@ -36,3 +36,8 @@ SQLite defaults to `data/paper-trading.sqlite3`. In the existing Docker Compose 
 - Signals are idempotent per user, symbol, timeframe, horizon and completed candle timestamp.
 
 The ledger is an evaluation aid only. It does not guarantee future returns and must not be used as proof of live execution quality.
+
+
+## Internal API authentication
+
+Set a strong random `PAPER_TRADING_API_KEY` in the environment used by both the Next.js server and Docker Compose AI service. The compose file passes the value only to the AI service; configure the same value in the Next.js server environment. The Next.js proxy adds the key server-side and resolves the account ID from the signed-in session. The key is never sent to browser JavaScript. If the key is missing or mismatched, paper endpoints return an error and do not expose account data.
