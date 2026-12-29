@@ -30,7 +30,7 @@ function Chart({ candles, zones, price, bullish, bearish }: { candles: Candle[];
   const step = (width - left - right) / candles.length, body = Math.max(2, Math.min(9, step * .65));
   return <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Candlestick chart with detected supply, demand and imbalance zones">
     {zones.filter(z => z.status !== 'Invalidated').map(z => {
-      const colors: Record<string, string> = { supply: '#ef4444', demand: '#22c55e', bullish_fvg: '#a855f7', bearish_fvg: '#a855f7', bullish_order_block: '#3b82f6', bearish_order_block: '#3b82f6' };
+      const colors: Record<string, string> = { supply: '#ef4444', demand: '#22c55e', bullish_fvg: '#a855f7', bearish_fvg: '#a855f7', bullish_order_block: '#3b82f6', bearish_order_block: '#3b82f6', bullish_breaker_block: '#14b8a6', bearish_breaker_block: '#f97316', bullish_mitigation_block: '#06b6d4', bearish_mitigation_block: '#eab308' };
       const color = colors[z.kind] || '#64748b';
       return <g key={z.id}><rect x={left} y={y(z.upper)} width={width-left-right} height={Math.max(2, y(z.lower)-y(z.upper))} fill={color} opacity=".12"/><line x1={left} x2={width-right} y1={y(z.upper)} y2={y(z.upper)} stroke={color} strokeDasharray="5 5" opacity=".8"/><text x={width-right+5} y={y((z.lower+z.upper)/2)} fill={color} fontSize="10">{z.kind.replace('_',' ')}</text></g>;
     })}
