@@ -156,6 +156,8 @@ def evaluate_paper_signal(
     mtf_votes: dict[str, str] = {}
     if not candles_by_timeframe or set(candles_by_timeframe) != set(required_frames):
         mtf_ok = False
+        if decision in ("BUY", "SELL"):
+            decision = "WAIT"
         reason = "All five completed timeframes (5m, 15m, 1h, 4h, 1d) are required; paper entry remains WAIT."
     else:
         analyses: dict[str, dict[str, Any]] = {}
