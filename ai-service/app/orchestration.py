@@ -204,7 +204,7 @@ def advance_task(task_id: str, body: TaskAction, x_orchestration_key: str | None
                 raise HTTPException(status_code=422, detail="A passing test cycle requires both Playwright and Postman results to be marked passed.")
         elif body.action == "submit_review":
             approved = evidence.get("approved") is True
-            new = "VERIFYING" if approved else "FIXING"
+            new = "VERIFYING" if approved else "REVIEWING"
             if not evidence.get("findings") and not approved:
                 raise HTTPException(status_code=422, detail="A rejected review must include actionable findings.")
         elif body.action == "submit_implementation":
