@@ -26,6 +26,7 @@ export default function PaperTradingPage() {
   const [timeframe,setTimeframe] = useState('1h');
   const [horizon,setHorizon] = useState('1h');
   const [busy,setBusy] = useState(false);
+  const [autoMonitor,setAutoMonitor] = useState(false);
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
@@ -44,7 +45,8 @@ export default function PaperTradingPage() {
 
   useEffect(()=>{ void load(); },[load]);
 
-  async function evaluate() {
+  const evaluate = useCallback(async () => {
+    if (busy) return;
     setBusy(true); setError(''); setNotice('Fetching verified chart candles and evaluating the latest completed bar…');
     try {
       const frames = ['5m','15m','1h','4h','1d'];
@@ -64,11 +66,18 @@ export default function PaperTradingPage() {
       setState(data.paper || null);
       const decision = data.signal?.decision || 'WAIT';
       const votes = data.mtf_votes ? ' · MTF: '+Object.entries(data.mtf_votes).map(([tf,vote])=>tf+' '+vote).join(', ') : '';
+      const reason = typeof data.signal?.reason === 'string' ? ' · '+data.signal.reason : '';
       setNotice(data.idempotent_replay ? 'This candle was already evaluated; no duplicate signal or trade was created.' :
-        decision + votes + (data.position_opened ? ' · simulated position opened.' : ' · no new position opened.'));
+        decision + votes + (data.position_opened ? ' · simulated position opened.' : ' · no new position opened.') + reason);
     } catch(e) { setError(e instanceof Error ? e.message : 'Paper evaluation failed.'); setNotice(''); }
     finally { setBusy(false); }
-  }
+  },[symbol,timeframe,horizon,busy]);
+
+  useEffect(() => {
+    if (!autoMonitor) return;
+    const timer = window.setInterval(() => { void evaluate(); }, 60_000);
+    return () => window.clearInterval(timer);
+  },[autoMonitor,evaluate]);
 
   return <main className="min-h-screen bg-slate-950 text-slate-100">
     <nav className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5">
@@ -90,7 +99,7 @@ export default function PaperTradingPage() {
         <label className="text-xs text-slate-400">CRYPTO SYMBOL<input value={symbol} onChange={e=>setSymbol(e.target.value.toUpperCase())} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"/></label>
         <label className="text-xs text-slate-400">TIMEFRAME<select value={timeframe} onChange={e=>setTimeframe(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">{['5m','15m','1h','4h','1d'].map(x=><option key={x}>{x}</option>)}</select></label>
         <label className="text-xs text-slate-400">MODEL HORIZON<select value={horizon} onChange={e=>setHorizon(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">{['15m','1h','4h','24h'].map(x=><option key={x}>{x}</option>)}</select></label>
-        <div className="flex items-end gap-2"><button onClick={evaluate} disabled={busy || !symbol.trim()} className="flex-1 rounded-lg bg-cyan-400 px-4 py-2 text-sm font-bold text-slate-950 disabled:opacity-50">{busy?'Evaluating…':'Evaluate latest candle'}</button><button onClick={()=>void load()} disabled={loading} className="rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50">Refresh</button></div>
+        <div className="flex flex-wrap items-end gap-2"><button onClick={()=>void evaluate()} disabled={busy || !symbol.trim()} className="flex-1 rounded-lg bg-cyan-400 px-4 py-2 text-sm font-bold text-slate-950 disabled:opacity-50">{busy?'Evaluating…':'Evaluate latest candle'}</button><button onClick={()=>setAutoMonitor(value=>!value)} className={'rounded-lg border px-3 py-2 text-sm '+(autoMonitor?'border-emerald-500 text-emerald-300':'border-slate-700 text-slate-300')}>Auto monitor: {autoMonitor?'ON':'OFF'}</button><button onClick={()=>void load()} disabled={loading} className="rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50">Refresh</button></div>
       </section>
       {notice && <p role="status" className="text-sm text-cyan-300">{notice}</p>}
       {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
