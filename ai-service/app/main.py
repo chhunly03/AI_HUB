@@ -299,6 +299,7 @@ def training_models():
 
 class PaperTradingEvaluateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    account_id: str = Field(min_length=1, max_length=128)
     symbol: str = Field(min_length=3, max_length=30)
     timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"]
     horizon: Literal["15m", "1h", "4h", "24h"]
@@ -309,9 +310,9 @@ class PaperTradingEvaluateRequest(BaseModel):
 
 
 @app.get("/v1/paper-trading")
-def paper_trading_state(limit: int = Query(default=100, ge=1, le=500)):
+def paper_trading_state(account_id: str = Query(min_length=1, max_length=128), limit: int = Query(default=100, ge=1, le=500)):
     from app.training.paper_trading import get_paper_state
-    return get_paper_state(limit=limit)
+    return get_paper_state(account_id, limit=limit)
 
 
 @app.post("/v1/paper-trading/evaluate")
@@ -327,7 +328,7 @@ def paper_trading_evaluate(request: PaperTradingEvaluateRequest):
     try:
         return evaluate_paper_signal(
             completed, request.symbol, request.timeframe, request.horizon,
-            risk_per_trade_pct=request.risk_per_trade_pct,
+            account_id=request.account_id, risk_per_trade_pct=request.risk_per_trade_pct,
             fee_bps=request.fee_bps, slippage_bps=request.slippage_bps,
         )
     except (ValueError, TypeError) as exc:
