@@ -152,6 +152,74 @@ export async function generateWithFallback(input: string, instructions: string, 
   }
   throw new AIProvidersUnavailableError(`All configured AI providers are unavailable. No analysis was generated. Last provider error: ${lastMessage.slice(0, 220)}`);
 }
+export async function generateGeminiContentWithFallback(contents: unknown, maxOutputTokens = 4096, preferredModel?: string) {
+  if (!process.env.GEMINI_API_KEY) throw new AIProvidersUnavailableError('Gemini is not configured for this document format.');
+  const models = [...new Set([
+    preferredModel || process.env.GEMINI_DOCUMENT_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+    ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash').split(',')
+  ].map(model => model.trim().replace(/^models\\//, '')).filter(Boolean))];
+  const retries = Math.min(4, Math.max(0, Math.floor(numberEnv('AI_PROVIDER_MAX_RETRIES', DEFAULT_RETRIES))));
+  const timeoutMs = Math.min(60000, Math.max(1000, numberEnv('AI_PROVIDER_TIMEOUT_MS', 30000)));
+  let lastMessage = 'Gemini document models are unavailable.';
+  for (const model of models) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const started = Date.now();
+      state.gemini.requests++;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY! },
+          body: JSON.stringify({ contents, generationConfig: { maxOutputTokens } }),
+          cache: 'no-store',
+          signal: controller.signal
+        });
+        const data = await response.json().catch(() => ({}));
+        const latencyMs = Date.now() - started;
+        state.gemini.totalLatencyMs += latencyMs;
+        const message = String(data?.error?.message || '');
+        if (!response.ok) {
+          state.gemini.failures++;
+          state.gemini.lastFailureAt = new Date().toISOString();
+          state.gemini.lastError = `HTTP ${response.status}: ${message.slice(0, 160)}`;
+          console.error('[ai-provider] gemini_document_failure', { model, status: response.status, attempt: attempt + 1, latencyMs, message: message.slice(0, 160) });
+          lastMessage = message || `Gemini returned HTTP ${response.status}`;
+          if (retryable(response.status, message) && attempt < retries) {
+            await sleep(Math.min(8000, numberEnv('AI_PROVIDER_BACKOFF_BASE_MS', 500) * (2 ** attempt)) + Math.floor(Math.random() * 200));
+            continue;
+          }
+          break;
+        }
+        const text = (data?.candidates?.[0]?.content?.parts || []).map((part: any) => part?.text || '').join('\\n').trim();
+        if (!text) { lastMessage = 'Gemini returned no document text.'; state.gemini.failures++; break; }
+        const usage = { inputTokens: Number(data?.usageMetadata?.promptTokenCount) || 0, outputTokens: Number(data?.usageMetadata?.candidatesTokenCount) || 0 };
+        state.gemini.successes++;
+        state.gemini.inputTokens += usage.inputTokens;
+        state.gemini.outputTokens += usage.outputTokens;
+        console.info('[ai-provider] gemini_document_success', { model, latencyMs, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, estimatedCostUsd: estimateCost('gemini', usage) });
+        return { text, data, model, latencyMs, usage, estimatedCostUsd: estimateCost('gemini', usage) };
+      } catch (error) {
+        const latencyMs = Date.now() - started;
+        state.gemini.totalLatencyMs += latencyMs;
+        state.gemini.failures++;
+        state.gemini.lastFailureAt = new Date().toISOString();
+        lastMessage = error instanceof Error ? error.message : 'Gemini document request failed.';
+        state.gemini.lastError = lastMessage.slice(0, 160);
+        console.error('[ai-provider] gemini_document_exception', { model, attempt: attempt + 1, latencyMs, message: lastMessage.slice(0, 160) });
+        if (attempt < retries) {
+          await sleep(Math.min(8000, numberEnv('AI_PROVIDER_BACKOFF_BASE_MS', 500) * (2 ** attempt)) + Math.floor(Math.random() * 200));
+          continue;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    console.warn('[ai-provider] gemini_document_model_fallback', { failedModel: model, nextModel: models[models.indexOf(model) + 1] || null });
+  }
+  throw new AIProvidersUnavailableError(`Document analysis is unavailable. No analysis was generated. Last Gemini error: ${lastMessage.slice(0, 200)}`);
+}
+
 export function getAIProviderHealth() {
   const configured = configuredProviders();
   return {
