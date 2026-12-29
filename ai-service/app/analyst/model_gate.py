@@ -30,10 +30,11 @@ def apply_approved_model_gate(
 
     predictions: list[dict[str, Any]] = []
     blocked: list[str] = []
+    insufficient = len(raw_candles) < 50
     for horizon, horizon_seconds in HORIZONS.items():
         if horizon_seconds < duration:
             continue
-        if len(raw_candles) < 50:
+        if insufficient:
             predictions.append({
                 "status": "INSUFFICIENT_CANDLES", "horizon": horizon,
                 "bias": "wait", "reason": "At least 50 completed selected-timeframe candles are required.",
@@ -47,11 +48,13 @@ def apply_approved_model_gate(
     usable = [p for p in predictions if p.get("status") == "PREDICTED"]
     heuristic_decision = result["decision"]
     model_sides = {p.get("bias") for p in usable}
-    model_ids = [p["model_id"] for p in usable if p.get("model_id")]
+    model_ids = list(dict.fromkeys(p["model_id"] for p in usable if p.get("model_id")))
 
     final_decision = "WAIT"
     reason = "No approved compatible model produced a directional prediction."
-    if blocked:
+    if insufficient:
+        reason = "At least 50 completed selected-timeframe candles are required for approved-model inference."
+    elif blocked:
         reason = "Approved model validation failed: " + "; ".join(blocked)
     elif usable and len(model_sides) == 1 and "wait" not in model_sides:
         model_side = next(iter(model_sides))
@@ -68,7 +71,8 @@ def apply_approved_model_gate(
     result["decision"] = final_decision
     result["model_analysis"] = {
         "status": "CONFIRMED" if final_decision != "WAIT" else (
-            "BLOCKED" if blocked else "NO_DIRECTIONAL_CONSENSUS" if usable else "NO_APPROVED_MODEL"
+            "INSUFFICIENT_CANDLES" if insufficient else "BLOCKED" if blocked
+            else "NO_DIRECTIONAL_CONSENSUS" if usable else "NO_APPROVED_MODEL"
         ),
         "predictions": predictions,
         "model_ids": model_ids,
