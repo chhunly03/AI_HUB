@@ -30,6 +30,8 @@ jobs:
         run: npm install
       - name: Check TypeScript
         run: npm run typecheck
+      - name: Test AI provider retries and fallback
+        run: npm run test:unit
       - name: Build Next.js app
         run: npm run build
 
