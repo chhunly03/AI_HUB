@@ -15,11 +15,11 @@ test('homepage loads without requiring sign-in', async ({ page }) => {
 test('every AI tool can be selected', async ({ page }) => {
   await page.goto('/');
   for (const name of ['AI Chat', 'AI Writer', 'Email Generator', 'Text Summarizer', 'Translator', 'Business Name Ideas', 'Social Media Assistant', 'Code Assistant', 'Grammar & Rewrite', 'Study Tutor', 'Business Planner']) {
-    const tool = page.getByRole('button', { name: new RegExp('^' + name, 'i') });
+    const tool = page.locator('button.tool').filter({ hasText: name }).first();
     await tool.click();
     await expect(tool).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#prompt')).toBeVisible();
-    await expect(page.getByText('Selected tool:').locator('..')).toContainText(name);
+    await expect(page.locator('.chosen')).toContainText(name);
   }
 });
 
