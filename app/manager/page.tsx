@@ -21,6 +21,9 @@ export default function ManagerPage() {
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [expanded,setExpanded] = useState('');
+  const [apiResults,setApiResults] = useState<{name:string;expected:number;actual:number;passed:boolean;detail:string}[]>([]);
+  const [apiTesting,setApiTesting] = useState(false);
+
 
   const load = useCallback(async () => {
     try {
@@ -33,6 +36,38 @@ export default function ManagerPage() {
     finally { setLoading(false); }
   },[]);
   useEffect(() => { void load(); },[load]);
+
+  async function runApiTests() {
+    setApiTesting(true); setApiResults([]);
+    const results: {name:string;expected:number;actual:number;passed:boolean;detail:string}[] = [];
+    const record = (name:string, expected:number, actual:number, detail:string) => results.push({name,expected,actual,passed:expected===actual,detail});
+    try {
+      const listResponse = await fetch('/api/manager/tasks',{cache:'no-store'});
+      const listData = await listResponse.json().catch(()=>({}));
+      record('GET task list',200,listResponse.status,Array.isArray(listData.tasks)?`${listData.tasks.length} task(s) returned`:listData.error||'Response received');
+      const invalidResponse = await fetch('/api/manager/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'x',description:'invalid test'})});
+      const invalidData = await invalidResponse.json().catch(()=>({}));
+      record('POST invalid task',400,invalidResponse.status,invalidData.error||'Validation response received');
+      const createResponse = await fetch('/api/manager/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:`API smoke test ${new Date().toISOString()}`,description:'Temporary task created by the Manager API test panel.',priority:'low',acceptance_criteria:['API endpoint responds correctly']})});
+      const createData = await createResponse.json().catch(()=>({}));
+      record('POST valid task',201,createResponse.status,createData.task?.id?`Created test task ${createData.task.id}`:createData.error||'Response received');
+      if (createResponse.status===201 && createData.task?.id) {
+        const detailResponse = await fetch(`/api/manager/tasks/${encodeURIComponent(createData.task.id)}`,{cache:'no-store'});
+        const detailData = await detailResponse.json().catch(()=>({}));
+        record('GET own task',200,detailResponse.status,detailData.task?.id||detailData.error||'Response received');
+      } else {
+        record('GET own task',200,0,'Skipped because valid task creation did not succeed');
+      }
+      const missingResponse = await fetch('/api/manager/tasks/00000000-0000-4000-8000-000000000000',{cache:'no-store'});
+      const missingData = await missingResponse.json().catch(()=>({}));
+      record('GET inaccessible task',404,missingResponse.status,missingData.error||'Response received');
+    } catch(e) {
+      results.push({name:'API test runner',expected:200,actual:0,passed:false,detail:e instanceof Error?e.message:'Network error'});
+    } finally {
+      setApiResults(results); setApiTesting(false);
+      await load();
+    }
+  }
 
   async function createTask(event: FormEvent) {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
@@ -61,6 +96,20 @@ export default function ManagerPage() {
         <button disabled={saving}>{saving?'Assigning task…':'Assign to Main AI Manager →'}</button>
       </form>
       {error&&<p className="manager-error" role="alert">{error}</p>}{notice&&<p className="manager-notice" role="status">{notice}</p>}
+    </section>
+    <section className="manager-panel">
+      <div className="manager-section-head"><div><h2>API endpoint tests</h2><p>Run authenticated smoke tests against the five Manager endpoints listed below.</p></div><button className="manager-refresh" onClick={()=>void runApiTests()} disabled={apiTesting}>{apiTesting?'Running…':'Run all tests'}</button></div>
+      <div className="manager-api-grid">
+        {[
+          ['GET','/api/manager/tasks','200 · list your tasks'],
+          ['POST','/api/manager/tasks','201 · create a valid task'],
+          ['POST','/api/manager/tasks','400 · reject an invalid task'],
+          ['GET','/api/manager/tasks/{taskId}','200 · read your own task'],
+          ['GET','/api/manager/tasks/{taskId}','404 · reject an inaccessible task']
+        ].map(([method,path,expected])=><div className="manager-api-row" key={method+path+expected}><span className={method==='POST'?'manager-method post':'manager-method'}>{method}</span><code>{path}</code><small>{expected}</small></div>)}
+      </div>
+      <p className="manager-api-hint">The valid-task test creates a clearly named, low-priority smoke-test task in your queue. The inaccessible-task test uses a non-existent ID. Sign in before running tests.</p>
+      {apiResults.length>0&&<div className="manager-api-results" aria-live="polite"><div className="manager-api-result-head"><b>Test results</b><span>{apiResults.filter(r=>r.passed).length}/{apiResults.length} passed</span></div>{apiResults.map((result,i)=><div className="manager-api-result" key={result.name}><span className={result.passed?'api-pass':'api-fail'}>{result.passed?'PASS':'FAIL'}</span><div><b>{result.name}</b><small>Expected HTTP {result.expected} · Received {result.actual||'No response'}</small><p>{result.detail}</p></div></div>)}</div>}
     </section>
     <section className="manager-panel"><div className="manager-section-head"><div><h2>Task queue</h2><p>{tasks.length} task{tasks.length===1?'':'s'} · newest first</p></div><button className="manager-refresh" onClick={()=>void load()}>Refresh</button></div>
       {tasks.length===0?<div className="manager-empty">No tasks yet. Assign your first task above.</div>:<div className="manager-task-list">{tasks.map(task=><article className="manager-task" key={task.id}>
