@@ -11,6 +11,7 @@ type ForecastItem = { horizon: string; status: string; bias?: string; reference_
 type ForecastPathPoint = { step: number; time: number; predicted_mid: number; lower: number; upper: number; validation_samples: number };
 type ForecastPayload = { status?: string; error?: string; forecast_path?: ForecastPathPoint[]; path_note?: string; forecasts?: ForecastItem[]; model_version?: string; data_as_of?: number; candle_count?: number; model_drift_detected?: boolean; historical_evaluations?: number; forecast_accuracy_note?: string; message?: string };
 type Drawing = { id: string; price: number; label: string; color: string };
+type AnalystResult = { decision: 'BULLISH' | 'BEARISH' | 'WAIT'; score_points: Record<string, number>; score_disclaimer: string; analysis_at: string; data_as_of: string; primary_indicators: { trend: string; momentum: string; rsi_14: number; ema_9: number; ema_21: number; atr_14: number; volume_ratio: number | null; structure: string; latest_close: number; latest_candle_time: number }; zone_analysis?: any; zone_confluence: boolean; setup?: { reference_entry: number; stop_loss: number; take_profit_1: number; take_profit_2: number; risk_reward_tp1: number; risk_reward_tp2: number; note: string } | null; evidence: string[]; risk_notice: string };
 type Stats = { price: number; change: number; high: number; low: number; volume: number; rsi: number | null; ema20: number | null; ema50: number | null; trend: 'Bullish' | 'Bearish' | 'Sideways'; atr: number };
 
 async function readApiPayload(response: Response): Promise<ApiPayload> {
@@ -63,6 +64,9 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [zoneError, setZoneError] = useState('');
   const [zones, setZones] = useState<Zone[]>([]);
   const [zoneAnalysis, setZoneAnalysis] = useState<any>(null);
+  const [analystResult, setAnalystResult] = useState<AnalystResult | null>(null);
+  const [analystLoading, setAnalystLoading] = useState(false);
+  const [analystError, setAnalystError] = useState('');
   const [zoneAnalysisAt, setZoneAnalysisAt] = useState('');
   const forecastData = forecast;
   const [selectedZone, setSelectedZone] = useState<Zone | null>(null);
@@ -517,6 +521,12 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         if (zoneAnalysis.previous_week) { addPriceLine(zoneAnalysis.previous_week.high, 'PWH', '#a78bfa', 2); addPriceLine(zoneAnalysis.previous_week.low, 'PWL', '#a78bfa', 2); }
         if (zoneAnalysis.dealing_range?.equilibrium) addPriceLine(zoneAnalysis.dealing_range.equilibrium, 'EQUILIBRIUM', '#94a3b8', 3);
       }
+      if (analystResult?.setup) {
+        addPriceLine(analystResult.setup.reference_entry, 'AI ANALYST ENTRY', '#36c9bd', 0);
+        addPriceLine(analystResult.setup.stop_loss, 'AI ANALYST STOP', '#ef5265', 0);
+        addPriceLine(analystResult.setup.take_profit_1, 'AI ANALYST TP1', '#31c48d', 0);
+        addPriceLine(analystResult.setup.take_profit_2, 'AI ANALYST TP2', '#22c55e', 2);
+      }
       zones.slice(0, 30).forEach(zone => {
         const color = zoneColor(zone.kind);
         addPriceLine(zone.lower, zone.kind.replaceAll('_',' ').toUpperCase()+' L', color, 2);
@@ -535,7 +545,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       }
     }
     drawings.forEach(drawing => addPriceLine(drawing.price, drawing.label, drawing.color, 0));
-  }, [candles, zones, zoneAnalysis, setup, showFib, showAiOverlays, showTechnicalIndicators, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, forecastData]);
+  }, [candles, zones, zoneAnalysis, analystResult, setup, showFib, showAiOverlays, showTechnicalIndicators, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, forecastData]);
 
   useEffect(() => {
     const selectedMarket = analyzerMarket(market, symbol);
@@ -560,6 +570,37 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   }, [market, symbol, timeframe]);
 
 
+
+  useEffect(() => {
+    if (!['5m', '15m', '1h', '4h', '1d'].includes(timeframe) || !symbol.trim()) {
+      setAnalystResult(null);
+      setAnalystError('Select 5m, 15m, 1h, 4h or 1D to run the multi-timeframe AI Analyst.');
+      setAnalystLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    let firstLoad = true;
+    const analyze = async () => {
+      if (firstLoad) setAnalystLoading(true);
+      try {
+        const response = await fetch('/api/trading/ai-analyst', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ market, symbol, timeframe }), cache: 'no-store', signal: controller.signal
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Multi-timeframe AI analysis is unavailable.');
+        if (!controller.signal.aborted) { setAnalystResult(data as AnalystResult); setAnalystError(''); }
+      } catch (error) {
+        if (!controller.signal.aborted) setAnalystError(error instanceof Error ? error.message : 'AI Analyst request failed.');
+      } finally {
+        firstLoad = false;
+        if (!controller.signal.aborted) setAnalystLoading(false);
+      }
+    };
+    void analyze();
+    const refresh = window.setInterval(() => { if (!controller.signal.aborted) void analyze(); }, timeframe === '5m' ? 60_000 : 3 * 60_000);
+    return () => { window.clearInterval(refresh); controller.abort(); };
+  }, [market, symbol, timeframe]);
 
   const signalForLatestClosedCandle = useMemo(() => {
     if (candles.length < 3) return null;
@@ -710,6 +751,22 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       <span><strong>{signalToast.title}</strong><small>{signalToast.detail}</small></span>
       <button type="button" onClick={() => setSignalToast(null)} aria-label="Dismiss alert">×</button>
     </div>}
+    <div className="professional-zone-panel professional-ai-analyst-panel">
+      <div className="professional-zone-heading"><div><p className="eyebrow">✦ MULTI-TIMEFRAME INTELLIGENCE</p><strong>AI Analyst · {timeframe.toUpperCase()}</strong></div><small>{analystLoading ? 'ANALYZING' : analystResult?.decision || 'WAITING'}</small></div>
+      {analystError && <p className="trading-chart-state warning">{analystError}</p>}
+      {analystResult && <>
+        <div className="trading-ai-setup-title"><span>MARKET DECISION</span><strong className={analystResult.decision === 'BULLISH' ? 'buy' : analystResult.decision === 'BEARISH' ? 'sell' : 'wait'}>{analystResult.decision}</strong></div>
+        <p>{analystResult.evidence.length ? analystResult.evidence.join(' · ') : 'No sufficient confluence was found.'}</p>
+        <div className="professional-forecast-grid">
+          {Object.entries(analystResult.score_points).map(([side, points]) => <div className="professional-forecast-item" key={side}><small>{side} score</small><strong>{points} / 100</strong><span>Heuristic points · not a probability</span></div>)}
+          <div className="professional-forecast-item"><small>Trend / Momentum</small><strong>{analystResult.primary_indicators.trend} / {analystResult.primary_indicators.momentum}</strong><span>RSI {analystResult.primary_indicators.rsi_14.toFixed(1)} · Volume {analystResult.primary_indicators.volume_ratio === null ? 'n/a' : analystResult.primary_indicators.volume_ratio.toFixed(2) + 'x'}</span></div>
+          <div className="professional-forecast-item"><small>Market structure</small><strong>{analystResult.primary_indicators.structure.replaceAll('_', ' ')}</strong><span>Data as of {new Date(analystResult.data_as_of).toLocaleString('en-GB', { timeZone: 'Asia/Phnom_Penh', hour12: false })} Cambodia time</span></div>
+        </div>
+        {analystResult.setup && <div className="trading-ai-setup-levels"><span>ENTRY <b>{priceLabel(analystResult.setup.reference_entry)}</b></span><span>STOP <b className="sell">{priceLabel(analystResult.setup.stop_loss)}</b></span><span>TP1 <b className="buy">{priceLabel(analystResult.setup.take_profit_1)}</b></span><span>TP2 <b className="buy">{priceLabel(analystResult.setup.take_profit_2)}</b></span></div>}
+        <small className="professional-forecast-footnote">{analystResult.score_disclaimer} {analystResult.risk_notice}</small>
+      </>}
+      {!analystResult && !analystLoading && !analystError && <p className="professional-zone-empty">Waiting for validated candle data from all five timeframes.</p>}
+    </div>
     <div className="professional-prediction-card">
       <div className="professional-prediction-heading"><span>✦ AI MARKET OUTLOOK</span><b className="neutral">VALIDATED MODEL ONLY</b></div>
       <small>The old local EMA/RSI heuristic projection has been removed. See Predictive Market Intelligence below for independently validated forecast horizons. No connected synthetic price path is displayed.</small>
