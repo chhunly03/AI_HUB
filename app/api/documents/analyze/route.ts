@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { inflateRawSync } from 'node:zlib';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
+import { generateGeminiContentWithFallback, AIProvidersUnavailableError } from '@/lib/ai-provider';
 import { refundCredit, reserveCreditForCurrentUser, type CreditReservation } from '@/lib/server-credits';
 
 export const runtime = 'nodejs';
@@ -64,8 +65,6 @@ export async function POST(request: Request) {
     if (!supported.includes(extension)) return NextResponse.json({ error: 'Supported formats: PDF, Word (.docx), TXT, Markdown and CSV.' }, { status: 400 });
     if (extension === 'pdf' && file.type !== 'application/pdf') return NextResponse.json({ error: 'The selected PDF file has an invalid content type.' }, { status: 400 });
     if (extension === 'docx' && file.type && !['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/octet-stream'].includes(file.type)) return NextResponse.json({ error: 'The selected Word file has an invalid content type.' }, { status: 400 });
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return NextResponse.json({ error: 'Document analysis is not configured.' }, { status: 503 });
 
     try {
       reservation = await reserveCreditForCurrentUser();
@@ -75,7 +74,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: issue }, { status });
     }
     const bytes = Buffer.from(await file.arrayBuffer());
-    const model = process.env.GEMINI_DOCUMENT_MODEL || 'gemini-3.1-flash-lite';
     const instruction = `Analyze the attached document. Answer the user's request accurately, cite page numbers when possible, distinguish facts from inference, and say when information is not present. Document name: ${file.name}. User request: ${question}`;
     let parts: any[];
     if (extension === 'pdf') {
@@ -86,35 +84,20 @@ export async function POST(request: Request) {
         await refundCredit(reservation); reservation = null;
         return NextResponse.json({ error: 'This document appears to be empty or contains no readable text.' }, { status: 400 });
       }
-      if (text.length > 100000) text = text.slice(0, 100000) + '\n[Document text truncated at 100,000 characters]';
-      parts = [{ text: `${instruction}\n\n--- DOCUMENT CONTENT ---\n${text}\n--- END DOCUMENT ---` }];
+      if (text.length > 100000) text = text.slice(0, 100000) + '\\n[Document text truncated at 100,000 characters]';
+      parts = [{ text: `${instruction}\\n\\n--- DOCUMENT CONTENT ---\\n${text}\\n--- END DOCUMENT ---` }];
     }
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({ contents: [{ parts }], generationConfig: { maxOutputTokens: 4096 } }),
-      signal: AbortSignal.timeout(75000),
-      cache: 'no-store'
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      await refundCredit(reservation); reservation = null;
-      console.error('Gemini document analysis failed:', response.status, data);
-      return NextResponse.json({ error: data?.error?.message || 'The document could not be analyzed.' }, { status: response.status >= 500 ? 503 : response.status });
-    }
-    const result = (data?.candidates?.[0]?.content?.parts || []).map((part: any) => part?.text || '').join('\n').trim();
-    if (!result) {
-      await refundCredit(reservation); reservation = null;
-      return NextResponse.json({ error: 'The model returned no document analysis. Your credit was refunded.' }, { status: 502 });
-    }
+    const aiResult = await generateGeminiContentWithFallback([{ parts }], 4096, process.env.GEMINI_DOCUMENT_MODEL);
+    const result = aiResult.text;
     await saveGenerationForCurrentUser('document', `${file.name} — ${question}`, result);
-    return NextResponse.json({ result, fileName: file.name, credits: null });
+    return NextResponse.json({ result, fileName: file.name, credits: null, aiProvider: { provider: 'gemini', model: aiResult.model, latencyMs: aiResult.latencyMs, usage: aiResult.usage, estimatedCostUsd: aiResult.estimatedCostUsd } });
   } catch (error) {
     await refundCredit(reservation);
     console.error('Document analysis route error:', error);
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     const invalidWord = error instanceof Error && (error.message.startsWith('Could not read the Word') || error.message.startsWith('The Word document'));
-    const message = invalidWord ? error.message : timedOut ? 'Document analysis took too long.' : 'Could not analyze this document. Please try again.';
-    return NextResponse.json({ error: message }, { status: invalidWord ? 400 : timedOut ? 504 : 500 });
+    const unavailable = error instanceof AIProvidersUnavailableError;
+    const message = invalidWord ? error.message : unavailable ? error.message : timedOut ? 'Document analysis took too long.' : 'Could not analyze this document. Please try again.';
+    return NextResponse.json({ error: message }, { status: invalidWord ? 400 : unavailable ? 503 : timedOut ? 504 : 500 });
   }
 }
