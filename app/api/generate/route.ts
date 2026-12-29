@@ -75,7 +75,7 @@ export async function POST(req: Request) {
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     const unavailable = error instanceof AIProvidersUnavailableError;
     return NextResponse.json(
-      { error: unavailable ? error.message : timedOut ? 'The AI provider took too long to respond.' : 'Something went wrong. Please try again.' },
+      { error: unavailable && error instanceof Error ? error.message : timedOut ? 'The AI provider took too long to respond.' : 'Something went wrong. Please try again.' },
       { status: unavailable ? 503 : timedOut ? 504 : 500 }
     );
   }
