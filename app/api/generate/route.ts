@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { generateWithFallback, AIProvidersUnavailableError } from '@/lib/ai-provider';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
 import { refundCredit, reserveCreditForCurrentUser, type CreditReservation } from '@/lib/server-credits';
 
@@ -52,10 +53,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Please keep your input under 12,000 characters.' }, { status: 400 });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: 'AI generation is temporarily unavailable. Please try again later.' }, { status: 503 });
-    }
 
     // Registered accounts reserve one monthly credit atomically before contacting Gemini.
     // Guests retain the existing account-free generation path.
@@ -68,68 +65,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: issue, creditsRemaining: remaining }, { status });
     }
 
-    const normalizeModel = (value: string) => value.trim().startsWith('models/') ? value.trim().slice(7) : value.trim();
-    const primaryModel = normalizeModel(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite');
-    const fallbackModels = (process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash')
-      .split(',')
-      .map(normalizeModel)
-      .filter(Boolean);
-    const models = [...new Set([primaryModel, ...fallbackModels])];
-    let response: Response | null = null;
-    let data: any = null;
-    let lastProviderError = '';
-
-    for (const model of models) {
-      try {
-        response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({
-            model,
-            input,
-            system_instruction: prompts[tool],
-            generation_config: { max_output_tokens: 2048 },
-            store: false
-          }),
-          signal: AbortSignal.timeout(45000),
-          cache: 'no-store'
-        });
-        data = await response.json();
-      } catch (providerError) {
-        console.error(`Gemini request failed for ${model}:`, providerError);
-        lastProviderError = 'The AI provider did not respond. Please try again shortly.';
-        continue;
-      }
-
-      if (response.ok) break;
-
-      const status = response.status;
-      const message = data?.error?.message || '';
-      console.error(`Gemini Interactions API error (${model}):`, data);
-
-      // Capacity spikes and temporary provider errors can be recovered by trying
-      // another configured Gemini model. Authentication and request errors stop here.
-      if (status === 429 || status === 503 || status >= 500) {
-        lastProviderError = message || 'Gemini is temporarily busy. Please try again shortly.';
-        continue;
-      }
-
-      await refundCredit(reservation);
-      reservation = null;
-      return NextResponse.json({
-        error: message || 'The AI provider could not complete your request. Please try again.'
-      }, { status });
-    }
-
-    if (!response?.ok) {
-      await refundCredit(reservation);
-      reservation = null;
-      return NextResponse.json({
-        error: lastProviderError || 'AI is busy right now. Please try again in a moment.'
-      }, { status: 503 });
-    }
-
-    let result = typeof data?.output_text === 'string' ? data.output_text.trim() : '';
+    const aiResult = await generateWithFallback(input, prompts[tool], 2048);
+    let result = aiResult.text;
     if (!result) {
       const chunks: string[] = [];
       for (const step of data?.steps ?? []) {
@@ -152,9 +89,10 @@ export async function POST(req: Request) {
     await refundCredit(reservation);
     console.error('Generate route error:', error);
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    const unavailable = error instanceof AIProvidersUnavailableError;
     return NextResponse.json(
-      { error: timedOut ? 'The AI provider took too long to respond.' : 'Something went wrong. Please try again.' },
-      { status: timedOut ? 504 : 500 }
+      { error: unavailable ? error.message : timedOut ? 'The AI provider took too long to respond.' : 'Something went wrong. Please try again.' },
+      { status: unavailable ? 503 : timedOut ? 504 : 500 }
     );
   }
 }
