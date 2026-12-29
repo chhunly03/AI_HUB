@@ -108,7 +108,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'The model returned no document analysis. Your credit was refunded.' }, { status: 502 });
     }
     await saveGenerationForCurrentUser('document', `${file.name} — ${question}`, result);
-    return NextResponse.json({ result, fileName: file.name, credits: reservation ? { remaining: reservation.creditsRemaining, plan: reservation.plan } : null });
+    return NextResponse.json({ result, fileName: file.name, credits: null });
   } catch (error) {
     await refundCredit(reservation);
     console.error('Document analysis route error:', error);
