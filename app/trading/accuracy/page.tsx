@@ -26,6 +26,7 @@ type Performance = {
   }>;
   methodology: { directional_accuracy: string; setup_outcome: string; limitations: string };
   newly_evaluated?: number;
+  candle_count?: number;
   candle_source?: string;
   error?: string;
 };
