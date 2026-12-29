@@ -197,7 +197,7 @@ def advance_task(task_id: str, body: TaskAction, x_orchestration_key: str | None
         evidence = body.evidence
         if body.action == "record_tests":
             passed = evidence.get("passed") is True
-            new = "REVIEWING" if passed else "FIXING"
+            new = "REVIEWING"
             if not evidence.get("playwright") or not evidence.get("postman"):
                 raise HTTPException(status_code=422, detail="Record both Playwright and Postman test evidence.")
             if passed and (evidence["playwright"].get("result") != "passed" or evidence["postman"].get("result") != "passed"):
@@ -237,17 +237,18 @@ def advance_task(task_id: str, body: TaskAction, x_orchestration_key: str | None
             }
         if body.action == "verify_complete":
             test_event = conn.execute(
-                "SELECT evidence FROM orchestration_events WHERE task_id=? AND event_type='RECORD_TESTS' ORDER BY id DESC LIMIT 1",
+                "SELECT id,evidence FROM orchestration_events WHERE task_id=? AND event_type='RECORD_TESTS' ORDER BY id DESC LIMIT 1",
                 (task_id,),
             ).fetchone()
             review_event = conn.execute(
-                "SELECT evidence FROM orchestration_events WHERE task_id=? AND event_type='SUBMIT_REVIEW' ORDER BY id DESC LIMIT 1",
+                "SELECT id,evidence FROM orchestration_events WHERE task_id=? AND event_type='SUBMIT_REVIEW' ORDER BY id DESC LIMIT 1",
                 (task_id,),
             ).fetchone()
             if not test_event or json.loads(test_event["evidence"]).get("passed") is not True:
                 raise HTTPException(status_code=409, detail="No passing Playwright and Postman test record exists for the latest test cycle.")
-            if not review_event or json.loads(review_event["evidence"]).get("approved") is not True:
-                raise HTTPException(status_code=409, detail="No independent approved review record exists.")
+            if (not review_event or json.loads(review_event["evidence"]).get("approved") is not True
+                    or review_event["id"] < test_event["id"]):
+                raise HTTPException(status_code=409, detail="An independent approved review after the latest passing test cycle is required.")
         _event(conn, task_id, body.actor_id, body.action.upper(), row["status"], new, body.message, evidence)
         if new == "COMPLETED":
             conn.execute("UPDATE orchestration_tasks SET final_report=? WHERE id=?",
