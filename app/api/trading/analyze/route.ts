@@ -8,6 +8,11 @@ type ChatTurn = { role: 'user' | 'assistant'; content: string };
 type Quote = { symbol: string; name?: string; price: number; currency: string; changePercent?: number; high?: number; low?: number; volume?: number; asOf?: string; source: string };
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 type Setup = { market: Market; symbol: string; timeframe: string; bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
+const timeframeSeconds: Record<string, number> = {
+  '1s': 1, '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800,
+  '1h': 3600, '2h': 7200, '4h': 14400, '6h': 21600, '8h': 28800,
+  '12h': 43200, '1d': 86400, '3d': 259200, '1w': 604800, '1M': 2592000
+};
 
 const systemInstruction = `You are SparkTools AI's conversational global-market analyst. You can discuss crypto, equities from worldwide exchanges, forex, commodities, global indices and ETFs. This is a multi-turn conversation: use the prior conversation supplied in the input, answer follow-up questions in context, remember the user's stated thesis and correct misunderstandings politely.
 
@@ -114,7 +119,15 @@ export async function POST(request: Request) {
       const chartResponse = await fetch(chartUrl, { cache: 'no-store', signal: AbortSignal.timeout(18000) });
       if (chartResponse.ok) {
         const chartData = await chartResponse.json();
-        if (Array.isArray(chartData.candles)) { candles = chartData.candles.slice(-80); candleSource = chartData.source || ''; }
+        if (Array.isArray(chartData.candles)) {
+          const now = Math.floor(Date.now() / 1000);
+          const duration = timeframeSeconds[timeframe] || 3600;
+          candles = chartData.candles
+            .filter((c: Candle) => Number.isFinite(c.time) && c.time + duration <= now)
+            .sort((a: Candle, b: Candle) => a.time - b.time)
+            .slice(-80);
+          candleSource = chartData.source || '';
+        }
       }
     } catch { /* AI can still answer using the quote snapshot, with limits stated. */ }
     const aiService = process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
