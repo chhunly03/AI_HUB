@@ -48,7 +48,7 @@ def test_excludes_unfinished_candles_and_aligns_timeframes():
     one_hour = candles(80, duration=3600)
     fifteen = candles(80, duration=900)
     # Give 15m enough recent candles but make its last candle newer than the 1h cutoff.
-    fifteen = candles(80, start=now_ts - 80 * 900, duration=900)
+    fifteen = candles(80, start=1_700_000_000 + 80 * 3600 - 80 * 900, duration=900)
     result = analyze_market("BTCUSDT", "1h", {"1h": one_hour, "15m": fifteen},
                             datetime.fromtimestamp(now_ts, timezone.utc))
     assert result["data_as_of"]
