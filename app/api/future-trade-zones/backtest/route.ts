@@ -7,7 +7,7 @@ const allowedTimeframes = new Set(['5m', '15m', '1h', '4h', '1d']);
 const timeframeSeconds: Record<string, number> = { '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
 
 export async function POST(request: Request) {
-  const base = process.env.FUTURE_ZONES_AI_URL?.replace(/\\/$/, '');
+  const base = process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
   if (!base) return NextResponse.json({ error: 'Future Trade Zone AI service is not configured.' }, { status: 503 });
   try {
     const body = await request.json();
