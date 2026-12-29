@@ -86,3 +86,15 @@ def test_invalid_risk_is_rejected():
         assert "between 0.1 and 2" in str(exc)
     else:
         raise AssertionError("Expected risk validation")
+
+
+def test_missing_timeframe_confirmation_fails_closed(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAPER_TRADING_DB_PATH", str(tmp_path / "paper.sqlite3"))
+    monkeypatch.setattr(paper, "predict_with_active_model", lambda *a: {
+        "status": "PREDICTED", "bias": "buy", "confidence": 0.72, "model_id": "approved-1"
+    })
+    monkeypatch.setattr(paper, "analyze_zones", fake_zones)
+    result = paper.evaluate_paper_signal(sample_candles(), "BTCUSDT", "1h", "1h", "user-a")
+    assert result["signal"]["decision"] == "WAIT"
+    assert result["position_opened"] is False
+    assert result["paper"]["open_positions"] == []
