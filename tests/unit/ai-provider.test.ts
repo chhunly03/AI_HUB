@@ -66,6 +66,21 @@ describe('AI provider fallback', () => {
     assert.equal(result.text, 'openai fallback response');
   });
 
+  it('falls through to Anthropic when Gemini and OpenAI are unavailable', async () => {
+    process.env.OPENAI_API_KEY = 'test-openai-key';
+    process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
+    process.env.AI_PROVIDER_MAX_RETRIES = '0';
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const target = String(url);
+      if (target.includes('generativelanguage.googleapis.com')) return jsonResponse({ error: { message: 'overloaded' } }, 503);
+      if (target.includes('api.openai.com')) return jsonResponse({ error: { message: 'busy' } }, 503);
+      return jsonResponse({ content: [{ type: 'text', text: 'anthropic recovery' }], usage: { input_tokens: 4, output_tokens: 6 } });
+    }) as typeof fetch;
+    const result = await generateWithFallback('prompt', 'system');
+    assert.equal(result.provider, 'anthropic');
+    assert.equal(result.text, 'anthropic recovery');
+  });
+
   it('falls back after a provider timeout', async () => {
     process.env.OPENAI_API_KEY = 'test-openai-key';
     let calls = 0;
