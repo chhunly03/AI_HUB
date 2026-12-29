@@ -16,6 +16,12 @@ type Analysis = {
   higher_timeframe_bias?: string; market_structure?: { bos?: string | null; choch?: string | null };
   liquidity_levels?: { side: string; price: number }[]; liquidity_sweeps?: { side: string; level: number }[];
   expected_demand_zone?: Zone | null; expected_supply_zone?: Zone | null; score_disclaimer?: string;
+  diagnostics?: {
+    input_candle_count?: number; valid_candle_count?: number; invalid_candle_count?: number;
+    duplicate_timestamp_count?: number; higher_timeframe_candle_count?: number;
+    latest_candle_time?: number | null; zones_detected?: number; zones_by_type?: Record<string, number>;
+    active_zones?: number; invalidated_zones?: number; scenario_rejections?: string[];
+  };
 };
 const markets = [{ value: 'gold', label: 'Gold', symbol: 'XAUUSD' }, { value: 'forex', label: 'Forex', symbol: 'EUR/USD' }, { value: 'crypto', label: 'Crypto', symbol: 'BTCUSDT' }, { value: 'oil', label: 'Oil', symbol: 'WTI' }];
 const frames = ['5m', '15m', '1h', '4h', '1d'];
@@ -53,6 +59,7 @@ export default function FutureTradeZonesPage() {
   const [candles, setCandles] = useState<Candle[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [diagnosticError, setDiagnosticError] = useState<Record<string, unknown> | null>(null);
   const [multiTimeframe, setMultiTimeframe] = useState<MultiTimeframeResult | null>(null);
   const [multiLoading, setMultiLoading] = useState(false);
   const [multiError, setMultiError] = useState('');
@@ -60,11 +67,14 @@ export default function FutureTradeZonesPage() {
   const [backtestLoading, setBacktestLoading] = useState(false);
   const [backtestError, setBacktestError] = useState('');
   const run = useCallback(async () => {
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setDiagnosticError(null);
     try {
       const response = await fetch(`/api/future-trade-zones?market=${encodeURIComponent(market)}&symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}`, { cache: 'no-store' });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Analysis unavailable.');
+      if (!response.ok) {
+        setDiagnosticError(data.diagnostics && typeof data.diagnostics === 'object' ? data.diagnostics : { service: 'request_failed' });
+        throw new Error(data.error || 'Analysis unavailable.');
+      }
       setAnalysis(data);
       const chartResponse = await fetch(`/api/trading/chart?market=${market==='gold'||market==='oil'?'commodities':market}&symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}`, { cache: 'no-store' });
       const chart = await chartResponse.json();
@@ -116,11 +126,13 @@ export default function FutureTradeZonesPage() {
     </section>
     <div className="ftz-warning">Analysis only · No automatic execution · Zone score is a heuristic confluence score, not a probability. Confirm data freshness before using any level.</div>
     {error && <div className="ftz-error">{error}</div>}
+    {diagnosticError && <section className="ftz-card"><div className="ftz-card-head"><h3>Analysis service diagnostics</h3><span className="ftz-pill bear">ACTION REQUIRED</span></div><p>Service: {String(diagnosticError.service || 'unknown').replaceAll('_',' ')}</p><p>Market data: {String(diagnosticError.marketData || 'not verified').replaceAll('_',' ')}</p>{diagnosticError.candleCount != null && <p>Candles received: {String(diagnosticError.candleCount)}</p>}<p>{String(diagnosticError.nextStep || 'Check the API response and service logs.')}</p></section>}
     {multiError && <div className="ftz-error">{multiError}</div>}
     {multiTimeframe && <section className="ftz-card"><div className="ftz-card-head"><h3>Multi-timeframe confirmation</h3><span className={`ftz-pill ${multiTimeframe.decision==='BUY'?'bull':multiTimeframe.decision==='SELL'?'bear':'neutral'}`}>{multiTimeframe.decision}</span></div><p>Directional bias: {multiTimeframe.directional_bias}. {multiTimeframe.reason}</p><div className="ftz-stats">{Object.entries(multiTimeframe.timeframe_votes).map(([tf,vote])=><div key={tf}><b>{vote.toUpperCase()}</b><small>{tf}</small></div>)}</div><p>Higher-timeframe conflict: {multiTimeframe.requirements.higher_timeframe_conflict?'Yes':'No'} · Lower-timeframe conflict: {multiTimeframe.requirements.lower_timeframe_conflict?'Yes':'No'}</p></section>}
     {backtestError && <div className="ftz-error">{backtestError}</div>}
     {backtest && <section className="ftz-card"><div className="ftz-card-head"><h3>Historical strategy backtest</h3><span className="ftz-pill neutral">SIMULATION · NOT LIVE</span></div><div className="ftz-summary"><div><small>TRADES</small><b>{backtest.trades_count}</b></div><div><small>WIN RATE</small><b>{backtest.win_rate_pct}%</b></div><div><small>PROFIT FACTOR</small><b>{backtest.profit_factor ?? '—'}</b></div><div><small>NET RETURN</small><b>{backtest.net_return_pct}%</b></div><div><small>MAX DRAWDOWN</small><b>{backtest.max_drawdown_pct}%</b></div></div><p>Expectancy: {backtest.expectancy_r}R · Risk per trade: {backtest.risk_per_trade_pct}% · Fees: {backtest.fees_bps_per_side} bps/side · Slippage: {backtest.slippage_bps_per_side} bps/side</p><ul>{backtest.assumptions.map((item,i)=><li key={i}>{item}</li>)}</ul><div className="ftz-table-wrap"><table><thead><tr><th>Side</th><th>Entry</th><th>Exit</th><th>Reason</th><th>Net R</th><th>Account return</th></tr></thead><tbody>{backtest.trades.map((trade,i)=><tr key={i}><td>{trade.side.toUpperCase()}</td><td>{money(trade.entry_price)}</td><td>{money(trade.exit_price)}</td><td>{trade.exit_reason}</td><td>{trade.r_multiple_net}</td><td>{trade.account_return_pct}%</td></tr>)}</tbody></table></div></section>}
     {analysis && <><section className="ftz-summary"><div><small>ENGINE STATUS</small><b className={analysis.status==='READY'?'positive':'neutral'}>{analysis.status}</b></div><div><small>LIVE PRICE</small><b>{money(analysis.current_price)}</b></div><div><small>HTF BIAS</small><b>{analysis.higher_timeframe_bias||'—'}</b></div><div><small>BOS / CHoCH</small><b>{analysis.market_structure?.bos||'—'} / {analysis.market_structure?.choch||'—'}</b></div><div><small>ANALYZED AT</small><b>{analysis.analysis_at?new Date(analysis.analysis_at).toLocaleString(): '—'}</b></div></section>
+    <section className="ftz-card"><div className="ftz-card-head"><h3>Market data & detection diagnostics</h3><span>{analysis.diagnostics?.zones_detected ?? zones.length} zones detected</span></div><div className="ftz-summary"><div><small>VALID CANDLES</small><b>{analysis.diagnostics?.valid_candle_count ?? candles.length} / {analysis.diagnostics?.input_candle_count ?? candles.length}</b></div><div><small>INVALID CANDLES</small><b>{analysis.diagnostics?.invalid_candle_count ?? 0}</b></div><div><small>DUPLICATE TIMES</small><b>{analysis.diagnostics?.duplicate_timestamp_count ?? 0}</b></div><div><small>ACTIVE ZONES</small><b>{analysis.diagnostics?.active_zones ?? '—'}</b></div><div><small>INVALIDATED ZONES</small><b>{analysis.diagnostics?.invalidated_zones ?? '—'}</b></div></div><p>Higher-timeframe candles received: {analysis.diagnostics?.higher_timeframe_candle_count ?? 0} · Latest candle: {analysis.diagnostics?.latest_candle_time ? new Date(analysis.diagnostics.latest_candle_time * 1000).toLocaleString() : '—'}</p><p>Zone counts: {Object.entries(analysis.diagnostics?.zones_by_type || {}).map(([kind,count])=>kind.replaceAll('_',' ')+' '+count).join(' · ') || 'No zone types detected.'}</p>{(analysis.diagnostics?.scenario_rejections || []).length > 0 && <><b>Why no trade setup?</b><ul>{analysis.diagnostics?.scenario_rejections?.map((reason,index)=><li key={index}>{reason}</li>)}</ul></>}</section>
     <section className="ftz-chart-card"><div className="ftz-card-head"><h2>{symbol} · {timeframe}</h2><span>{analysis.data_source||'Market data'}</span></div><Chart candles={candles} zones={zones} price={analysis.current_price} bullish={analysis.scenarios?.bullish} bearish={analysis.scenarios?.bearish}/><div className="ftz-legend"><span><i className="red"/>Supply</span><span><i className="green"/>Demand</span><span><i className="purple"/>FVG</span><span><i className="blue"/>Order block</span><span><i className="teal"/>Breaker</span><span><i className="cyan"/>Mitigation</span><span><i className="white"/>Current price</span></div></section>
     <section className="ftz-stats"><div><b>{counts.supply}</b><small>Supply zones</small></div><div><b>{counts.demand}</b><small>Demand zones</small></div><div><b>{counts.fvg}</b><small>FVGs</small></div><div><b>{counts.blocks}</b><small>Order blocks</small></div></section>
     <section className="ftz-grid">{scenarioCard('Bullish scenario',analysis.scenarios?.bullish||null,'bull')}{scenarioCard('Bearish scenario',analysis.scenarios?.bearish||null,'bear')}</section>
