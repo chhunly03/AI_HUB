@@ -12,9 +12,11 @@ from pydantic import BaseModel, Field, ConfigDict
 from app.zones.engine import Candle, analyze_zones
 from app.forecast import generate_forecasts
 from app.analyst.api import router as analyst_router
+from app.analyst.tracking import router as analyst_tracking_router
 
 app = FastAPI(title="SparkTools Future Trade Zone Engine", version="0.1.0")
 app.include_router(analyst_router)
+app.include_router(analyst_tracking_router)
 
 
 @app.on_event("startup")
