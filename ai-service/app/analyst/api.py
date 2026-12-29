@@ -4,6 +4,7 @@ from typing import Literal
 
 from app.zones.engine import Candle
 from app.analyst.intelligence import analyze_market
+from app.analyst.model_gate import apply_approved_model_gate
 from app.analyst.tracking import RecordRequest, record_forecast
 
 router = APIRouter(prefix="/v1/analyst", tags=["AI Analyst"])
@@ -25,9 +26,11 @@ def analyst_analyze(request: AnalystRequest):
             for timeframe, rows in request.candles_by_timeframe.items()
         }
         result = analyze_market(request.symbol, request.timeframe, feeds)
+        result = apply_approved_model_gate(result, feeds)
         # Persist each distinct data cutoff once. Tracking is best-effort so a
         # temporary local-disk issue never turns a valid analysis into an outage.
         try:
+            model_ids = result.get("model_analysis", {}).get("model_ids", [])
             tracking = RecordRequest(
                 symbol=result["symbol"],
                 timeframe=result["timeframe"],
@@ -37,6 +40,7 @@ def analyst_analyze(request: AnalystRequest):
                 reference_price=float(result["primary_indicators"]["latest_close"]),
                 score_points=result["score_points"],
                 setup=result.get("setup"),
+                model_version=",".join(model_ids) if model_ids else "no-approved-model",
             )
             result["forecast_tracking"] = record_forecast(tracking)
         except Exception as tracking_error:
