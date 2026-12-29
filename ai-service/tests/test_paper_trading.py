@@ -63,9 +63,13 @@ def test_stop_wins_when_stop_and_target_are_both_touched_and_no_same_bar_reentry
     next_bar.update({"time": candles[-1]["time"] + 3600, "open": 100.0,
                      "high": 105.0, "low": 97.0, "close": 101.0})
     candles.append(next_bar)
+    mtf_candles = sample_mtf(end_time=next_bar["time"] + 3600, one_hour_count=51)
+    # Paper trading evaluates the aligned 1h feed, not the separate raw list.
+    # Keep the simulated stop/target sweep identical in that selected feed.
+    mtf_candles["1h"][-1] = dict(next_bar)
     result = paper.evaluate_paper_signal(
         candles, "BTCUSDT", "1h", "1h", "user-a",
-        candles_by_timeframe=sample_mtf(end_time=next_bar["time"] + 3600, one_hour_count=51),
+        candles_by_timeframe=mtf_candles,
     )
 
     assert result["position_opened"] is False
