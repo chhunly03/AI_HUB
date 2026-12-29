@@ -130,6 +130,7 @@ def evaluate_paper_signal(
         raise ValueError("Fees and slippage must be between 0 and 100 basis points per side.")
     if len(raw_candles) < 50:
         raise ValueError("At least 50 completed candles are required.")
+    now_ts = int(datetime.now(timezone.utc).timestamp())
     bars = sorted(({
         "time":int(c["time"]), "open":float(c["open"]), "high":float(c["high"]),
         "low":float(c["low"]), "close":float(c["close"]), "volume":float(c.get("volume",0) or 0),
@@ -140,9 +141,67 @@ def evaluate_paper_signal(
         vals = [c[k] for k in ("open","high","low","close","volume")]
         if not all(math.isfinite(v) for v in vals) or min(vals[:4]) <= 0 or vals[4] < 0 or c["high"] < max(c["open"],c["close"],c["low"]) or c["low"] > min(c["open"],c["close"],c["high"]):
             raise ValueError("Paper-trading candles contain invalid OHLCV values.")
+    bars = [c for c in bars if c["time"] + TIMEFRAME_SECONDS[timeframe] <= now_ts]
+    if len(bars) < 50:
+        raise ValueError("At least 50 completed candles are required after excluding unfinished candles.")
     symbol = symbol.strip().upper()
     if not symbol or len(symbol) > 30:
         raise ValueError("Invalid symbol.")
+    # Align every timeframe to the latest close timestamp available in ALL five
+    # feeds. A higher-timeframe candle that closes later than this cutoff must
+    # never influence a lower-timeframe decision.
+    required_frames = ["5m", "15m", "1h", "4h", "1d"]
+    aligned_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+    mtf_votes: dict[str, str] = {}
+    if candles_by_timeframe and set(candles_by_timeframe) == set(required_frames):
+        if timeframe not in required_frames:
+            raise ValueError("The selected paper model timeframe must be one of 5m, 15m, 1h, 4h or 1d.")
+        latest_closes: list[int] = []
+        normalized_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+        for tf in required_frames:
+            rows = sorted(candles_by_timeframe[tf], key=lambda item: int(item["time"]))
+            if len({int(item["time"]) for item in rows}) != len(rows):
+                raise ValueError(f"{tf} confirmation candles contain duplicate timestamps.")
+            normalized_rows = [{
+                "time": int(item["time"]), "open": float(item["open"]), "high": float(item["high"]),
+                "low": float(item["low"]), "close": float(item["close"]),
+                "volume": float(item.get("volume", 0) or 0),
+            } for item in rows]
+            for item in normalized_rows:
+                values = [item[k] for k in ("open", "high", "low", "close", "volume")]
+                if (not all(math.isfinite(v) for v in values) or min(values[:4]) <= 0
+                        or values[4] < 0 or item["high"] < max(item["open"], item["close"], item["low"])
+                        or item["low"] > min(item["open"], item["close"], item["high"])):
+                    raise ValueError(f"{tf} confirmation candles contain invalid OHLCV values.")
+            normalized_rows = [
+                item for item in normalized_rows
+                if item["time"] + TIMEFRAME_SECONDS[tf] <= now_ts
+            ]
+            if not normalized_rows:
+                raise ValueError(f"No completed candles were supplied for {tf}.")
+            normalized_by_timeframe[tf] = normalized_rows
+            latest_closes.append(normalized_rows[-1]["time"] + TIMEFRAME_SECONDS[tf])
+
+        common_cutoff = min(latest_closes)
+        aligned_by_timeframe = {
+            tf: [item for item in normalized_by_timeframe[tf]
+                 if item["time"] + TIMEFRAME_SECONDS[tf] <= common_cutoff]
+            for tf in required_frames
+        }
+        for tf in required_frames:
+            if len(aligned_by_timeframe[tf]) < 35:
+                raise ValueError(
+                    f"Only {len(aligned_by_timeframe[tf])} {tf} candles remain at the common "
+                    "multi-timeframe cutoff; at least 35 are required."
+                )
+        aligned_model_rows = aligned_by_timeframe[timeframe]
+        if [item["time"] for item in aligned_model_rows] != [item["time"] for item in bars
+                if item["time"] + TIMEFRAME_SECONDS[timeframe] <= min(common_cutoff, now_ts)]:
+            raise ValueError("Selected model candles do not match the aligned timeframe series.")
+        bars = aligned_model_rows
+        if len(bars) < 50:
+            raise ValueError("At least 50 selected-timeframe candles must remain at the common cutoff.")
+
     prediction = predict_with_active_model(bars, symbol, timeframe, horizon)
     zones = analyze_zones([Candle(**c) for c in bars], symbol, timeframe)
     side_key = "bullish" if prediction.get("bias") == "buy" else "bearish"
@@ -152,9 +211,7 @@ def evaluate_paper_signal(
 
     # Require all five independently supplied completed timeframes. This is a
     # confluence gate, not a statistical probability or a trade guarantee.
-    required_frames = ["5m", "15m", "1h", "4h", "1d"]
-    mtf_votes: dict[str, str] = {}
-    if not candles_by_timeframe or set(candles_by_timeframe) != set(required_frames):
+    if not aligned_by_timeframe:
         mtf_ok = False
         if decision in ("BUY", "SELL"):
             decision = "WAIT"
@@ -162,22 +219,10 @@ def evaluate_paper_signal(
     else:
         analyses: dict[str, dict[str, Any]] = {}
         for index, tf in enumerate(required_frames):
-            series = candles_by_timeframe[tf]
-            if len(series) < 35:
-                raise ValueError(f"At least 35 completed candles are required for {tf} confirmation.")
-            normalized = sorted(series, key=lambda item: int(item["time"]))
-            if len({int(item["time"]) for item in normalized}) != len(normalized):
-                raise ValueError(f"{tf} confirmation candles contain duplicate timestamps.")
-            candles_tf = [Candle(
-                time=int(item["time"]), open=float(item["open"]), high=float(item["high"]),
-                low=float(item["low"]), close=float(item["close"]), volume=float(item.get("volume",0) or 0)
-            ) for item in normalized]
+            candles_tf = [Candle(**item) for item in aligned_by_timeframe[tf]]
             higher = []
             if index + 1 < len(required_frames):
-                higher = [Candle(
-                    time=int(item["time"]), open=float(item["open"]), high=float(item["high"]),
-                    low=float(item["low"]), close=float(item["close"]), volume=float(item.get("volume",0) or 0)
-                ) for item in sorted(candles_by_timeframe[required_frames[index+1]], key=lambda item:int(item["time"]))]
+                higher = [Candle(**item) for item in aligned_by_timeframe[required_frames[index+1]]]
             analyses[tf] = analyze_zones(candles_tf, symbol, tf, higher)
             scenarios = analyses[tf].get("scenarios") or {}
             if scenarios.get("bullish") and not scenarios.get("bearish"):

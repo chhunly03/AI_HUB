@@ -41,3 +41,10 @@ The ledger is an evaluation aid only. It does not guarantee future returns and m
 ## Internal API authentication
 
 Set a strong random `PAPER_TRADING_API_KEY` in the environment used by both the Next.js server and Docker Compose AI service. The compose file passes the value only to the AI service; configure the same value in the Next.js server environment. The Next.js proxy adds the key server-side and resolves the account ID from the signed-in session. The key is never sent to browser JavaScript. If the key is missing or mismatched, paper endpoints return an error and do not expose account data.
+
+
+## Causal multi-timeframe alignment
+
+Before model inference or zone confluence, the five supplied series (5m, 15m, 1h, 4h, 1d) are filtered to completed candles and aligned to a shared cutoff: the earliest latest-close timestamp among the feeds. Each timeframe and the selected model input are restricted to candles whose close time is at or before that cutoff. This prevents a later 4h/1d candle from leaking into an earlier 5m/15m/1h decision. If alignment leaves fewer than 35 candles in any confirmation series or fewer than 50 in the selected model series, evaluation fails closed rather than generating a trade.
+
+The standalone multi-timeframe analysis API applies the same completed-candle and shared-cutoff rule to every supplied timeframe. The response includes `data_as_of` so the caller can see the exact timestamp represented by the aligned data.

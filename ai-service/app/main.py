@@ -52,6 +52,43 @@ class MultiTimeframeAnalysisRequest(BaseModel):
     candles_by_timeframe: dict[str, list[CandleInput]] = Field(min_length=1, max_length=5)
 
 
+MTF_TIMEFRAME_SECONDS = {"5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
+
+
+def _align_completed_timeframes(candles_by_timeframe: dict, now_ts: int | None = None) -> tuple[dict[str, list[dict]], int]:
+    """Drop unfinished candles and align all supplied series to one shared close-time cutoff."""
+    now_ts = now_ts if now_ts is not None else int(datetime.now(timezone.utc).timestamp())
+    normalized: dict[str, list[dict]] = {}
+    latest_close_times: list[int] = []
+    for timeframe, rows in candles_by_timeframe.items():
+        duration = MTF_TIMEFRAME_SECONDS.get(timeframe)
+        if duration is None:
+            raise ValueError(f"Unsupported timeframe: {timeframe}")
+        items = [row.model_dump() if hasattr(row, "model_dump") else dict(row) for row in rows]
+        items.sort(key=lambda item: int(item["time"]))
+        timestamps = [int(item["time"]) for item in items]
+        if len(timestamps) != len(set(timestamps)):
+            raise ValueError(f"{timeframe} contains duplicate candle timestamps.")
+        completed = [item for item in items if int(item["time"]) + duration <= now_ts]
+        if not completed:
+            raise ValueError(f"No completed candles are available for {timeframe}.")
+        normalized[timeframe] = completed
+        latest_close_times.append(int(completed[-1]["time"]) + duration)
+
+    common_cutoff = min(latest_close_times)
+    aligned = {
+        timeframe: [item for item in rows
+                    if int(item["time"]) + MTF_TIMEFRAME_SECONDS[timeframe] <= common_cutoff]
+        for timeframe, rows in normalized.items()
+    }
+    for timeframe, rows in aligned.items():
+        if len(rows) < 35:
+            raise ValueError(
+                f"Only {len(rows)} {timeframe} candles remain at the common cutoff; at least 35 are required."
+            )
+    return aligned, common_cutoff
+
+
 class BacktestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(min_length=1, max_length=30)
@@ -91,9 +128,13 @@ def analyze_multi_timeframe(request: MultiTimeframeAnalysisRequest):
     unknown = set(request.candles_by_timeframe) - set(allowed)
     if unknown:
         raise HTTPException(status_code=422, detail=f"Unsupported timeframes: {', '.join(sorted(unknown))}")
+    try:
+        aligned_rows, common_cutoff = _align_completed_timeframes(request.candles_by_timeframe)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     series = {
-        tf: [Candle(**item.model_dump()) for item in rows]
-        for tf, rows in request.candles_by_timeframe.items()
+        tf: [Candle(**item) for item in rows]
+        for tf, rows in aligned_rows.items()
     }
     ordered = [tf for tf in allowed if tf in series]
     analyses = {}
@@ -121,6 +162,8 @@ def analyze_multi_timeframe(request: MultiTimeframeAnalysisRequest):
         decision = "BUY" if one_hour == "bullish" else "SELL"
     return {
         "symbol": request.symbol.upper(),
+        "data_as_of": datetime.fromtimestamp(common_cutoff, timezone.utc).isoformat(),
+        "alignment": "All supplied timeframes are filtered to the latest shared completed-candle close.",
         "decision": decision,
         "directional_bias": one_hour if one_hour in ("bullish", "bearish") else "neutral",
         "timeframe_votes": votes,
@@ -341,13 +384,10 @@ def paper_trading_evaluate(
         raise HTTPException(status_code=422, detail="All five timeframes (5m, 15m, 1h, 4h, 1d) are required.")
     if any(len(rows) > 500 for rows in request.candles_by_timeframe.values()):
         raise HTTPException(status_code=422, detail="At most 500 candles per timeframe are accepted.")
-    now = int(datetime.now(timezone.utc).timestamp())
-    completed_by_tf = {
-        tf: [item.model_dump() for item in rows if item.time + TIMEFRAME_SECONDS[tf] <= now]
-        for tf, rows in request.candles_by_timeframe.items()
-    }
-    if any(len(completed_by_tf[tf]) < 35 for tf in required):
-        raise HTTPException(status_code=422, detail="At least 35 completed candles are required for every timeframe.")
+    try:
+        completed_by_tf, common_cutoff = _align_completed_timeframes(request.candles_by_timeframe)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if len(completed_by_tf[request.timeframe]) < 50:
         raise HTTPException(status_code=422, detail="At least 50 completed candles are required for the selected model timeframe.")
     try:
