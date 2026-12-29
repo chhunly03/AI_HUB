@@ -200,6 +200,8 @@ def advance_task(task_id: str, body: TaskAction, x_orchestration_key: str | None
             new = "REVIEWING" if passed else "FIXING"
             if not evidence.get("playwright") or not evidence.get("postman"):
                 raise HTTPException(status_code=422, detail="Record both Playwright and Postman test evidence.")
+            if passed and (evidence["playwright"].get("result") != "passed" or evidence["postman"].get("result") != "passed"):
+                raise HTTPException(status_code=422, detail="A passing test cycle requires both Playwright and Postman results to be marked passed.")
         elif body.action == "submit_review":
             approved = evidence.get("approved") is True
             new = "VERIFYING" if approved else "FIXING"
@@ -221,6 +223,31 @@ def advance_task(task_id: str, body: TaskAction, x_orchestration_key: str | None
         now = _now()
         conn.execute("UPDATE orchestration_tasks SET status=?,updated_at=?,retry_count=? WHERE id=?",
                      (new, now, retry, task_id))
+        if body.action == "start_implementation":
+            evidence = {
+                **evidence,
+                "delegated_by": "sub-manager",
+                "assignments": [
+                    {"agent": "implementation-staff", "responsibility": "Implement the feature"},
+                    {"agent": "testing-staff", "responsibility": "Run Playwright and Postman"},
+                    {"agent": "review-staff", "responsibility": "Independent review; cannot self-approve implementation"},
+                    {"agent": "feedback-staff", "responsibility": "Write actionable defect feedback"},
+                    {"agent": "fix-staff", "responsibility": "Fix defects and return to testing"},
+                ],
+            }
+        if body.action == "verify_complete":
+            test_event = conn.execute(
+                "SELECT evidence FROM orchestration_events WHERE task_id=? AND event_type='RECORD_TESTS' ORDER BY id DESC LIMIT 1",
+                (task_id,),
+            ).fetchone()
+            review_event = conn.execute(
+                "SELECT evidence FROM orchestration_events WHERE task_id=? AND event_type='SUBMIT_REVIEW' ORDER BY id DESC LIMIT 1",
+                (task_id,),
+            ).fetchone()
+            if not test_event or json.loads(test_event["evidence"]).get("passed") is not True:
+                raise HTTPException(status_code=409, detail="No passing Playwright and Postman test record exists for the latest test cycle.")
+            if not review_event or json.loads(review_event["evidence"]).get("approved") is not True:
+                raise HTTPException(status_code=409, detail="No independent approved review record exists.")
         _event(conn, task_id, body.actor_id, body.action.upper(), row["status"], new, body.message, evidence)
         if new == "COMPLETED":
             conn.execute("UPDATE orchestration_tasks SET final_report=? WHERE id=?",
