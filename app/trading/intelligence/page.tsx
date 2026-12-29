@@ -18,7 +18,7 @@ type Result = {
   status: string; symbol: string; timeframe: string; data_as_of?: number;
   forecasts: Forecast[]; future_zones: FutureZone[]; forecast_path?: Array<{step:number;time:number;predicted_mid:number;lower:number;upper:number}>;
   forecast_accuracy_note?: string; zone_projection_note?: string; method?: string;
-  candle_source?: string; candle_count?: number; historical_evaluations?: number;
+  candle_source?: string; candle_count?: number; completed_candle_count?: number; historical_evaluations?: number;
   model_drift_detected?: boolean; error?: string; message?: string;
 };
 
