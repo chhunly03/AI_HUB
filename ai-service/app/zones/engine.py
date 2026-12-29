@@ -63,9 +63,9 @@ def _zone_status(candles: list[Candle], start: int, lower: float, upper: float, 
         intersects = c.low <= upper and c.high >= lower
         if intersects:
             touches += 1
-        if kind in ("demand", "bullish_order_block", "bullish_fvg") and c.close < lower:
+        if kind in ("demand", "bullish_order_block", "bullish_fvg", "bullish_breaker_block", "bullish_mitigation_block") and c.close < lower:
             invalidated = True
-        if kind in ("supply", "bearish_order_block", "bearish_fvg") and c.close > upper:
+        if kind in ("supply", "bearish_order_block", "bearish_fvg", "bearish_breaker_block", "bearish_mitigation_block") and c.close > upper:
             invalidated = True
     if invalidated:
         return "Invalidated", touches
@@ -162,6 +162,39 @@ def analyze_zones(
         if impulse.open - impulse.close >= atr * 1.2 and base.close > base.open:
             add_zone("bearish_order_block", i-1, base.open, base.high, impulse.open-impulse.close, 5, 10, 10 if htf_bias == "bearish" else 0)
 
+    # Derive transition blocks only from a confirmed close and a later retest.
+    original_order_blocks = [z for z in zones if z.kind in ("bullish_order_block", "bearish_order_block")]
+    for block in original_order_blocks:
+        origin_index = next((i for i, candle in enumerate(candles) if candle.time == block.origin_time), None)
+        if origin_index is None:
+            continue
+        bullish_source = block.kind == "bullish_order_block"
+        if bullish_source:
+            broken = next((i for i in range(origin_index + 1, len(candles)) if candles[i].close < block.lower), None)
+            if broken is not None:
+                retest = next((i for i in range(broken + 1, len(candles)) if candles[i].low <= block.upper and candles[i].high >= block.lower and candles[i].close < block.lower), None)
+                kind = "bearish_breaker_block"
+                evidence = "confirmed: bullish order block closed below, then retested and rejected"
+            else:
+                retest = next((i for i in range(origin_index + 1, len(candles)) if candles[i].low <= block.upper and candles[i].high >= block.lower and candles[i].close > block.upper), None)
+                kind = "bullish_mitigation_block"
+                evidence = "confirmed: bullish order block retested and closed back above the zone"
+        else:
+            broken = next((i for i in range(origin_index + 1, len(candles)) if candles[i].close > block.upper), None)
+            if broken is not None:
+                retest = next((i for i in range(broken + 1, len(candles)) if candles[i].low <= block.upper and candles[i].high >= block.lower and candles[i].close > block.upper), None)
+                kind = "bullish_breaker_block"
+                evidence = "confirmed: bearish order block closed above, then retested and reclaimed"
+            else:
+                retest = next((i for i in range(origin_index + 1, len(candles)) if candles[i].low <= block.upper and candles[i].high >= block.lower and candles[i].close < block.lower), None)
+                kind = "bearish_mitigation_block"
+                evidence = "confirmed: bearish order block retested and closed back below the zone"
+        if retest is not None:
+            candle = candles[retest]
+            before = len(zones)
+            add_zone(kind, retest, block.lower, block.upper, abs(candle.close - candle.open), 5, 10, 10 if htf_bias == ("bullish" if kind.startswith("bullish") else "bearish") else 0)
+            if len(zones) > before:
+                zones[-1].evidence.append(evidence)
     # BOS / CHoCH from the latest confirmed swing levels.
     last_swing_high = pivot_highs[-1][1] if pivot_highs else None
     last_swing_low = pivot_lows[-1][1] if pivot_lows else None
@@ -238,6 +271,8 @@ def analyze_zones(
         prior = week_groups[week_keys[-2]]
         previous_week = {"high": max(c.high for c in prior), "low": min(c.low for c in prior), "week_utc": week_keys[-2]}
     zones_out = [asdict(z) for z in sorted(zones, key=lambda z: (z.score, z.origin_time), reverse=True)[:80]]
+    breaker_blocks = [item for item in zones_out if item["kind"] in ("bullish_breaker_block", "bearish_breaker_block")]
+    mitigation_blocks = [item for item in zones_out if item["kind"] in ("bullish_mitigation_block", "bearish_mitigation_block")]
     return {
         "symbol": symbol, "timeframe": timeframe, "status": "READY" if bull or bear else "WAIT",
         "reason": None if bull or bear else "No setup met the minimum zone, structure and higher-timeframe conditions.",
@@ -250,6 +285,8 @@ def analyze_zones(
         "resistance_levels": [round(price, 8) for _, price in pivot_highs[-8:]],
         "liquidity_levels": liquidity_levels, "liquidity_sweeps": liquidity_sweeps,
         "zones": zones_out,
+        "breaker_blocks": breaker_blocks,
+        "mitigation_blocks": mitigation_blocks,
         "expected_demand_zone": asdict(demand) if demand else None,
         "expected_supply_zone": asdict(supply) if supply else None,
         "scenarios": {"bullish": bull, "bearish": bear, "neutral": "Wait for price to reach a valid zone and confirm structure." if not (bull or bear) else None},
