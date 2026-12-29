@@ -25,6 +25,10 @@ def test_analysis_has_timestamp_and_no_execution():
     result = analyze_zones(sample_candles(), "XAUUSD", "1h")
     assert result["analysis_at"]
     assert result["data_as_of"]
+    assert result["diagnostics"]["input_candle_count"] == 80
+    assert result["diagnostics"]["valid_candle_count"] == 80
+    assert result["diagnostics"]["zones_detected"] == len(result["zones"])
+    assert isinstance(result["diagnostics"]["scenario_rejections"], list)
     assert result["execution"].startswith("Analysis only")
     assert "not probabilities" in result["score_disclaimer"]
 
@@ -60,3 +64,30 @@ def test_bullish_order_block_retest_emits_mitigation_block():
 def test_failed_bullish_order_block_retest_emits_bearish_breaker():
     result = analyze_zones(transition_fixture("breaker"), "BTCUSDT", "1h")
     assert any(z["kind"] == "bearish_breaker_block" for z in result["breaker_blocks"])
+
+
+def test_duplicate_timestamps_are_reported_in_diagnostics():
+    candles = sample_candles()
+    candles[-1].time = candles[-2].time
+    result = analyze_zones(candles, "BTCUSDT", "1h")
+    assert result["status"] == "WAIT"
+    assert result["diagnostics"]["duplicate_timestamp_count"] == 1
+    assert result["diagnostics"]["zones_detected"] == 0
+    assert "duplicate candle timestamps" in result["reason"]
+
+
+def test_invalid_candle_diagnostics_report_exact_count():
+    candles = sample_candles()
+    candles[-1].high = candles[-1].low - 1
+    result = analyze_zones(candles, "BTCUSDT", "1h")
+    assert result["diagnostics"]["invalid_candle_count"] == 1
+    assert result["diagnostics"]["valid_candle_count"] == len(candles) - 1
+
+
+
+def test_negative_volume_is_reported_as_invalid_candle():
+    candles = sample_candles()
+    candles[-1].volume = -1
+    result = analyze_zones(candles, "BTCUSDT", "1h")
+    assert result["status"] == "WAIT"
+    assert result["diagnostics"]["invalid_candle_count"] == 1

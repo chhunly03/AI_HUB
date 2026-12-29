@@ -21,6 +21,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       error: 'Future Trade Zone AI service is not configured. Set FUTURE_ZONES_AI_URL to the internal FastAPI service URL.',
       serviceConfigured: false,
+      diagnostics: { service: 'not_configured', marketData: 'not_checked', nextStep: 'Configure FUTURE_ZONES_AI_URL and restart the Next.js server.' },
     }, { status: 503 });
   }
 
@@ -49,6 +50,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         error: chartData.error || 'Market candles are unavailable. Check the market chart endpoint first.',
         dependency: 'market-chart',
+        diagnostics: { service: 'configured', marketData: 'unavailable', candleCount: Array.isArray(chartData.candles) ? chartData.candles.length : 0, nextStep: 'Check the market chart API response and data provider.' },
       }, { status: 502 });
     }
 
@@ -66,11 +68,15 @@ export async function GET(request: Request) {
       signal: AbortSignal.timeout(12000),
     });
     const analysis = await analysisResponse.json();
-    if (!analysisResponse.ok) return NextResponse.json({ error: analysis.detail || 'AI zone analysis failed.' }, { status: 502 });
+    if (!analysisResponse.ok) return NextResponse.json({
+      error: analysis.detail || 'AI zone analysis failed.',
+      diagnostics: { service: 'unhealthy_or_rejected_request', marketData: 'received', candleCount: chartData.candles.length, nextStep: 'Check FastAPI logs and candle validation details.' },
+    }, { status: 502 });
     return NextResponse.json({ ...analysis, market, data_source: chartData.source, data_as_of: analysis.data_as_of, serviceConfigured: true });
   } catch (error) {
     return NextResponse.json({
       error: error instanceof Error ? error.message : 'Could not connect to the zone analysis service.',
+      diagnostics: { service: 'connection_failed', marketData: 'received_or_unknown', nextStep: 'Verify that the FastAPI container is running and reachable from Next.js.' },
     }, { status: 502 });
   }
 }

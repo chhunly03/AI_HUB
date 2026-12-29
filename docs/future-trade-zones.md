@@ -58,3 +58,10 @@ The first slice is not the complete requested production module:
 - No broker order placement or automatic trade execution is implemented.
 - Backtest fees and slippage are configurable assumptions; actual spread, funding, market impact, partial fills, contract specifications and venue execution may differ materially.
 - Backtest results are historical simulations and can be affected by data quality, parameter selection and market regime changes. Require out-of-sample and paper-trading validation before risking capital.
+
+
+## Zone analysis diagnostics
+
+The zone analysis response includes a `diagnostics` object so the UI can distinguish a data-pipeline problem from a valid no-trade result. It reports received/valid/invalid candle counts, duplicate timestamps, higher-timeframe candle count, latest candle timestamp, detected zone counts by type, active and invalidated zone counts, and explicit reasons a bullish or bearish scenario was not eligible.
+
+The Next.js Future Trade Zones proxy returns structured dependency diagnostics when `FUTURE_ZONES_AI_URL` is missing, market candles cannot be retrieved, FastAPI rejects the request, or the AI service cannot be reached. These diagnostics do not relax entry criteria or turn heuristic zone scores into probabilities. A WAIT result remains valid when market structure and zone confluence do not support a setup.
