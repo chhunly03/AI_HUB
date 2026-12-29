@@ -1,5 +1,9 @@
 # SparkTools AI credits and subscription setup
 
+## Current access mode — free only
+
+**Paid checkout is not implemented and must not be advertised or enabled.** See [MONETIZATION_AUDIT.md](./MONETIZATION_AUDIT.md) for source-backed findings and remediation steps.
+
 ## Current implementation
 
 - Monthly entitlements: Free 100, Pro 2,000, Business 6,000 credits.
@@ -7,7 +11,7 @@
 - Credit reservation is atomic in PostgreSQL; failed provider requests and empty responses refund the reserved credit.
 - Free credits renew monthly. Paid plans do not renew without a verified payment event.
 - Guest generation remains account-free.
-- Billing now has a provider-neutral contract in `lib/billing/provider.ts`. The existing entitlement columns already store generic provider, customer and subscription identifiers.
+- The current application is in free-access mode. `lib/server-credits.ts` does not reserve credits, and there is no provider adapter or checkout/webhook/portal API route in the current source tree.
 
 ## Database migration
 
