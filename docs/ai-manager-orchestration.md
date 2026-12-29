@@ -15,7 +15,7 @@ The Manager workspace is available at `/manager` for signed-in users.
 
 ## Persistence setup
 
-Run `supabase/ai_manager.sql` in the Supabase SQL editor after `supabase/custom_auth.sql`. The migration creates owner-scoped task records, work items and append-only event history. The API uses the server-only service-role key and checks the existing application session before reading or writing records.
+Run `supabase/ai_manager.sql` in the Supabase SQL editor after `supabase/custom_auth.sql`. The migration creates owner-scoped task records, work items and append-only event history. The API uses the server-only service-role key and checks the existing application session before owner-scoped reads and task creation. Set a high-entropy `AI_MANAGER_WORKER_SECRET` server-side before enabling worker progress updates; the task update endpoint requires this secret as a bearer token and uses a constant-time comparison.
 
 ## Important current boundary
 
