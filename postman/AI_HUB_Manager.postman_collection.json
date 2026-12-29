@@ -6,88 +6,383 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    {"key":"baseUrl","value":"http://localhost:3000"},
-    {"key":"sessionCookie","value":"replace-with-signed-in-sparktools_session-cookie"},
-    {"key":"workerSecret","value":"replace-with-AI_MANAGER_WORKER_SECRET"},
-    {"key":"taskId","value":""},
-    {"key":"mainManagerItem","value":""},
-    {"key":"subManagerItem","value":""},
-    {"key":"implementationItem","value":""},
-    {"key":"testingItem","value":""},
-    {"key":"reviewItem","value":""},
-    {"key":"feedbackFixItem","value":""},
-    {"key":"verificationItem","value":""}
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "sessionCookie",
+      "value": "replace-with-signed-in-sparktools_session-cookie"
+    },
+    {
+      "key": "workerSecret",
+      "value": "replace-with-AI_MANAGER_WORKER_SECRET"
+    },
+    {
+      "key": "taskId",
+      "value": ""
+    },
+    {
+      "key": "mainManagerItem",
+      "value": ""
+    },
+    {
+      "key": "subManagerItem",
+      "value": ""
+    },
+    {
+      "key": "implementationItem",
+      "value": ""
+    },
+    {
+      "key": "testingItem",
+      "value": ""
+    },
+    {
+      "key": "reviewItem",
+      "value": ""
+    },
+    {
+      "key": "feedbackFixItem",
+      "value": ""
+    },
+    {
+      "key": "verificationItem",
+      "value": ""
+    }
   ],
   "item": [
     {
-      "name":"Task intake",
-      "item":[
+      "name": "Task intake",
+      "item": [
         {
-          "name":"Create task and save work item IDs",
-          "request":{
-            "method":"POST",
-            "header":[{"key":"Content-Type","value":"application/json"},{"key":"Cookie","value":"sparktools_session={{sessionCookie}}"}],
-            "body":{"mode":"raw","raw":"{\n  \"title\": \"Postman QA lifecycle sample\",\n  \"description\": \"Verify the manager task workflow end to end.\",\n  \"priority\": \"normal\",\n  \"acceptance_criteria\": [\"Playwright and Postman evidence is required\", \"Independent review is required\"]\n}"},
-            "url":"{{baseUrl}}/api/manager/tasks"
+          "name": "Create task and save work item IDs",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "sparktools_session={{sessionCookie}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman QA lifecycle sample\",\n  \"description\": \"Verify the manager task workflow end to end.\",\n  \"priority\": \"normal\",\n  \"acceptance_criteria\": [\"Playwright and Postman evidence is required\", \"Independent review is required\"]\n}"
+            },
+            "url": "{{baseUrl}}/api/manager/tasks"
           },
-          "event":[{"listen":"test","script":{"type":"text/javascript","exec":[
-            "pm.test('Task created',()=>pm.response.to.have.status(201));",
-            "const data=pm.response.json();",
-            "pm.environment.set('taskId',data.task.id);",
-            "const ids={}; data.pipeline.forEach(item=>ids[item.role_key]=item.id);",
-            "pm.environment.set('mainManagerItem',ids.main_manager);",
-            "pm.environment.set('subManagerItem',ids.sub_manager);",
-            "pm.environment.set('implementationItem',ids.implementation);",
-            "pm.environment.set('testingItem',ids.testing);",
-            "pm.environment.set('reviewItem',ids.review);",
-            "pm.environment.set('feedbackFixItem',ids.feedback_fix);",
-            "pm.environment.set('verificationItem',ids.verification);"
-          ]}}]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Task created',()=>pm.response.to.have.status(201));",
+                  "const data=pm.response.json();",
+                  "pm.environment.set('taskId',data.task.id);",
+                  "const ids={}; data.pipeline.forEach(item=>ids[item.role_key]=item.id);",
+                  "pm.environment.set('mainManagerItem',ids.main_manager);",
+                  "pm.environment.set('subManagerItem',ids.sub_manager);",
+                  "pm.environment.set('implementationItem',ids.implementation);",
+                  "pm.environment.set('testingItem',ids.testing);",
+                  "pm.environment.set('reviewItem',ids.review);",
+                  "pm.environment.set('feedbackFixItem',ids.feedback_fix);",
+                  "pm.environment.set('verificationItem',ids.verification);"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name":"List owner tasks",
-          "request":{"method":"GET","header":[{"key":"Cookie","value":"sparktools_session={{sessionCookie}}"}],"url":"{{baseUrl}}/api/manager/tasks"},
-          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Task list is available',()=>pm.response.to.have.status(200));","pm.test('Task list is an array',()=>pm.expect(pm.response.json().tasks).to.be.an('array'));"]}}]
+          "name": "List owner tasks",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "sparktools_session={{sessionCookie}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/manager/tasks"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Task list is available',()=>pm.response.to.have.status(200));",
+                  "pm.test('Task list is an array',()=>pm.expect(pm.response.json().tasks).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
-      "name":"Worker progress and quality gates",
-      "item":[
+      "name": "Worker progress and quality gates",
+      "item": [
         {
-          "name":"Mark Main Manager intake passed",
-          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{workerSecret}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"work_item_id\": \"{{mainManagerItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Task scope and acceptance criteria recorded.\",\n  \"evidence\": [\"plan:postman-test-plan\"]\n}"},"url":"{{baseUrl}}/api/manager/tasks/{{taskId}}"},
-          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Main Manager stage updated',()=>pm.response.to.have.status(200));"]}}]
+          "name": "Mark Main Manager intake passed",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{workerSecret}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"work_item_id\": \"{{mainManagerItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Task scope and acceptance criteria recorded.\",\n  \"evidence\": [\"plan:postman-test-plan\"]\n}"
+            },
+            "url": "{{baseUrl}}/api/manager/tasks/{{taskId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Main Manager stage updated',()=>pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name":"Mark Sub-Manager delegation passed",
-          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{workerSecret}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"work_item_id\": \"{{subManagerItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Specialist roles assigned.\",\n  \"evidence\": [\"assignment:seven-role-pipeline\"]\n}"},"url":"{{baseUrl}}/api/manager/tasks/{{taskId}}"},
-          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Sub-Manager stage updated',()=>pm.response.to.have.status(200));"]}}]
+          "name": "Mark Sub-Manager delegation passed",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{workerSecret}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"work_item_id\": \"{{subManagerItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Specialist roles assigned.\",\n  \"evidence\": [\"assignment:seven-role-pipeline\"]\n}"
+            },
+            "url": "{{baseUrl}}/api/manager/tasks/{{taskId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Sub-Manager stage updated',()=>pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name":"Mark implementation passed",
-          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{workerSecret}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"work_item_id\": \"{{implementationItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Implementation complete.\",\n  \"result\": \"Changed files and commit are recorded.\",\n  \"evidence\": [\"commit:replace-with-real-commit-sha\"]\n}"},"url":"{{baseUrl}}/api/manager/tasks/{{taskId}}"},
-          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Implementation stage updated',()=>pm.response.to.have.status(200));"]}}]
+          "name": "Mark implementation passed",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{workerSecret}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"work_item_id\": \"{{implementationItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Implementation complete.\",\n  \"result\": \"Changed files and commit are recorded.\",\n  \"evidence\": [\"commit:replace-with-real-commit-sha\"]\n}"
+            },
+            "url": "{{baseUrl}}/api/manager/tasks/{{taskId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Implementation stage updated',()=>pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name":"Mark Testing passed (requires both tools)",
-          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{workerSecret}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"work_item_id\": \"{{testingItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Frontend and backend QA passed.\",\n  \"result\": \"Both required test suites passed.\",\n  \"evidence\": [\"playwright:replace-with-real-report-url-or-run-id\", \"postman:replace-with-real-collection-run-url-or-run-id\"]\n}"},"url":"{{baseUrl}}/api/manager/tasks/{{taskId}}"},
-          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('QA passes only with Playwright and Postman evidence',()=>pm.response.to.have.status(200));"]}}]
+          "name": "Reject Testing pass without both evidence sources",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{workerSecret}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"work_item_id\": \"{{testingItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Negative QA evidence validation test.\",\n  \"evidence\": []\n}"
+            },
+            "url": "{{baseUrl}}/api/manager/tasks/{{taskId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Missing Playwright/Postman evidence is rejected',()=>pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name":"Mark independent review passed",
-          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{workerSecret}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"work_item_id\": \"{{reviewItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Independent review approved.\",\n  \"result\": \"No unresolved critical defects. Review actual diff and CI evidence before use.\",\n  \"evidence\": [\"review:replace-with-real-review-reference\"]\n}"},"url":"{{baseUrl}}/api/manager/tasks/{{taskId}}"},
-          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Independent review recorded',()=>pm.response.to.have.status(200));"]}}]
+          "name": "Mark Testing passed (requires both tools)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{workerSecret}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"work_item_id\": \"{{testingItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Frontend and backend QA passed.\",\n  \"result\": \"Both required test suites passed.\",\n  \"evidence\": [\"playwright:replace-with-real-report-url-or-run-id\", \"postman:replace-with-real-collection-run-url-or-run-id\"]\n}"
+            },
+            "url": "{{baseUrl}}/api/manager/tasks/{{taskId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('QA passes only with Playwright and Postman evidence',()=>pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name":"Skip feedback/fix when no defects exist",
-          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{workerSecret}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"work_item_id\": \"{{feedbackFixItem}}\",\n  \"status\": \"skipped\",\n  \"message\": \"No defects were found in this sample run.\",\n  \"evidence\": []\n}"},"url":"{{baseUrl}}/api/manager/tasks/{{taskId}}"},
-          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Feedback/fix stage recorded',()=>pm.response.to.have.status(200));"]}}]
+          "name": "Mark independent review passed",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{workerSecret}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"work_item_id\": \"{{reviewItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Independent review approved.\",\n  \"result\": \"No unresolved critical defects. Review actual diff and CI evidence before use.\",\n  \"evidence\": [\"review:replace-with-real-review-reference\"]\n}"
+            },
+            "url": "{{baseUrl}}/api/manager/tasks/{{taskId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Independent review recorded',()=>pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name":"Main Manager final verification",
-          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{workerSecret}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\n  \"work_item_id\": \"{{verificationItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Final verification complete.\",\n  \"result\": \"Acceptance criteria and actual test evidence reviewed.\",\n  \"evidence\": [\"verification:replace-with-real-verification-record\"]\n}"},"url":"{{baseUrl}}/api/manager/tasks/{{taskId}}"},
-          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Final verification accepted',()=>pm.response.to.have.status(200));","pm.test('Task reaches completed state',()=>pm.expect(pm.response.json().task_status).to.eql('completed'));"]}}]
+          "name": "Skip feedback/fix when no defects exist",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{workerSecret}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"work_item_id\": \"{{feedbackFixItem}}\",\n  \"status\": \"skipped\",\n  \"message\": \"No defects were found in this sample run.\",\n  \"evidence\": []\n}"
+            },
+            "url": "{{baseUrl}}/api/manager/tasks/{{taskId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Feedback/fix stage recorded',()=>pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Main Manager final verification",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{workerSecret}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"work_item_id\": \"{{verificationItem}}\",\n  \"status\": \"passed\",\n  \"message\": \"Final verification complete.\",\n  \"result\": \"Acceptance criteria and actual test evidence reviewed.\",\n  \"evidence\": [\"verification:replace-with-real-verification-record\"]\n}"
+            },
+            "url": "{{baseUrl}}/api/manager/tasks/{{taskId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Final verification accepted',()=>pm.response.to.have.status(200));",
+                  "pm.test('Task reaches completed state',()=>pm.expect(pm.response.json().task_status).to.eql('completed'));"
+                ]
+              }
+            }
+          ]
         }
       ]
     }
