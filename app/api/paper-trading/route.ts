@@ -1,0 +1,52 @@
+import { NextResponse } from 'next/server';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const serviceBase = () => process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
+const allowedTimeframes = new Set(['1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d']);
+const allowedHorizons = new Set(['15m','1h','4h','24h']);
+
+export async function GET() {
+  const base = serviceBase();
+  if (!base) return NextResponse.json({ error: 'AI paper trading service is not configured.' }, { status: 503 });
+  try {
+    const response = await fetch(base + '/v1/paper-trading?limit=100', {
+      cache: 'no-store', signal: AbortSignal.timeout(10000),
+    });
+    const data = await response.json().catch(() => ({}));
+    return NextResponse.json(data, { status: response.status });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Paper trading service unavailable.' }, { status: 502 });
+  }
+}
+
+export async function POST(request: Request) {
+  const base = serviceBase();
+  if (!base) return NextResponse.json({ error: 'AI paper trading service is not configured.' }, { status: 503 });
+  try {
+    const body = await request.json();
+    const symbol = typeof body.symbol === 'string' ? body.symbol.trim().toUpperCase() : '';
+    const timeframe = typeof body.timeframe === 'string' ? body.timeframe : '';
+    const horizon = typeof body.horizon === 'string' ? body.horizon : '';
+    if (!/^[A-Z0-9-]{3,30}$/.test(symbol) || !allowedTimeframes.has(timeframe) || !allowedHorizons.has(horizon)) {
+      return NextResponse.json({ error: 'Choose a valid crypto symbol, timeframe and prediction horizon.' }, { status: 400 });
+    }
+    const response = await fetch(base + '/v1/paper-trading/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        symbol, timeframe, horizon, candles: body.candles,
+        risk_per_trade_pct: Number.isFinite(body.risk_per_trade_pct) ? body.risk_per_trade_pct : 1,
+        fee_bps: Number.isFinite(body.fee_bps) ? body.fee_bps : 5,
+        slippage_bps: Number.isFinite(body.slippage_bps) ? body.slippage_bps : 2,
+      }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(20000),
+    });
+    const data = await response.json().catch(() => ({}));
+    return NextResponse.json(data, { status: response.status });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Unable to evaluate paper trading signal.' }, { status: 502 });
+  }
+}
