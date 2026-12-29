@@ -9,15 +9,17 @@ const timeframeSeconds: Record<(typeof timeframes)[number], number> = {
   '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400,
 };
 
-function onlyClosedCandles(candles: unknown[], timeframe: (typeof timeframes)[number]) {
+function onlyClosedCandles(candles: any[], timeframe: (typeof timeframes)[number]): any[] {
   const now = Math.floor(Date.now() / 1000);
   return candles.filter((item): item is { time: number; open: number; high: number; low: number; close: number; volume?: number } => {
     if (!item || typeof item !== 'object') return false;
     const candle = item as Record<string, unknown>;
-    return Number.isFinite(candle.time) &&
-      Number.isFinite(candle.open) && Number.isFinite(candle.high) &&
-      Number.isFinite(candle.low) && Number.isFinite(candle.close) &&
-      Number(candle.time) + timeframeSeconds[timeframe] <= now;
+    return typeof candle.time === 'number' && Number.isFinite(candle.time) &&
+      typeof candle.open === 'number' && Number.isFinite(candle.open) &&
+      typeof candle.high === 'number' && Number.isFinite(candle.high) &&
+      typeof candle.low === 'number' && Number.isFinite(candle.low) &&
+      typeof candle.close === 'number' && Number.isFinite(candle.close) &&
+      candle.time + timeframeSeconds[timeframe] <= now;
   }).sort((a, b) => a.time - b.time);
 }
 
