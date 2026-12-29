@@ -98,11 +98,34 @@ def analyze_zones(
     now = now or datetime.now(timezone.utc)
     candles = sorted(candles, key=lambda x: x.time)
     htf = sorted(higher_timeframe_candles or [], key=lambda x: x.time)
-    if len(candles) < 35 or any(not _valid(c) for c in candles):
+    input_count = len(candles)
+    timestamps = [c.time for c in candles]
+    duplicate_count = len(timestamps) - len(set(timestamps))
+    invalid_count = sum(1 for candle in candles if not _valid(candle))
+    base_diagnostics = {
+        "input_candle_count": input_count,
+        "valid_candle_count": input_count - invalid_count,
+        "invalid_candle_count": invalid_count,
+        "duplicate_timestamp_count": duplicate_count,
+        "minimum_required_candles": 35,
+        "higher_timeframe_candle_count": len(htf),
+        "latest_candle_time": candles[-1].time if candles else None,
+        "data_age_seconds": max(0, int(now.timestamp()) - candles[-1].time) if candles else None,
+    }
+    if input_count < 35 or invalid_count or duplicate_count:
+        reasons = []
+        if input_count < 35:
+            reasons.append(f"Only {input_count} candles received; at least 35 are required.")
+        if invalid_count:
+            reasons.append(f"{invalid_count} candles contain invalid OHLCV values.")
+        if duplicate_count:
+            reasons.append(f"{duplicate_count} duplicate candle timestamps were received.")
         return {
             "symbol": symbol, "timeframe": timeframe, "status": "WAIT",
-            "reason": "At least 35 valid, ordered OHLCV candles are required.",
+            "reason": " ".join(reasons),
             "analysis_at": now.isoformat(), "data_as_of": None,
+            "diagnostics": {**base_diagnostics, "zones_detected": 0, "zones_by_type": {}, "active_zones": 0,
+                            "invalidated_zones": 0, "scenario_rejections": reasons},
             "zones": [], "scenarios": {"bullish": None, "bearish": None, "neutral": "Insufficient validated market data."},
         }
 
@@ -280,9 +303,33 @@ def analyze_zones(
     zones_out = [asdict(z) for z in selected_zones]
     breaker_blocks = [item for item in zones_out if item["kind"] in ("bullish_breaker_block", "bearish_breaker_block")]
     mitigation_blocks = [item for item in zones_out if item["kind"] in ("bullish_mitigation_block", "bearish_mitigation_block")]
+    zone_counts: dict[str, int] = {}
+    for zone in zones_out:
+        zone_counts[zone["kind"]] = zone_counts.get(zone["kind"], 0) + 1
+    scenario_rejections = []
+    if not demand:
+        scenario_rejections.append("No valid demand zone is below the current price.")
+    if not supply:
+        scenario_rejections.append("No valid supply zone is above the current price.")
+    if demand and not bullish_valid:
+        scenario_rejections.append("Demand exists, but bullish structure or higher-timeframe confirmation is missing.")
+    if supply and not bearish_valid:
+        scenario_rejections.append("Supply exists, but bearish structure or higher-timeframe confirmation is missing.")
+    diagnostics = {
+        **base_diagnostics,
+        "zones_detected": len(zones_out),
+        "zones_by_type": zone_counts,
+        "active_zones": sum(1 for zone in zones_out if zone["status"] in ("Active", "Tested")),
+        "invalidated_zones": sum(1 for zone in zones_out if zone["status"] == "Invalidated"),
+        "higher_timeframe_bias": htf_bias,
+        "bullish_setup_eligible": bullish_valid,
+        "bearish_setup_eligible": bearish_valid,
+        "scenario_rejections": scenario_rejections,
+    }
     return {
         "symbol": symbol, "timeframe": timeframe, "status": "READY" if bull or bear else "WAIT",
-        "reason": None if bull or bear else "No setup met the minimum zone, structure and higher-timeframe conditions.",
+        "reason": None if bull or bear else (" ".join(scenario_rejections) or "No setup met the minimum zone, structure and higher-timeframe conditions."),
+        "diagnostics": diagnostics,
         "analysis_at": now.isoformat(), "data_as_of": datetime.fromtimestamp(last.time, timezone.utc).isoformat(),
         "current_price": last.close, "atr": round(atr, 8), "higher_timeframe_bias": htf_bias,
         "market_structure": {"bos": bos, "choch": choch, "last_swing_high": last_swing_high, "last_swing_low": last_swing_low},
