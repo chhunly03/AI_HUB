@@ -30,7 +30,7 @@ export async function GET(request: Request) {
   if (!allowedMarkets.has(market) || !symbol || symbol.length > 30) {
     return NextResponse.json({ error: 'Choose a supported market and symbol.' }, { status: 400 });
   }
-  const base = process.env.FUTURE_ZONES_AI_URL?.replace(/\\/$/, '');
+  const base = process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
   if (!base) return NextResponse.json({ error: 'Future Trade Zone AI service is not configured.' }, { status: 503 });
 
   try {
