@@ -1,16 +1,24 @@
 from app.training import paper_trading as paper
 
 
-def sample_candles(count=50):
+TIMEFRAME_SECONDS = {"5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
+COMMON_END = 1_700_000_000 + 50 * 3600
+
+
+def sample_candles(count=50, interval=3600, end_time=COMMON_END):
     return [
-        {"time": 1_700_000_000 + i * 3600, "open": 100.0, "high": 101.0,
+        {"time": end_time - (count - i) * interval, "open": 100.0, "high": 101.0,
          "low": 99.0, "close": 100.0, "volume": 1000.0}
         for i in range(count)
     ]
 
 
-def sample_mtf():
-    return {tf: sample_candles() for tf in ("5m", "15m", "1h", "4h", "1d")}
+def sample_mtf(end_time=COMMON_END, one_hour_count=50):
+    return {
+        tf: sample_candles(one_hour_count if tf == "1h" else 35,
+                           TIMEFRAME_SECONDS[tf], end_time)
+        for tf in ("5m", "15m", "1h", "4h", "1d")
+    }
 
 
 def fake_zones(*args, **kwargs):
@@ -53,7 +61,10 @@ def test_stop_wins_when_stop_and_target_are_both_touched_and_no_same_bar_reentry
     next_bar.update({"time": candles[-1]["time"] + 3600, "open": 100.0,
                      "high": 105.0, "low": 97.0, "close": 101.0})
     candles.append(next_bar)
-    result = paper.evaluate_paper_signal(candles, "BTCUSDT", "1h", "1h", "user-a", candles_by_timeframe=sample_mtf())
+    result = paper.evaluate_paper_signal(
+        candles, "BTCUSDT", "1h", "1h", "user-a",
+        candles_by_timeframe=sample_mtf(end_time=next_bar["time"] + 3600, one_hour_count=51),
+    )
 
     assert result["position_opened"] is False
     assert result["paper"]["open_positions"] == []
@@ -120,6 +131,58 @@ def test_conflicting_higher_timeframe_forces_wait(tmp_path, monkeypatch):
     assert result["position_opened"] is False
     assert result["paper"]["open_positions"] == []
     assert result["mtf_votes"]["4h"] == "bearish"
+
+
+def test_future_higher_timeframe_candle_is_excluded_from_analysis(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAPER_TRADING_DB_PATH", str(tmp_path / "paper.sqlite3"))
+    monkeypatch.setattr(paper, "predict_with_active_model", lambda *a: {
+        "status": "NO_ACTIVE_MODEL", "bias": "wait", "reason": "No approved compatible model."
+    })
+    seen = []
+
+    def recording_zones(candles, symbol, timeframe, higher_timeframe_candles=None, **kwargs):
+        seen.append({
+            "timeframe": timeframe,
+            "last_time": max((c.time for c in candles), default=None),
+            "higher_last_time": max((c.time for c in (higher_timeframe_candles or [])), default=None),
+        })
+        return fake_zones()
+
+    monkeypatch.setattr(paper, "analyze_zones", recording_zones)
+    mtf = sample_mtf()
+    future_daily = dict(mtf["1d"][-1])
+    future_daily["time"] += 86400
+    mtf["1d"].append(future_daily)
+
+    result = paper.evaluate_paper_signal(
+        sample_candles(), "BTCUSDT", "1h", "1h", "user-a", candles_by_timeframe=mtf
+    )
+
+    assert result["signal"]["decision"] == "WAIT"
+    assert seen
+    common_end = COMMON_END
+    assert all(item["last_time"] + TIMEFRAME_SECONDS[item["timeframe"]] <= common_end for item in seen)
+    assert all(item["higher_last_time"] is None or item["higher_last_time"] < future_daily["time"] for item in seen)
+
+
+def test_unfinished_model_candle_is_not_used(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAPER_TRADING_DB_PATH", str(tmp_path / "paper.sqlite3"))
+    captured = {}
+    monkeypatch.setattr(paper, "predict_with_active_model", lambda candles, *a: (
+        captured.update({"last_time": candles[-1]["time"]}) or
+        {"status": "NO_ACTIVE_MODEL", "bias": "wait", "reason": "No approved compatible model."}
+    ))
+    monkeypatch.setattr(paper, "analyze_zones", fake_zones)
+    candles = sample_candles()
+    unfinished = dict(candles[-1])
+    unfinished["time"] = int(datetime.now(timezone.utc).timestamp()) - 100
+    candles.append(unfinished)
+    # Keep a valid MTF feed ending at the completed candle's close.
+    result = paper.evaluate_paper_signal(
+        candles[:-1], "BTCUSDT", "1h", "1h", "user-a", candles_by_timeframe=sample_mtf()
+    )
+    assert result["signal"]["decision"] == "WAIT"
+    assert captured["last_time"] == candles[-2]["time"]
 
 
 def test_paper_api_requires_internal_service_key(monkeypatch):
