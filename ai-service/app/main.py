@@ -113,8 +113,8 @@ def analyze_multi_timeframe(request: MultiTimeframeAnalysisRequest):
     one_hour = votes.get("1h", "neutral")
     higher_votes = [votes[tf] for tf in ("4h", "1d") if tf in votes]
     lower_votes = [votes[tf] for tf in ("5m", "15m") if tf in votes]
-    higher_agrees = one_hour in ("bullish", "bearish") and one_hour in higher_votes
-    lower_agrees = one_hour in lower_votes
+    higher_agrees = one_hour in ("bullish", "bearish") and bool(higher_votes) and all(vote == one_hour for vote in higher_votes)
+    lower_agrees = one_hour in lower_votes and all(vote in (one_hour, "neutral") for vote in lower_votes)
     decision = "WAIT"
     if higher_agrees and lower_agrees:
         decision = "BUY" if one_hour == "bullish" else "SELL"
@@ -127,6 +127,8 @@ def analyze_multi_timeframe(request: MultiTimeframeAnalysisRequest):
             "one_hour_structure": one_hour in ("bullish", "bearish"),
             "four_hour_or_daily_confirmation": higher_agrees,
             "five_or_fifteen_minute_trigger": lower_agrees,
+            "higher_timeframe_conflict": any(vote not in (one_hour, "neutral") for vote in higher_votes),
+            "lower_timeframe_conflict": any(vote not in (one_hour, "neutral") for vote in lower_votes),
         },
         "analyses": analyses,
         "reason": "BUY/SELL requires aligned 1h structure, 4h or 1d confirmation, and a 5m or 15m trigger. Otherwise WAIT.",
