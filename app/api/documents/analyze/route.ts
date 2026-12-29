@@ -84,8 +84,8 @@ export async function POST(request: Request) {
         await refundCredit(reservation); reservation = null;
         return NextResponse.json({ error: 'This document appears to be empty or contains no readable text.' }, { status: 400 });
       }
-      if (text.length > 100000) text = text.slice(0, 100000) + '\\n[Document text truncated at 100,000 characters]';
-      parts = [{ text: `${instruction}\\n\\n--- DOCUMENT CONTENT ---\\n${text}\\n--- END DOCUMENT ---` }];
+      if (text.length > 100000) text = text.slice(0, 100000) + '\n[Document text truncated at 100,000 characters]';
+      parts = [{ text: `${instruction}\n\n--- DOCUMENT CONTENT ---\n${text}\n--- END DOCUMENT ---` }];
     }
     const aiResult = await generateGeminiContentWithFallback([{ parts }], 4096, process.env.GEMINI_DOCUMENT_MODEL);
     const result = aiResult.text;
