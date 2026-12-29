@@ -57,6 +57,8 @@ services:
       TRAINING_HTTP_TIMEOUT_SECONDS: ${TRAINING_HTTP_TIMEOUT_SECONDS:-10}
       MODEL_REGISTRY_DIR: /srv/models
       ANALYST_TRACKING_DB_PATH: /srv/data/analyst_tracking.sqlite3
+      ORCHESTRATION_DB_PATH: /srv/data/orchestration.sqlite3
+      ORCHESTRATION_API_KEY: ${ORCHESTRATION_API_KEY:-}
       PAPER_TRADING_API_KEY: ${PAPER_TRADING_API_KEY:-}
     depends_on:
       kafka:
