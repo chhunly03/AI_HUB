@@ -45,6 +45,22 @@ class AnalysisRequest(BaseModel):
     higher_timeframe_candles: list[CandleInput] = Field(default_factory=list, max_length=2000)
 
 
+class MultiTimeframeAnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=1, max_length=30)
+    candles_by_timeframe: dict[str, list[CandleInput]] = Field(min_length=1, max_length=5)
+
+
+class BacktestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=1, max_length=30)
+    timeframe: Literal["5m", "15m", "1h", "4h", "1d"]
+    candles: list[CandleInput] = Field(min_length=100, max_length=1500)
+    fee_bps: float = Field(default=5.0, ge=0, le=100)
+    slippage_bps: float = Field(default=2.0, ge=0, le=100)
+    risk_per_trade_pct: float = Field(default=1.0, ge=0.1, le=5.0)
+    max_holding_bars: int = Field(default=48, ge=1, le=500)
+
 @app.get("/v1/knowledge/trading")
 def trading_knowledge():
     """Return the versioned trading-concepts reference used by the analyst."""
@@ -66,6 +82,75 @@ def analyze(request: AnalysisRequest):
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+
+@app.post("/v1/zones/analyze-multi-timeframe")
+def analyze_multi_timeframe(request: MultiTimeframeAnalysisRequest):
+    """Analyze independently supplied closed-candle series; never synthesize missing timeframes."""
+    allowed = ["5m", "15m", "1h", "4h", "1d"]
+    unknown = set(request.candles_by_timeframe) - set(allowed)
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unsupported timeframes: {', '.join(sorted(unknown))}")
+    series = {
+        tf: [Candle(**item.model_dump()) for item in rows]
+        for tf, rows in request.candles_by_timeframe.items()
+    }
+    ordered = [tf for tf in allowed if tf in series]
+    analyses = {}
+    for index, tf in enumerate(ordered):
+        higher = series[ordered[index + 1]] if index + 1 < len(ordered) else []
+        analyses[tf] = analyze_zones(series[tf], request.symbol.upper(), tf, higher)
+    votes = {}
+    for tf, result in analyses.items():
+        scenarios = result.get("scenarios") or {}
+        if scenarios.get("bullish") and not scenarios.get("bearish"):
+            votes[tf] = "bullish"
+        elif scenarios.get("bearish") and not scenarios.get("bullish"):
+            votes[tf] = "bearish"
+        else:
+            votes[tf] = "neutral"
+
+    # Require 1h structure, 4h/1d confirmation, and a 5m/15m trigger.
+    one_hour = votes.get("1h", "neutral")
+    higher_votes = [votes[tf] for tf in ("4h", "1d") if tf in votes]
+    lower_votes = [votes[tf] for tf in ("5m", "15m") if tf in votes]
+    higher_agrees = one_hour in ("bullish", "bearish") and one_hour in higher_votes
+    lower_agrees = one_hour in lower_votes
+    decision = "WAIT"
+    if higher_agrees and lower_agrees:
+        decision = "BUY" if one_hour == "bullish" else "SELL"
+    return {
+        "symbol": request.symbol.upper(),
+        "decision": decision,
+        "directional_bias": one_hour if one_hour in ("bullish", "bearish") else "neutral",
+        "timeframe_votes": votes,
+        "requirements": {
+            "one_hour_structure": one_hour in ("bullish", "bearish"),
+            "four_hour_or_daily_confirmation": higher_agrees,
+            "five_or_fifteen_minute_trigger": lower_agrees,
+        },
+        "analyses": analyses,
+        "reason": "BUY/SELL requires aligned 1h structure, 4h or 1d confirmation, and a 5m or 15m trigger. Otherwise WAIT.",
+        "disclaimer": "Timeframe agreement is a confluence filter, not a probability or profit guarantee.",
+    }
+
+
+@app.post("/v1/backtest/zones")
+def backtest_zones(request: BacktestRequest):
+    """Run a causal historical simulation with next-bar entries and trading costs."""
+    try:
+        from app.zones.backtest import run_walk_forward_backtest
+        candles = [Candle(**item.model_dump()) for item in request.candles]
+        return run_walk_forward_backtest(
+            candles=candles,
+            symbol=request.symbol,
+            timeframe=request.timeframe,
+            fee_bps=request.fee_bps,
+            slippage_bps=request.slippage_bps,
+            risk_per_trade_pct=request.risk_per_trade_pct,
+            max_holding_bars=request.max_holding_bars,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 class ForecastRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
