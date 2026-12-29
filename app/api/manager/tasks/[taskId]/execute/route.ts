@@ -89,7 +89,7 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
       .select('id,role_key,status,assigned_agent,attempt,result,evidence')
       .eq('task_id', taskId);
     if (itemsError) throw itemsError;
-    const next = stageOrder.map(role => items?.find(item => item.role_key === role && item.status === 'queued')).find(Boolean);
+    const next = stageOrder.map(role => items?.find(item => item.role_key === role && item.status === 'in_progress' && !item.result) || items?.find(item => item.role_key === role && item.status === 'queued')).find(Boolean);
     if (!next) return NextResponse.json({ error: 'No queued agent stage is available. Check the task status and work-item history.' }, { status: 409 });
     const stage = next.role_key as Stage;
     const { data: claimed, error: claimError } = await client.from('ai_manager_work_items')
