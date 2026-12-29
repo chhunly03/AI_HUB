@@ -47,7 +47,7 @@ class RecordRequest(BaseModel):
     reference_price: float = Field(gt=0)
     score_points: dict[str, int]
     setup: dict[str, Any] | None = None
-    model_version: str = Field(default="smc-confluence-v1", max_length=80)
+    model_version: str = Field(default="smc-confluence-v1", max_length=256)
 
 
 class CandleRow(BaseModel):
