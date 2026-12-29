@@ -14,11 +14,13 @@ from app.forecast import generate_forecasts
 from app.analyst.api import router as analyst_router
 from app.analyst.tracking import router as analyst_tracking_router
 from app.forecast_intelligence import router as forecast_intelligence_router
+from app.orchestration import router as orchestration_router
 
 app = FastAPI(title="SparkTools Future Trade Zone Engine", version="0.1.0")
 app.include_router(analyst_router)
 app.include_router(analyst_tracking_router)
 app.include_router(forecast_intelligence_router)
+app.include_router(orchestration_router)
 
 
 @app.on_event("startup")
