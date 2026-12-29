@@ -66,7 +66,17 @@ def _connect():
       created_at TEXT NOT NULL, FOREIGN KEY(task_id) REFERENCES orchestration_tasks(id)
     );
     """)
-    try:\n        yield conn\n        conn.commit()\n    except Exception:\n        conn.rollback()\n        raise\n    finally:\n        conn.close()\n\n\ndef _now() -> str:
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
