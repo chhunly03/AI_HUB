@@ -1,0 +1,165 @@
+type ProviderName = 'gemini' | 'openai' | 'anthropic';
+type Usage = { inputTokens: number; outputTokens: number };
+type ProviderResult = { text: string; provider: ProviderName; model: string; usage: Usage; latencyMs: number; estimatedCostUsd: number | null };
+type ProviderState = { requests: number; successes: number; failures: number; fallbacks: number; inputTokens: number; outputTokens: number; totalLatencyMs: number; lastFailureAt: string | null; lastError: string | null };
+const state: Record<ProviderName, ProviderState> = {
+  gemini: { requests: 0, successes: 0, failures: 0, fallbacks: 0, inputTokens: 0, outputTokens: 0, totalLatencyMs: 0, lastFailureAt: null, lastError: null },
+  openai: { requests: 0, successes: 0, failures: 0, fallbacks: 0, inputTokens: 0, outputTokens: 0, totalLatencyMs: 0, lastFailureAt: null, lastError: null },
+  anthropic: { requests: 0, successes: 0, failures: 0, fallbacks: 0, inputTokens: 0, outputTokens: 0, totalLatencyMs: 0, lastFailureAt: null, lastError: null }
+};
+const DEFAULT_TIMEOUT_MS = 20000;
+const DEFAULT_RETRIES = 2;
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const numberEnv = (name: string, fallback: number) => {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+};
+const configuredProviders = (): ProviderName[] => {
+  const requested = (process.env.AI_PROVIDER_ORDER || 'gemini,openai,anthropic').split(',').map(v => v.trim().toLowerCase());
+  return [...new Set(requested.filter((v): v is ProviderName => v === 'gemini' || v === 'openai' || v === 'anthropic'))]
+    .filter(provider => provider === 'gemini' ? Boolean(process.env.GEMINI_API_KEY) : provider === 'openai' ? Boolean(process.env.OPENAI_API_KEY) : Boolean(process.env.ANTHROPIC_API_KEY));
+};
+const modelList = (provider: ProviderName): string[] => {
+  if (provider === 'gemini') {
+    const values = [process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash').split(',')];
+    return [...new Set(values.map(v => v.trim().replace(/^models\//, '')).filter(Boolean))];
+  }
+  if (provider === 'openai') return [(process.env.OPENAI_MODEL || 'gpt-4.1-mini').trim()];
+  return [(process.env.ANTHROPIC_MODEL || 'claude-3-5-haiku-latest').trim()];
+};
+const retryable = (status: number, message: string) =>
+  status === 429 || status === 503 || status === 500 || status === 502 || status === 504 ||
+  /overload|high demand|temporarily unavailable|resource exhausted|capacity|rate.?limit/i.test(message);
+const extractText = (provider: ProviderName, data: any): string => {
+  if (provider === 'gemini') {
+    if (typeof data?.output_text === 'string') return data.output_text.trim();
+    return (data?.steps || []).filter((step: any) => step?.type === 'model_output')
+      .flatMap((step: any) => step.content || []).filter((item: any) => item?.type === 'text')
+      .map((item: any) => item.text).join('\n').trim();
+  }
+  if (provider === 'openai') {
+    if (typeof data?.output_text === 'string') return data.output_text.trim();
+    return (data?.output || []).flatMap((item: any) => item.content || [])
+      .filter((item: any) => item.type === 'output_text' && typeof item.text === 'string')
+      .map((item: any) => item.text).join('\n').trim();
+  }
+  return (data?.content || []).filter((item: any) => item.type === 'text' && typeof item.text === 'string')
+    .map((item: any) => item.text).join('\n').trim();
+};
+const extractUsage = (provider: ProviderName, data: any): Usage => {
+  const usage = data?.usage || {};
+  return provider === 'anthropic'
+    ? { inputTokens: Number(usage.input_tokens) || 0, outputTokens: Number(usage.output_tokens) || 0 }
+    : { inputTokens: Number(usage.input_tokens ?? usage.prompt_tokens) || 0, outputTokens: Number(usage.output_tokens ?? usage.completion_tokens) || 0 };
+};
+const estimateCost = (provider: ProviderName, usage: Usage): number | null => {
+  const prefix = provider.toUpperCase();
+  const inputRate = process.env[`AI_COST_${prefix}_INPUT_PER_1M`];
+  const outputRate = process.env[`AI_COST_${prefix}_OUTPUT_PER_1M`];
+  if (inputRate === undefined || outputRate === undefined) return null;
+  return (usage.inputTokens * numberEnv(`AI_COST_${prefix}_INPUT_PER_1M`, 0) +
+    usage.outputTokens * numberEnv(`AI_COST_${prefix}_OUTPUT_PER_1M`, 0)) / 1_000_000;
+};
+async function requestProvider(provider: ProviderName, model: string, input: string, instructions: string, maxOutputTokens: number, timeoutMs: number) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let url: string, headers: Record<string, string>, body: unknown;
+    if (provider === 'gemini') {
+      url = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+      headers = { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY! };
+      body = { model, input, system_instruction: instructions, generation_config: { max_output_tokens: maxOutputTokens }, store: false };
+    } else if (provider === 'openai') {
+      url = 'https://api.openai.com/v1/responses';
+      headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.OPENAI_API_KEY!}` };
+      body = { model, input, instructions, max_output_tokens: maxOutputTokens, store: false };
+    } else {
+      url = 'https://api.anthropic.com/v1/messages';
+      headers = { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01' };
+      body = { model, max_tokens: maxOutputTokens, system: instructions, messages: [{ role: 'user', content: input }] };
+    }
+    const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), cache: 'no-store', signal: controller.signal });
+    const data = await response.json().catch(() => ({}));
+    const message = data?.error?.message || data?.error?.type || data?.message || '';
+    return { response, data, message: String(message) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+export class AIProvidersUnavailableError extends Error {
+  status = 503;
+  constructor(message: string) { super(message); this.name = 'AIProvidersUnavailableError'; }
+}
+export async function generateWithFallback(input: string, instructions: string, maxOutputTokens = 2048): Promise<ProviderResult> {
+  const providers = configuredProviders();
+  if (!providers.length) throw new AIProvidersUnavailableError('AI service is unavailable: no provider API keys are configured.');
+  const timeoutMs = Math.min(60000, Math.max(1000, numberEnv('AI_PROVIDER_TIMEOUT_MS', DEFAULT_TIMEOUT_MS)));
+  const retries = Math.min(4, Math.max(0, Math.floor(numberEnv('AI_PROVIDER_MAX_RETRIES', DEFAULT_RETRIES))));
+  let lastMessage = 'All configured AI providers failed.';
+  let previousProviderFailed = false;
+  for (const provider of providers) {
+    const models = modelList(provider);
+    for (const model of models) {
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        const started = Date.now();
+        state[provider].requests++;
+        try {
+          const { response, data, message } = await requestProvider(provider, model, input, instructions, maxOutputTokens, timeoutMs);
+          const latencyMs = Date.now() - started;
+          state[provider].totalLatencyMs += latencyMs;
+          if (!response.ok) {
+            const errorText = message || `HTTP ${response.status}`;
+            state[provider].failures++;
+            state[provider].lastFailureAt = new Date().toISOString();
+            state[provider].lastError = `HTTP ${response.status}: ${errorText.slice(0, 180)}`;
+            console.error('[ai-provider] provider_failure', { provider, model, status: response.status, attempt: attempt + 1, latencyMs, message: errorText.slice(0, 180) });
+            if (retryable(response.status, errorText) && attempt < retries) {
+              const delayMs = Math.min(8000, numberEnv('AI_PROVIDER_BACKOFF_BASE_MS', 500) * (2 ** attempt)) + Math.floor(Math.random() * 200);
+              await sleep(delayMs);
+              continue;
+            }
+            lastMessage = errorText;
+            break;
+          }
+          const text = extractText(provider, data);
+          if (!text) { lastMessage = `${provider} returned an empty response.`; state[provider].failures++; break; }
+          const usage = extractUsage(provider, data);
+          state[provider].successes++;
+          state[provider].inputTokens += usage.inputTokens;
+          state[provider].outputTokens += usage.outputTokens;
+          if (previousProviderFailed) state[provider].fallbacks++;
+          console.info('[ai-provider] provider_success', { provider, model, latencyMs, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, estimatedCostUsd: estimateCost(provider, usage) });
+          return { text, provider, model, usage, latencyMs, estimatedCostUsd: estimateCost(provider, usage) };
+        } catch (error) {
+          const latencyMs = Date.now() - started;
+          state[provider].totalLatencyMs += latencyMs;
+          const message = error instanceof Error ? error.message : 'Network error';
+          state[provider].failures++;
+          state[provider].lastFailureAt = new Date().toISOString();
+          state[provider].lastError = message.slice(0, 180);
+          console.error('[ai-provider] provider_exception', { provider, model, attempt: attempt + 1, latencyMs, message: message.slice(0, 180) });
+          lastMessage = /abort|timeout/i.test(message) ? `${provider} timed out.` : message;
+          if (attempt < retries) {
+            const delayMs = Math.min(8000, numberEnv('AI_PROVIDER_BACKOFF_BASE_MS', 500) * (2 ** attempt)) + Math.floor(Math.random() * 200);
+            await sleep(delayMs);
+            continue;
+          }
+        }
+      }
+    }
+    previousProviderFailed = true;
+    console.warn('[ai-provider] fallback', { failedProvider: provider, nextProvider: providers[providers.indexOf(provider) + 1] || null, reason: lastMessage.slice(0, 180) });
+  }
+  throw new AIProvidersUnavailableError(`All configured AI providers are unavailable. No analysis was generated. Last provider error: ${lastMessage.slice(0, 220)}`);
+}
+export function getAIProviderHealth() {
+  const configured = configuredProviders();
+  return {
+    configuredProviders: configured,
+    providers: Object.fromEntries((['gemini', 'openai', 'anthropic'] as ProviderName[]).map(provider => {
+      const item = state[provider];
+      return [provider, { configured: configured.includes(provider), ...item, averageLatencyMs: item.requests ? Math.round(item.totalLatencyMs / item.requests) : null }];
+    })),
+    policy: { timeoutMs: Math.min(60000, Math.max(1000, numberEnv('AI_PROVIDER_TIMEOUT_MS', DEFAULT_TIMEOUT_MS))), maxRetries: Math.min(4, Math.max(0, Math.floor(numberEnv('AI_PROVIDER_MAX_RETRIES', DEFAULT_RETRIES)))), backoff: 'exponential with jitter' }
+  };
+}
