@@ -77,11 +77,14 @@ export default function ManagerPage() {
   async function runNextAgent(taskId: string) {
     setExecutingTask(taskId); setError(''); setNotice('');
     try {
-      const response = await fetch('/api/manager/tasks/' + encodeURIComponent(taskId) + '/execute', { method: 'POST' });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Agent execution failed.');
-      setNotice(data.message || 'Agent stage finished.');
-      await load();
+      for (let step = 0; step < 7; step += 1) {
+        const response = await fetch('/api/manager/tasks/' + encodeURIComponent(taskId) + '/execute', { method: 'POST' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Agent execution failed.');
+        await load();
+        if (data.blocked) { setNotice(data.message || 'Agent workflow is blocked pending a required integration.'); break; }
+        if (step === 6) setNotice('Available AI planning stages have finished.');
+      }
       setExpanded(taskId);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Agent execution failed.');
