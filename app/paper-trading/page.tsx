@@ -47,19 +47,25 @@ export default function PaperTradingPage() {
   async function evaluate() {
     setBusy(true); setError(''); setNotice('Fetching verified chart candles and evaluating the latest completed bar…');
     try {
-      const chartResponse = await fetch('/api/trading/chart?market=crypto&symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe)+'&limit=180',{cache:'no-store'});
-      const chart = await chartResponse.json();
-      if (!chartResponse.ok || !Array.isArray(chart.candles)) throw new Error(chart.error || 'Market candles are unavailable.');
+      const frames = ['5m','15m','1h','4h','1d'];
+      const entries = await Promise.all(frames.map(async frame => {
+        const chartResponse = await fetch('/api/trading/chart?market=crypto&symbol='+encodeURIComponent(symbol)+'&timeframe='+frame+'&limit=180',{cache:'no-store'});
+        const chart = await chartResponse.json();
+        if (!chartResponse.ok || !Array.isArray(chart.candles)) throw new Error(frame+': '+(chart.error || 'market candles are unavailable.'));
+        return [frame,chart.candles] as const;
+      }));
+      const candles_by_timeframe = Object.fromEntries(entries);
       const response = await fetch('/api/paper-trading',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({symbol,timeframe,horizon,candles:chart.candles,risk_per_trade_pct:1,fee_bps:5,slippage_bps:2}),
+        body:JSON.stringify({symbol,timeframe,horizon,candles_by_timeframe,risk_per_trade_pct:1,fee_bps:5,slippage_bps:2}),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || data.error || 'Signal evaluation failed.');
       setState(data.paper || null);
       const decision = data.signal?.decision || 'WAIT';
+      const votes = data.mtf_votes ? ' · MTF: '+Object.entries(data.mtf_votes).map(([tf,vote])=>tf+' '+vote).join(', ') : '';
       setNotice(data.idempotent_replay ? 'This candle was already evaluated; no duplicate signal or trade was created.' :
-        decision + (data.position_opened ? ' · simulated position opened.' : ' · no new position opened.'));
+        decision + votes + (data.position_opened ? ' · simulated position opened.' : ' · no new position opened.'));
     } catch(e) { setError(e instanceof Error ? e.message : 'Paper evaluation failed.'); setNotice(''); }
     finally { setBusy(false); }
   }
@@ -103,14 +109,14 @@ export default function PaperTradingPage() {
         </section>
         <section className="rounded-xl border border-slate-800 bg-slate-900 p-4">
           <h2 className="mb-3 text-lg font-semibold">Recent signal history</h2>
-          {state.signals.length ? <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead className="text-xs text-slate-400"><tr><th className="p-2">Time</th><th className="p-2">Market</th><th className="p-2">Horizon</th><th className="p-2">Decision</th><th className="p-2">Confidence</th><th className="p-2">Model</th></tr></thead><tbody>{state.signals.map(s=><tr key={s.id} className="border-t border-slate-800"><td className="p-2">{time(s.candle_time)}</td><td className="p-2">{s.symbol} · {s.timeframe}</td><td className="p-2">{s.horizon}</td><td className={'p-2 font-semibold '+(s.decision==='BUY'?'text-emerald-400':s.decision==='SELL'?'text-red-400':'text-slate-300')}>{s.decision}</td><td className="p-2">{s.confidence==null?'—':(s.confidence*100).toFixed(1)+'%'}</td><td className="p-2 font-mono text-xs">{s.model_id || 'No active model'}</td></tr>)}</tbody></table></div> : <p className="text-sm text-slate-400">No evaluated signals yet. Select a market and evaluate a completed candle.</p>}
+          {state.signals.length ? <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead className="text-xs text-slate-400"><tr><th className="p-2">Time</th><th className="p-2">Market</th><th className="p-2">Horizon</th><th className="p-2">Decision</th><th className="p-2">Raw model score</th><th className="p-2">Model</th></tr></thead><tbody>{state.signals.map(s=><tr key={s.id} className="border-t border-slate-800"><td className="p-2">{time(s.candle_time)}</td><td className="p-2">{s.symbol} · {s.timeframe}</td><td className="p-2">{s.horizon}</td><td className={'p-2 font-semibold '+(s.decision==='BUY'?'text-emerald-400':s.decision==='SELL'?'text-red-400':'text-slate-300')}>{s.decision}</td><td className="p-2">{s.confidence==null?'—':(s.confidence*100).toFixed(1)+'%'}</td><td className="p-2 font-mono text-xs">{s.model_id || 'No active model'}</td></tr>)}</tbody></table></div> : <p className="text-sm text-slate-400">No evaluated signals yet. Select a market and evaluate a completed candle.</p>}
         </section>
         <section className="rounded-xl border border-slate-800 bg-slate-900 p-4">
           <h2 className="mb-3 text-lg font-semibold">Closed paper trades</h2>
           {state.closed_positions.length ? <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="text-xs text-slate-400"><tr><th className="p-2">Market</th><th className="p-2">Side</th><th className="p-2">Entry</th><th className="p-2">Exit</th><th className="p-2">Net P&L</th><th className="p-2">Exit reason</th><th className="p-2">Closed</th></tr></thead><tbody>{state.closed_positions.map(p=><tr key={p.id} className="border-t border-slate-800"><td className="p-2">{p.symbol} · {p.timeframe}</td><td className="p-2">{p.side.toUpperCase()}</td><td className="p-2 tabular-nums">{fmt(p.entry_price)}</td><td className="p-2 tabular-nums">{fmt(p.exit_price)}</td><td className={'p-2 tabular-nums '+((p.realized_pnl||0)>=0?'text-emerald-400':'text-red-400')}>{fmt(p.realized_pnl)}</td><td className="p-2">{p.exit_reason}</td><td className="p-2">{time(p.exit_time)}</td></tr>)}</tbody></table></div> : <p className="text-sm text-slate-400">No closed paper trades yet.</p>}
         </section>
       </>}
-      <p className="text-xs leading-6 text-slate-500">Starting balance is simulated and stored by the AI service. Paper trading estimates include configured fees and slippage, but exclude funding, variable spread, market impact, latency, liquidity constraints and broker-specific execution. Past results do not predict future performance.</p>
+      <p className="text-xs leading-6 text-slate-500">Starting balance is simulated and stored per signed-in user. Paper entries require an approved model, a matching SMC zone scenario, and aligned 5m/15m/1h/4h/1d confluence. The displayed model score is not calibrated probability. Simulations include configured fees and slippage but exclude funding, variable spread, market impact, latency, liquidity constraints and broker-specific execution. Past results do not predict future performance.</p>
     </div>
   </main>;
 }
