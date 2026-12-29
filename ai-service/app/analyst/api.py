@@ -4,6 +4,7 @@ from typing import Literal
 
 from app.zones.engine import Candle
 from app.analyst.intelligence import analyze_market
+from app.analyst.tracking import RecordRequest, record_forecast
 
 router = APIRouter(prefix="/v1/analyst", tags=["AI Analyst"])
 AllowedTimeframe = Literal["5m", "15m", "1h", "4h", "1d"]
@@ -23,6 +24,26 @@ def analyst_analyze(request: AnalystRequest):
             timeframe: [Candle(**candle) for candle in rows]
             for timeframe, rows in request.candles_by_timeframe.items()
         }
-        return analyze_market(request.symbol, request.timeframe, feeds)
+        result = analyze_market(request.symbol, request.timeframe, feeds)
+        # Persist each distinct data cutoff once. Tracking is best-effort so a
+        # temporary local-disk issue never turns a valid analysis into an outage.
+        try:
+            tracking = RecordRequest(
+                symbol=result["symbol"],
+                timeframe=result["timeframe"],
+                decision=result["decision"],
+                analysis_at=result["analysis_at"],
+                data_as_of=result["data_as_of"],
+                reference_price=float(result["primary_indicators"]["latest_close"]),
+                score_points=result["score_points"],
+                setup=result.get("setup"),
+            )
+            result["forecast_tracking"] = record_forecast(tracking)
+        except Exception as tracking_error:
+            result["forecast_tracking"] = {
+                "status": "UNAVAILABLE",
+                "message": str(tracking_error)[:240],
+            }
+        return result
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
