@@ -273,6 +273,19 @@ def get_paper_state(account_id: str, conn: sqlite3.Connection | None = None, lim
         signals = conn.execute("SELECT * FROM paper_signals WHERE account_id=? ORDER BY candle_time DESC LIMIT ?",(account_id,limit)).fetchall()
         wins = conn.execute("SELECT COUNT(*) AS n FROM paper_positions WHERE account_id=? AND status='CLOSED' AND realized_pnl>0",(account_id,)).fetchone()["n"]
         closed = conn.execute("SELECT COUNT(*) AS n FROM paper_positions WHERE account_id=? AND status='CLOSED'",(account_id,)).fetchone()["n"]
+        outcomes = conn.execute(
+            "SELECT realized_pnl FROM paper_positions WHERE account_id=? AND status='CLOSED' ORDER BY exit_time ASC,id ASC",
+            (account_id,),
+        ).fetchall()
+        pnl_values = [float(row["realized_pnl"] or 0) for row in outcomes]
+        gross_profit = sum(value for value in pnl_values if value > 0)
+        gross_loss = abs(sum(value for value in pnl_values if value < 0))
+        equity, peak, max_drawdown = initial, initial, 0.0
+        for value in pnl_values:
+            equity += value
+            peak = max(peak, equity)
+            if peak > 0:
+                max_drawdown = max(max_drawdown, (peak-equity)/peak)
         pnl = balance-initial
         return {
             "mode":"PAPER_ONLY","real_orders_enabled":False,"initial_capital":initial,
@@ -282,6 +295,9 @@ def get_paper_state(account_id: str, conn: sqlite3.Connection | None = None, lim
             "signals":[dict(r) for r in signals],
             "metrics":{"closed_trades":int(closed),"wins":int(wins),"losses":int(closed)-int(wins),
                        "win_rate_pct":round(int(wins)/int(closed)*100,2) if closed else None,
+                       "profit_factor":round(gross_profit/gross_loss,4) if gross_loss else ("infinite" if gross_profit else None),
+                       "expectancy_pnl":round(sum(pnl_values)/len(pnl_values),4) if pnl_values else None,
+                       "max_drawdown_pct":round(max_drawdown*100,4),
                        "realized_return_pct":round(pnl/initial*100,4) if initial else 0.0},
             "disclaimer":"Paper results are simulated and are not evidence of live execution quality or future profitability.",
         }
