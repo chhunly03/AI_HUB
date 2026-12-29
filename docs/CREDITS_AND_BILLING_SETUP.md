@@ -109,40 +109,29 @@ Existing account-free generation is intentionally preserved. Credit enforcement 
 - One credit is reserved for signed-in users and refunded when analysis fails.
 - Gemini prompt and PDF processing costs are separate from the SparkTools credit count; monitor provider usage.
 
-### Paddle sandbox and live setup
-The application now includes:
-- Authenticated checkout initialization from the pricing page.
-- A server-side Paddle webhook endpoint at `/api/billing/paddle-webhook`.
-- Paddle signature verification with a five-minute timestamp tolerance.
-- Idempotent payment/status event RPCs in `supabase/paddle_billing.sql`.
-- A customer portal endpoint at `/api/billing/portal` for invoices, payment methods and subscription management.
+### Paddle integration status — NOT IMPLEMENTED
 
-Apply the additional SQL migration `supabase/paddle_billing.sql` after `supabase/saas_credits.sql`. Configure the following server environment variables privately:
+Repository audit (2026-12-30) found that the Paddle checkout, webhook and customer portal routes described in earlier versions of this document are **not present in the current source tree**. There is no `app/api/billing` route, no pricing page, and no `lib/billing/provider.ts` adapter in the current `main` branch.
 
-```env
-BILLING_PROVIDER=paddle
-BILLING_SELLER_COUNTRY=KH
-PADDLE_ENVIRONMENT=sandbox
-PADDLE_API_KEY=
-NEXT_PUBLIC_PADDLE_CLIENT_TOKEN=
-PADDLE_WEBHOOK_SECRET=
-PADDLE_PRO_PRICE_ID=
-PADDLE_BUSINESS_PRICE_ID=
-```
+The SQL file `supabase/paddle_billing.sql` defines database functions for applying already-verified Paddle events, but SQL functions alone do not receive webhooks, verify Paddle signatures, or create checkout sessions. Do not configure a Paddle notification URL against this application yet.
 
-Use Paddle sandbox credentials and create recurring monthly price IDs for the two paid plans. Set the notification destination to `https://YOUR_DOMAIN/api/billing/paddle-webhook` and subscribe to at least:
-- `transaction.completed`
-- `subscription.canceled`
-- `subscription.past_due`
+The current `lib/server-credits.ts` explicitly disables credit reservation and refund: `reserveCreditForCurrentUser()` returns `null`. The dashboard also describes the workspace as free with no paid subscription. Consequently, the Pro/Business figures above are planning examples only; they are not enforceable or purchasable plans.
 
-The API key needs permission to create customer portal sessions (`customer_portal_session.write`). Store the API key and webhook secret only in server environment variables. The client token and price IDs are intended for checkout initialization; never expose the API key or webhook secret.
+**Current safe operating mode:** free access; no checkout; no paid entitlement activation. Do not add Stripe code based on generic Express examples. AI_HUB is a Next.js application and its documented target provider is Paddle.
 
-The webhook only grants or renews credits after a signed `transaction.completed` event containing the app user ID, mapped recurring price, Paddle customer/subscription IDs and billing period. It handles cancellation and past-due status events. Other event types are acknowledged without changing entitlements. Test the exact event payloads in Paddle sandbox before live use.
+Before enabling payments, implement and verify all of the following in this repository:
+1. Server-side authenticated Paddle checkout creation using server-owned price-ID allowlists (never accept client-supplied amounts).
+2. Raw-body Paddle webhook signature verification, timestamp validation and event-ID idempotency.
+3. Verified transaction-to-user mapping and safe entitlement updates; handle renewals, cancellation, past-due, refunds and out-of-order events.
+4. Customer portal session creation for the authenticated account only.
+5. Sandbox integration tests for checkout, forged signatures, duplicate events, wrong-user metadata, renewal, cancellation and failed/refunded payments.
+6. A clear customer pricing, renewal, cancellation and refund experience.
 
-**Important:** Paddle checkout is not production-ready until both SQL migrations are applied, credentials and price IDs are configured, the notification destination is verified, and the complete sandbox subscription lifecycle has been tested. Live processing additionally requires Paddle approval. A successful redirect alone never grants a paid plan.
+Apply `supabase/paddle_billing.sql` only as part of the reviewed integration rollout. The migration does not make checkout or webhooks operational by itself.
 
 ### Billing portal
-Signed-in customers with a Paddle customer ID can use **Manage billing & invoices** from the dashboard. The portal link is created on demand and is not stored because Paddle links are temporary.
+
+No customer billing portal endpoint or dashboard link is currently present in the source tree. Do not advertise **Manage billing & invoices** until the authenticated Paddle portal route is implemented and tested.
 
 ### Remaining launch checks
 - Verify the Gemini image model and image response shape against the active API key/model in a real staging environment.
