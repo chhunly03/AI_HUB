@@ -7,12 +7,11 @@ import os
 import sqlite3
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 router = APIRouter(prefix="/v1/analyst/forecasts", tags=["AI Analyst Forecast Evaluation"])
 HORIZONS = {"15m": 900, "1h": 3600, "4h": 14400, "24h": 86400}
-TIMEFRAME_SECONDS = {"5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
 
 
 def _db() -> sqlite3.Connection:
@@ -118,7 +117,7 @@ def evaluate_forecasts(payload: EvaluateRequest) -> int:
     """, (payload.symbol.upper(), payload.timeframe, bars[-1].time)).fetchall()
     evaluated = 0
     for row in due:
-        start = next((i for i, bar in enumerate(bars) if bar.time >= row["issued_at"]), None)
+        start = next((i for i, bar in enumerate(bars) if bar.time >= row["data_as_of"]), None)
         target_index = next((i for i, bar in enumerate(bars) if bar.time >= row["target_at"]), None)
         if target_index is None:
             continue
@@ -163,7 +162,7 @@ def get_performance(symbol: str, timeframe: str) -> dict:
     """, (symbol.upper(), timeframe)).fetchone()
     rows = conn.execute("""
       SELECT horizon, COUNT(*) total, SUM(CASE WHEN outcome_at IS NOT NULL THEN 1 ELSE 0 END) evaluated,
-      AVG(direction_correct) accuracy, AVG(realized_return_pct) avg_return,
+      AVG(direction_correct) accuracy, AVG(CASE WHEN decision <> 'WAIT' THEN realized_return_pct END) avg_return,
       SUM(CASE WHEN setup_result='TARGET_1' THEN 1 ELSE 0 END) targets,
       SUM(CASE WHEN setup_result IN ('STOP','STOP_FIRST_AMBIGUOUS') THEN 1 ELSE 0 END) stops,
       SUM(CASE WHEN decision='WAIT' THEN 1 ELSE 0 END) wait_count
@@ -214,5 +213,5 @@ def evaluate_endpoint(request: EvaluateRequest):
 
 
 @router.get("/performance")
-def performance_endpoint(symbol: str = Field(min_length=1, max_length=30), timeframe: Literal["5m", "15m", "1h", "4h", "1d"] = "1h"):
+def performance_endpoint(symbol: str = Query(min_length=1, max_length=30), timeframe: Literal["5m", "15m", "1h", "4h", "1d"] = "1h"):
     return get_performance(symbol, timeframe)
