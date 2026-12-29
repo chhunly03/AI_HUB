@@ -98,3 +98,25 @@ def test_missing_timeframe_confirmation_fails_closed(tmp_path, monkeypatch):
     assert result["signal"]["decision"] == "WAIT"
     assert result["position_opened"] is False
     assert result["paper"]["open_positions"] == []
+
+
+def test_conflicting_higher_timeframe_forces_wait(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAPER_TRADING_DB_PATH", str(tmp_path / "paper.sqlite3"))
+    monkeypatch.setattr(paper, "predict_with_active_model", lambda *a: {
+        "status": "PREDICTED", "bias": "buy", "confidence": 0.72, "model_id": "approved-1"
+    })
+
+    def conflicting_zones(candles, symbol, timeframe, *args, **kwargs):
+        if timeframe == "4h":
+            return {"scenarios": {"bullish": None, "bearish": {"stop_loss": 102.0, "take_profits": [96.0]}}}
+        return fake_zones()
+
+    monkeypatch.setattr(paper, "analyze_zones", conflicting_zones)
+    result = paper.evaluate_paper_signal(
+        sample_candles(), "BTCUSDT", "1h", "1h", "user-a",
+        candles_by_timeframe=sample_mtf(),
+    )
+    assert result["signal"]["decision"] == "WAIT"
+    assert result["position_opened"] is False
+    assert result["paper"]["open_positions"] == []
+    assert result["mtf_votes"]["4h"] == "bearish"
