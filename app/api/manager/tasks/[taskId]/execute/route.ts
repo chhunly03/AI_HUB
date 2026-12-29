@@ -94,7 +94,7 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     const stage = next.role_key as Stage;
     const { data: claimed, error: claimError } = await client.from('ai_manager_work_items')
       .update({ status: 'in_progress', updated_at: new Date().toISOString() })
-      .eq('id', next.id).eq('status', 'queued').select('id').maybeSingle();
+      .eq('id', next.id).eq('status', next.status).select('id').maybeSingle();
     if (claimError) throw claimError;
     if (!claimed) return NextResponse.json({ error: 'Another worker has already claimed this stage. Refresh and try again.' }, { status: 409 });
     await client.from('ai_manager_tasks').update({
