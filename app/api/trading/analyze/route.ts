@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
+import { generateWithFallback } from '@/lib/ai-provider';
 
 export const runtime = 'nodejs';
 
@@ -105,8 +106,6 @@ export async function POST(request: Request) {
     if (symbol.length > 30 || question.length > 5000 || !['1s','1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','3d','1w','1M'].includes(timeframe)) {
       return NextResponse.json({ error: 'Check the symbol, message length and timeframe.' }, { status: 400 });
     }
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return NextResponse.json({ error: 'AI analysis is temporarily unavailable because the AI service is not configured.' }, { status: 503 });
 
     const history = Array.isArray(body.history) ? body.history.slice(-8).filter(turn =>
       (turn?.role === 'user' || turn?.role === 'assistant') && typeof turn.content === 'string'
@@ -217,21 +216,17 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
 
 `;
 
-    const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
-    let response: Response;
+    let providerResult;
     try {
-      response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({ model, input, system_instruction: systemInstruction, generation_config: { max_output_tokens: 2600 }, store: false }),
-        cache: 'no-store', signal: AbortSignal.timeout(55000)
-      });
+      providerResult = await generateWithFallback(input, systemInstruction, 2600);
     } catch (providerError) {
-      const timedOut = providerError instanceof Error && (providerError.name === 'TimeoutError' || providerError.name === 'AbortError' || /timeout|timed out|aborted/i.test(providerError.message));
-      return NextResponse.json({ error: timedOut ? 'The analyst took too long to reply. Please try a shorter message.' : 'Could not connect to the AI analyst. Please try again.' }, { status: timedOut ? 504 : 503 });
+      console.error('[trading-ai] all providers failed; analysis withheld:', providerError);
+      return NextResponse.json({
+        error: providerError instanceof Error ? providerError.message : 'All AI providers are unavailable. No analysis was generated.',
+        code: 'AI_PROVIDERS_UNAVAILABLE'
+      }, { status: 503 });
     }
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) return NextResponse.json({ error: data?.error?.message || 'The AI analyst is temporarily unavailable.' }, { status: response.status >= 500 ? 503 : response.status });
-    const parsed = parseOutput(data);
+    const parsed = parseOutput({ output_text: providerResult.text });
     if (!parsed?.answer || typeof parsed.answer !== 'string') return NextResponse.json({ error: 'The AI returned an empty response. Please try again.' }, { status: 502 });
     const allowed = ['bullish', 'bearish', 'neutral', 'caution'];
     const flow = Array.isArray(parsed.flow) ? parsed.flow.slice(0, 6).map((step: any, index: number) => ({
@@ -269,7 +264,8 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
     return NextResponse.json({
       answer: parsed.answer, flow: safeFlow, quote, technical, setup,
       marketData: { symbol: symbol.toUpperCase(), market, timeframe, source: quote?.source || 'No public quote available' },
-      modelPrediction
+      modelPrediction,
+      aiProvider: { provider: providerResult.provider, model: providerResult.model, latencyMs: providerResult.latencyMs, usage: providerResult.usage, estimatedCostUsd: providerResult.estimatedCostUsd }
     });
   } catch (error) {
     console.error('Trading chat error:', error);
