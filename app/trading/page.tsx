@@ -269,7 +269,7 @@ export default function TradingAnalystPage() {
       <p className="eyebrow">SPARKTOOLS AI · GLOBAL TRADING ANALYST</p>
       <h1>Your markets.<br/><span>One AI conversation.</span></h1>
       <p>Chat naturally with your analyst across crypto, global stocks, forex, commodities, indices and ETFs. Ask follow-up questions without losing the conversation.</p>
-      <div className="trading-disclaimer">Educational analysis only — not a trade instruction. Quotes are indicative and may be delayed. No broker connection or automatic trade execution.</div>
+      <div className="trading-disclaimer">Educational analysis only — not a trade instruction. Quotes may be delayed. No broker connection or real-order execution. Trading can lose all invested capital; no signal or stop-loss guarantees a maximum loss. WAIT is a valid outcome.</div>
     </header>
     <section className="trading-chat-layout wrap">
       <aside className="trading-history panel-surface">
