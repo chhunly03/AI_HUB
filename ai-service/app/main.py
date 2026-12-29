@@ -295,6 +295,45 @@ def training_models():
     return {**list_models(), "scheduler": scheduler_status()}
 
 
+
+
+class PaperTradingEvaluateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=3, max_length=30)
+    timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"]
+    horizon: Literal["15m", "1h", "4h", "24h"]
+    candles: list[CandleInput] = Field(min_length=50, max_length=500)
+    risk_per_trade_pct: float = Field(default=1.0, ge=0.1, le=2.0)
+    fee_bps: float = Field(default=5.0, ge=0, le=100)
+    slippage_bps: float = Field(default=2.0, ge=0, le=100)
+
+
+@app.get("/v1/paper-trading")
+def paper_trading_state(limit: int = Query(default=100, ge=1, le=500)):
+    from app.training.paper_trading import get_paper_state
+    return get_paper_state(limit=limit)
+
+
+@app.post("/v1/paper-trading/evaluate")
+def paper_trading_evaluate(request: PaperTradingEvaluateRequest):
+    from app.training.paper_trading import TIMEFRAME_SECONDS, evaluate_paper_signal
+    now = int(datetime.now(timezone.utc).timestamp())
+    completed = [
+        item.model_dump() for item in request.candles
+        if item.time + TIMEFRAME_SECONDS[request.timeframe] <= now
+    ]
+    if len(completed) < 50:
+        raise HTTPException(status_code=422, detail="At least 50 completed candles are required; the current unfinished candle is excluded.")
+    try:
+        return evaluate_paper_signal(
+            completed, request.symbol, request.timeframe, request.horizon,
+            risk_per_trade_pct=request.risk_per_trade_pct,
+            fee_bps=request.fee_bps, slippage_bps=request.slippage_bps,
+        )
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.post("/v1/training/approve/{model_id}")
 def training_approve(model_id: str):
     try:
