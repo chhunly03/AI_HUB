@@ -67,24 +67,8 @@ export async function POST(req: Request) {
 
     const aiResult = await generateWithFallback(input, prompts[tool], 2048);
     let result = aiResult.text;
-    if (!result) {
-      const chunks: string[] = [];
-      for (const step of data?.steps ?? []) {
-        if (step?.type !== 'model_output') continue;
-        for (const item of step?.content ?? []) {
-          if (item?.type === 'text' && typeof item.text === 'string') chunks.push(item.text);
-        }
-      }
-      result = chunks.join('\n').trim();
-    }
-    if (!result) {
-      await refundCredit(reservation);
-      reservation = null;
-      return NextResponse.json({ error: 'The AI provider did not return text. Please try again.' }, { status: 502 });
-    }
-
     await saveGenerationForCurrentUser(tool, input, result);
-    return NextResponse.json({ result, credits: null });
+    return NextResponse.json({ result, credits: null, aiProvider: { provider: aiResult.provider, model: aiResult.model, latencyMs: aiResult.latencyMs, usage: aiResult.usage, estimatedCostUsd: aiResult.estimatedCostUsd } });
   } catch (error) {
     await refundCredit(reservation);
     console.error('Generate route error:', error);
