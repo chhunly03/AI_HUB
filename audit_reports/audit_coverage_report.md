@@ -26,8 +26,8 @@
 | Priority | Count |
 |---|---:|
 | P0 — safety/security/correctness/release policy | 12 |
-| P1 — core product and engineering | 26 |
-| P2 — follow-on UX/integrations | 6 |
+| P1 — core product and engineering | 27 |
+| P2 — follow-on UX/integrations | 5 |
 | **Total** | **44** |
 
 ## Evidence coverage matrix
