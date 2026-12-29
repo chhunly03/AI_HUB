@@ -34,3 +34,29 @@ def test_invalid_ohlc_is_rejected_to_wait():
     candles[-1].high = candles[-1].low - 1
     result = analyze_zones(candles, "BTCUSDT", "1h")
     assert result["status"] == "WAIT"
+
+
+def transition_fixture(mode: str):
+    candles = sample_candles(80)
+    t = candles[50].time
+    # Bearish base followed by a strong bullish displacement creates a bullish OB.
+    candles[50] = Candle(t, 100.0, 100.2, 98.8, 99.0, 250)
+    candles[51] = Candle(t + 3600, 99.0, 103.2, 98.9, 103.0, 400)
+    candles[52] = Candle(t + 7200, 103.0, 103.4, 101.5, 102.0, 180)
+    candles[53] = Candle(t + 10800, 102.0, 102.8, 100.8, 101.5, 170)
+    if mode == "mitigation":
+        candles[54] = Candle(t + 14400, 101.5, 102.0, 99.4, 100.5, 220)
+    else:
+        candles[54] = Candle(t + 14400, 100.0, 100.2, 97.8, 98.2, 300)
+        candles[55] = Candle(t + 18000, 98.2, 99.5, 97.9, 98.5, 230)
+    return candles
+
+
+def test_bullish_order_block_retest_emits_mitigation_block():
+    result = analyze_zones(transition_fixture("mitigation"), "BTCUSDT", "1h")
+    assert any(z["kind"] == "bullish_mitigation_block" for z in result["mitigation_blocks"])
+
+
+def test_failed_bullish_order_block_retest_emits_bearish_breaker():
+    result = analyze_zones(transition_fixture("breaker"), "BTCUSDT", "1h")
+    assert any(z["kind"] == "bearish_breaker_block" for z in result["breaker_blocks"])

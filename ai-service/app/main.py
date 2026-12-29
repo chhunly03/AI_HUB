@@ -3,9 +3,10 @@ from typing import Literal
 import asyncio
 import json
 import os
+import secrets
 import uuid
 from aiokafka import AIOKafkaConsumer
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ConfigDict
 from app.zones.engine import Candle, analyze_zones
@@ -45,6 +46,22 @@ class AnalysisRequest(BaseModel):
     higher_timeframe_candles: list[CandleInput] = Field(default_factory=list, max_length=2000)
 
 
+class MultiTimeframeAnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=1, max_length=30)
+    candles_by_timeframe: dict[str, list[CandleInput]] = Field(min_length=1, max_length=5)
+
+
+class BacktestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=1, max_length=30)
+    timeframe: Literal["5m", "15m", "1h", "4h", "1d"]
+    candles: list[CandleInput] = Field(min_length=100, max_length=1500)
+    fee_bps: float = Field(default=5.0, ge=0, le=100)
+    slippage_bps: float = Field(default=2.0, ge=0, le=100)
+    risk_per_trade_pct: float = Field(default=1.0, ge=0.1, le=5.0)
+    max_holding_bars: int = Field(default=48, ge=1, le=500)
+
 @app.get("/v1/knowledge/trading")
 def trading_knowledge():
     """Return the versioned trading-concepts reference used by the analyst."""
@@ -66,6 +83,77 @@ def analyze(request: AnalysisRequest):
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+
+@app.post("/v1/zones/analyze-multi-timeframe")
+def analyze_multi_timeframe(request: MultiTimeframeAnalysisRequest):
+    """Analyze independently supplied closed-candle series; never synthesize missing timeframes."""
+    allowed = ["5m", "15m", "1h", "4h", "1d"]
+    unknown = set(request.candles_by_timeframe) - set(allowed)
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unsupported timeframes: {', '.join(sorted(unknown))}")
+    series = {
+        tf: [Candle(**item.model_dump()) for item in rows]
+        for tf, rows in request.candles_by_timeframe.items()
+    }
+    ordered = [tf for tf in allowed if tf in series]
+    analyses = {}
+    for index, tf in enumerate(ordered):
+        higher = series[ordered[index + 1]] if index + 1 < len(ordered) else []
+        analyses[tf] = analyze_zones(series[tf], request.symbol.upper(), tf, higher)
+    votes = {}
+    for tf, result in analyses.items():
+        scenarios = result.get("scenarios") or {}
+        if scenarios.get("bullish") and not scenarios.get("bearish"):
+            votes[tf] = "bullish"
+        elif scenarios.get("bearish") and not scenarios.get("bullish"):
+            votes[tf] = "bearish"
+        else:
+            votes[tf] = "neutral"
+
+    # Require 1h structure, 4h/1d confirmation, and a 5m/15m trigger.
+    one_hour = votes.get("1h", "neutral")
+    higher_votes = [votes[tf] for tf in ("4h", "1d") if tf in votes]
+    lower_votes = [votes[tf] for tf in ("5m", "15m") if tf in votes]
+    higher_agrees = one_hour in ("bullish", "bearish") and bool(higher_votes) and all(vote == one_hour for vote in higher_votes)
+    lower_agrees = one_hour in lower_votes and all(vote in (one_hour, "neutral") for vote in lower_votes)
+    decision = "WAIT"
+    if higher_agrees and lower_agrees:
+        decision = "BUY" if one_hour == "bullish" else "SELL"
+    return {
+        "symbol": request.symbol.upper(),
+        "decision": decision,
+        "directional_bias": one_hour if one_hour in ("bullish", "bearish") else "neutral",
+        "timeframe_votes": votes,
+        "requirements": {
+            "one_hour_structure": one_hour in ("bullish", "bearish"),
+            "four_hour_or_daily_confirmation": higher_agrees,
+            "five_or_fifteen_minute_trigger": lower_agrees,
+            "higher_timeframe_conflict": any(vote not in (one_hour, "neutral") for vote in higher_votes),
+            "lower_timeframe_conflict": any(vote not in (one_hour, "neutral") for vote in lower_votes),
+        },
+        "analyses": analyses,
+        "reason": "BUY/SELL requires aligned 1h structure, 4h or 1d confirmation, and a 5m or 15m trigger. Otherwise WAIT.",
+        "disclaimer": "Timeframe agreement is a confluence filter, not a probability or profit guarantee.",
+    }
+
+
+@app.post("/v1/backtest/zones")
+def backtest_zones(request: BacktestRequest):
+    """Run a causal historical simulation with next-bar entries and trading costs."""
+    try:
+        from app.zones.backtest import run_walk_forward_backtest
+        candles = [Candle(**item.model_dump()) for item in request.candles]
+        return run_walk_forward_backtest(
+            candles=candles,
+            symbol=request.symbol,
+            timeframe=request.timeframe,
+            fee_bps=request.fee_bps,
+            slippage_bps=request.slippage_bps,
+            risk_per_trade_pct=request.risk_per_trade_pct,
+            max_holding_bars=request.max_holding_bars,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 class ForecastRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -206,6 +294,71 @@ def training_models():
     from app.training.engine import list_models
     from app.training.scheduler import scheduler_status
     return {**list_models(), "scheduler": scheduler_status()}
+
+
+
+
+class PaperTradingEvaluateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_id: str = Field(min_length=1, max_length=128)
+    symbol: str = Field(min_length=3, max_length=30)
+    timeframe: Literal["5m", "15m", "1h", "4h", "1d"]
+    horizon: Literal["15m", "1h", "4h", "24h"]
+    candles_by_timeframe: dict[str, list[CandleInput]]
+    risk_per_trade_pct: float = Field(default=1.0, ge=0.1, le=2.0)
+    fee_bps: float = Field(default=5.0, ge=0, le=100)
+    slippage_bps: float = Field(default=2.0, ge=0, le=100)
+
+
+def _authorize_paper_api(x_paper_trading_key: str | None) -> None:
+    expected = os.getenv("PAPER_TRADING_API_KEY", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="Paper trading service authentication is not configured.")
+    if not x_paper_trading_key or not secrets.compare_digest(x_paper_trading_key, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized paper trading service request.")
+
+
+@app.get("/v1/paper-trading")
+def paper_trading_state(
+    account_id: str = Query(min_length=1, max_length=128),
+    limit: int = Query(default=100, ge=1, le=500),
+    x_paper_trading_key: str | None = Header(default=None),
+):
+    _authorize_paper_api(x_paper_trading_key)
+    from app.training.paper_trading import get_paper_state
+    return get_paper_state(account_id, limit=limit)
+
+
+@app.post("/v1/paper-trading/evaluate")
+def paper_trading_evaluate(
+    request: PaperTradingEvaluateRequest,
+    x_paper_trading_key: str | None = Header(default=None),
+):
+    _authorize_paper_api(x_paper_trading_key)
+    from app.training.paper_trading import TIMEFRAME_SECONDS, evaluate_paper_signal
+    required = {"5m", "15m", "1h", "4h", "1d"}
+    if set(request.candles_by_timeframe) != required:
+        raise HTTPException(status_code=422, detail="All five timeframes (5m, 15m, 1h, 4h, 1d) are required.")
+    if any(len(rows) > 500 for rows in request.candles_by_timeframe.values()):
+        raise HTTPException(status_code=422, detail="At most 500 candles per timeframe are accepted.")
+    now = int(datetime.now(timezone.utc).timestamp())
+    completed_by_tf = {
+        tf: [item.model_dump() for item in rows if item.time + TIMEFRAME_SECONDS[tf] <= now]
+        for tf, rows in request.candles_by_timeframe.items()
+    }
+    if any(len(completed_by_tf[tf]) < 35 for tf in required):
+        raise HTTPException(status_code=422, detail="At least 35 completed candles are required for every timeframe.")
+    if len(completed_by_tf[request.timeframe]) < 50:
+        raise HTTPException(status_code=422, detail="At least 50 completed candles are required for the selected model timeframe.")
+    try:
+        return evaluate_paper_signal(
+            completed_by_tf[request.timeframe], request.symbol, request.timeframe, request.horizon,
+            account_id=request.account_id, candles_by_timeframe=completed_by_tf,
+            risk_per_trade_pct=request.risk_per_trade_pct,
+            fee_bps=request.fee_bps, slippage_bps=request.slippage_bps,
+        )
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/v1/training/approve/{model_id}")

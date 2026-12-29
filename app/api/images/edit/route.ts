@@ -60,7 +60,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       image: `data:${mime};base64,${imageData.data}`,
       mimeType: mime,
-      credits: reservation ? { remaining: reservation.creditsRemaining, plan: reservation.plan } : null
+      credits: null
     });
   } catch (error) {
     await refundCredit(reservation);
