@@ -159,6 +159,7 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
     seconds = TIMEFRAME_SECONDS[timeframe]
     feature_start = 50
     results = []
+    threshold_means = []
     for horizon, horizon_seconds in HORIZONS.items():
         if horizon_seconds < seconds:
             results.append({"horizon":horizon,"status":"UNSUPPORTED_RESOLUTION"})
@@ -185,6 +186,7 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
             threshold_i = max(0.0005, 0.5 * realized_vol * math.sqrt(steps))
             adaptive_thresholds.append(min(threshold_i, 0.02))
         adaptive_thresholds = np.asarray(adaptive_thresholds, dtype=float)
+        threshold_means.append(float(np.mean(adaptive_thresholds)))
         y = np.where(forward_returns > adaptive_thresholds, 1,
                      np.where(forward_returns < -adaptive_thresholds, -1, 0)).astype(int)
         split = int(len(indices)*0.8)
@@ -247,7 +249,7 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         registry_path.write_text(json.dumps(registry,indent=2))
     return {"status":"COMPLETED","symbol":symbol,"timeframe":timeframe,"candles_used":len(bars),
             "data_start":bars[0]["time"],"data_end":bars[-1]["time"],
-            "split":"chronological 80/20 with forward-label purge","labeling":"causal volatility-adaptive forward-return classes", "average_label_threshold_return_pct": round(float(np.mean(adaptive_thresholds))*100, 5),
+            "split":"chronological 80/20 with forward-label purge","labeling":"causal volatility-adaptive forward-return classes", "average_label_threshold_return_pct": round(float(np.mean(threshold_means))*100, 5) if threshold_means else None,
             "feature_version":FEATURE_VERSION,"feature_count":20,
             "models":results,"note":"Candidates are not active until explicitly approved. Historical holdout results do not guarantee future performance."}
 
