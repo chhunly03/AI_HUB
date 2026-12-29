@@ -59,6 +59,8 @@ def test_training_builds_candidates_and_holdout_metrics(tmp_path, monkeypatch):
     assert result["candles_used"]==1200
     assert result["feature_version"]=="ohlcv-regime-v2"
     assert result["feature_count"]==20
+    assert result["labeling"]=="causal volatility-adaptive forward-return classes"
+    assert result["average_label_threshold_return_pct"] > 0
     assert result["models"]
     candidates=[m for m in result["models"] if m["status"]=="CANDIDATE"]
     for candidate in candidates:
