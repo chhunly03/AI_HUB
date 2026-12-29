@@ -147,7 +147,7 @@ export async function POST(req: Request) {
     }
 
     await saveGenerationForCurrentUser(tool, input, result);
-    return NextResponse.json({ result, credits: reservation ? { remaining: reservation.creditsRemaining, plan: reservation.plan } : null });
+    return NextResponse.json({ result, credits: null });
   } catch (error) {
     await refundCredit(reservation);
     console.error('Generate route error:', error);
