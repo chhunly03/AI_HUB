@@ -152,6 +152,7 @@ def evaluate_paper_signal(
     if candles_by_timeframe and set(candles_by_timeframe) == set(required_frames):
         latest_closes: list[int] = []
         normalized_by_timeframe: dict[str, list[dict[str, Any]]] = {}
+        now_ts = int(datetime.now(timezone.utc).timestamp())
         for tf in required_frames:
             rows = sorted(candles_by_timeframe[tf], key=lambda item: int(item["time"]))
             if len({int(item["time"]) for item in rows}) != len(rows):
@@ -167,6 +168,10 @@ def evaluate_paper_signal(
                         or values[4] < 0 or item["high"] < max(item["open"], item["close"], item["low"])
                         or item["low"] > min(item["open"], item["close"], item["high"])):
                     raise ValueError(f"{tf} confirmation candles contain invalid OHLCV values.")
+            normalized_rows = [
+                item for item in normalized_rows
+                if item["time"] + TIMEFRAME_SECONDS[tf] <= now_ts
+            ]
             if not normalized_rows:
                 raise ValueError(f"No completed candles were supplied for {tf}.")
             normalized_by_timeframe[tf] = normalized_rows
@@ -186,7 +191,7 @@ def evaluate_paper_signal(
                 )
         aligned_model_rows = aligned_by_timeframe[timeframe]
         if [item["time"] for item in aligned_model_rows] != [item["time"] for item in bars
-                if item["time"] + TIMEFRAME_SECONDS[timeframe] <= common_cutoff]:
+                if item["time"] + TIMEFRAME_SECONDS[timeframe] <= min(common_cutoff, now_ts)]:
             raise ValueError("Selected model candles do not match the aligned timeframe series.")
         bars = aligned_model_rows
         if len(bars) < 50:
