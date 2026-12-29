@@ -170,9 +170,23 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         indices = list(range(feature_start, len(bars)-steps))
         x = np.asarray([_features(bars,i) for i in indices], dtype=np.float64)
         forward_returns = np.asarray([math.log(bars[i+steps]["close"]/bars[i]["close"]) for i in indices])
-        # Labels use only future outcomes; features never include future candles.
-        threshold = 0.0015
-        y = np.where(forward_returns > threshold, 1, np.where(forward_returns < -threshold, -1, 0)).astype(int)
+        # Volatility-adaptive labels: each threshold uses only returns observed
+        # at or before that sample's decision candle. This avoids applying one
+        # fixed threshold to both quiet and highly volatile market regimes.
+        # Future returns are used only for the outcome label, never as features.
+        adaptive_thresholds = []
+        for i in indices:
+            start = max(1, i - 49)
+            historical_returns = np.asarray([
+                math.log(bars[j]["close"] / bars[j-1]["close"])
+                for j in range(start, i + 1)
+            ], dtype=float)
+            realized_vol = float(np.std(historical_returns)) if len(historical_returns) else 0.0
+            threshold_i = max(0.0005, 0.5 * realized_vol * math.sqrt(steps))
+            adaptive_thresholds.append(min(threshold_i, 0.02))
+        adaptive_thresholds = np.asarray(adaptive_thresholds, dtype=float)
+        y = np.where(forward_returns > adaptive_thresholds, 1,
+                     np.where(forward_returns < -adaptive_thresholds, -1, 0)).astype(int)
         split = int(len(indices)*0.8)
         # Purge training samples whose forward label overlaps the validation period.
         train_end = max(0, split-steps)
@@ -233,7 +247,7 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         registry_path.write_text(json.dumps(registry,indent=2))
     return {"status":"COMPLETED","symbol":symbol,"timeframe":timeframe,"candles_used":len(bars),
             "data_start":bars[0]["time"],"data_end":bars[-1]["time"],
-            "split":"chronological 80/20 with forward-label purge","label_threshold_return_pct":0.15,
+            "split":"chronological 80/20 with forward-label purge","labeling":"causal volatility-adaptive forward-return classes", "average_label_threshold_return_pct": round(float(np.mean(adaptive_thresholds))*100, 5),
             "feature_version":FEATURE_VERSION,"feature_count":20,
             "models":results,"note":"Candidates are not active until explicitly approved. Historical holdout results do not guarantee future performance."}
 
