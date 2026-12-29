@@ -25,7 +25,7 @@ export async function POST(request: Request) {
   try {
     const feeds = await Promise.all(timeframes.map(async (tf) => {
       const chartUrl = new URL('/api/trading/chart', request.url);
-      chartUrl.searchParams.set('market', market);
+      chartUrl.searchParams.set('market', market!);
       chartUrl.searchParams.set('symbol', symbol);
       chartUrl.searchParams.set('timeframe', tf);
       chartUrl.searchParams.set('limit', '180');
