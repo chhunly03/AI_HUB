@@ -46,13 +46,33 @@ export async function PATCH(request: Request, context: { params: Promise<{ taskI
   try {
     const client = db();
     const { data: task } = await client.from('ai_manager_tasks').select('id,status')
-      .eq('id', taskId).eq('user_id', user.id).maybeSingle();
+      .eq('id', taskId).maybeSingle();
     if (!task) return NextResponse.json({ error: 'Task not found.' }, { status: 404 });
     const { data: item, error: itemError } = await client.from('ai_manager_work_items')
       .select('id,role_key,status,attempt').eq('id', body.work_item_id).eq('task_id', taskId).single();
     if (itemError || !item) return NextResponse.json({ error: 'Work item not found.' }, { status: 404 });
     const evidence = Array.isArray(body.evidence) ? body.evidence.filter((v: unknown) => typeof v === 'string').slice(0, 20) : [];
     const result = typeof body.result === 'string' ? body.result.slice(0, 12000) : null;
+    if (item.role_key === 'testing' && status === 'passed') {
+      const hasPlaywright = evidence.some((value: string) => /^playwright:/i.test(value));
+      const hasPostman = evidence.some((value: string) => /^postman:/i.test(value));
+      if (!hasPlaywright || !hasPostman) {
+        return NextResponse.json({ error: 'Testing can pass only with both Playwright: and Postman: evidence references.' }, { status: 422 });
+      }
+    }
+    if (item.role_key === 'review' && status === 'passed' && !result) {
+      return NextResponse.json({ error: 'Independent review must include a written review result.' }, { status: 422 });
+    }
+    if (item.role_key === 'verification' && status === 'passed') {
+      const { data: requiredItems, error: requiredError } = await client.from('ai_manager_work_items')
+        .select('role_key,status').eq('task_id', taskId);
+      if (requiredError) throw requiredError;
+      const requiredRoles = ['main_manager','sub_manager','implementation','testing','review','verification'];
+      const incomplete = requiredItems?.filter(v => requiredRoles.includes(v.role_key) && v.role_key !== 'verification' && !['passed','skipped'].includes(v.status));
+      if (incomplete?.length) {
+        return NextResponse.json({ error: 'Final verification is blocked until implementation, Playwright/Postman testing and independent review are passed.' }, { status: 409 });
+      }
+    }
     const { error: updateError } = await client.from('ai_manager_work_items').update({
       status, result, evidence, updated_at: new Date().toISOString(),
       completed_at: ['passed','blocked','skipped'].includes(status) ? new Date().toISOString() : null
@@ -78,7 +98,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ taskI
     else if (review?.status === 'in_progress' || review?.status === 'passed') { nextStatus = 'review'; nextStage = 'independent_review'; }
     const { error: taskError } = await client.from('ai_manager_tasks').update({
       status: nextStatus, current_stage: nextStage, updated_at: new Date().toISOString()
-    }).eq('id', taskId).eq('user_id', user.id);
+    }).eq('id', taskId);
     if (taskError) throw taskError;
     return NextResponse.json({ ok: true, task_status: nextStatus, current_stage: nextStage });
   } catch (error) {
