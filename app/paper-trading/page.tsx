@@ -14,7 +14,7 @@ type PaperState = {
   mode: string; real_orders_enabled: boolean; initial_capital: number; balance: number;
   realized_pnl: number; open_positions: Position[]; closed_positions: Position[];
   signals: Array<{id:string;symbol:string;timeframe:string;horizon:string;candle_time:number;decision:string;reason:string;confidence?:number|null;model_id?:string|null}>;
-  metrics: {closed_trades:number;wins:number;losses:number;win_rate_pct:number|null;realized_return_pct:number};
+  metrics: {closed_trades:number;wins:number;losses:number;win_rate_pct:number|null;profit_factor:number|string|null;expectancy_pnl:number|null;max_drawdown_pct:number;realized_return_pct:number};
   disclaimer: string;
 };
 
@@ -101,6 +101,9 @@ export default function PaperTradingPage() {
             ['Realized P&L',(state.realized_pnl>=0?'+':'')+fmt(state.realized_pnl)],
             ['Closed trades',String(state.metrics.closed_trades)],
             ['Win rate',state.metrics.win_rate_pct==null?'—':fmt(state.metrics.win_rate_pct)+'%'],
+            ['Profit factor',state.metrics.profit_factor==='infinite'?'∞':fmt(typeof state.metrics.profit_factor==='number'?state.metrics.profit_factor:null)],
+            ['Expectancy / trade',fmt(state.metrics.expectancy_pnl)],
+            ['Max drawdown',fmt(state.metrics.max_drawdown_pct)+'%'],
           ].map(([label,value])=><div key={label} className="rounded-xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-400">{label}</p><p className="mt-2 text-2xl font-semibold tabular-nums">{value}</p></div>)}
         </section>
         <section className="rounded-xl border border-slate-800 bg-slate-900 p-4">
