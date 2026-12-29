@@ -15,6 +15,7 @@ type PaperState = {
   realized_pnl: number; open_positions: Position[]; closed_positions: Position[];
   signals: Array<{id:string;symbol:string;timeframe:string;horizon:string;candle_time:number;decision:string;reason:string;confidence?:number|null;model_id?:string|null}>;
   metrics: {closed_trades:number;wins:number;losses:number;win_rate_pct:number|null;profit_factor:number|string|null;expectancy_pnl:number|null;max_drawdown_pct:number;realized_return_pct:number};
+  risk_controls?: { daily_realized_pnl:number; daily_loss_limit:number; daily_loss_limit_reached:boolean; open_notional:number; open_positions_count:number; limits:{max_risk_per_trade_pct:number;max_daily_loss_pct:number;max_aggregate_notional_multiple:number;max_open_positions:number} };
   disclaimer: string;
 };
 
@@ -114,6 +115,20 @@ export default function PaperTradingPage() {
             ['Expectancy / trade',fmt(state.metrics.expectancy_pnl)],
             ['Max drawdown',fmt(state.metrics.max_drawdown_pct)+'%'],
           ].map(([label,value])=><div key={label} className="rounded-xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-400">{label}</p><p className="mt-2 text-2xl font-semibold tabular-nums">{value}</p></div>)}
+        </section>
+        <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+          <h2 className="text-lg font-semibold text-amber-200">Account risk guardrails</h2>
+          <p className="mt-1 text-xs text-slate-400">Paper-only safety limits. These controls reduce exposure but cannot make real markets risk-free.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div><p className="text-xs text-slate-400">Max risk per simulated trade</p><p className="mt-1 text-xl font-semibold">1%</p></div>
+            <div><p className="text-xs text-slate-400">Daily loss pause</p><p className="mt-1 text-xl font-semibold">3% of equity</p></div>
+            <div><p className="text-xs text-slate-400">Aggregate notional cap</p><p className="mt-1 text-xl font-semibold">1× equity</p></div>
+            <div><p className="text-xs text-slate-400">Concurrent positions</p><p className="mt-1 text-xl font-semibold">3 maximum</p></div>
+          </div>
+          <p className={"mt-3 text-sm " + (state.risk_controls?.daily_loss_limit_reached ? "text-red-300" : "text-slate-300")}>
+            {state.risk_controls?.daily_loss_limit_reached ? "Daily loss limit reached: new paper entries are paused until the next UTC day." : "Daily realized P&L: " + fmt(state.risk_controls?.daily_realized_pnl) + " · Daily loss threshold: " + fmt(state.risk_controls?.daily_loss_limit)}
+          </p>
+          <p className="mt-1 text-xs text-slate-400">Open notional: {fmt(state.risk_controls?.open_notional)} · Open positions: {state.risk_controls?.open_positions_count ?? state.open_positions.length}</p>
         </section>
         <section className="rounded-xl border border-slate-800 bg-slate-900 p-4">
           <h2 className="mb-3 text-lg font-semibold">Open simulated positions</h2>

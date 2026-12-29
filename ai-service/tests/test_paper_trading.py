@@ -239,3 +239,39 @@ def test_paper_api_requires_internal_service_key(monkeypatch):
         raise AssertionError("Expected invalid service key rejection")
 
     _authorize_paper_api("strong-test-secret")
+
+
+
+def test_server_risk_circuit_breaker_blocks_new_paper_entries(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAPER_TRADING_DB_PATH", str(tmp_path / "paper.sqlite3"))
+    monkeypatch.setattr(paper, "predict_with_active_model", lambda *a: {
+        "status": "PREDICTED", "bias": "buy", "confidence": 0.72, "model_id": "approved-1"
+    })
+    monkeypatch.setattr(paper, "analyze_zones", fake_zones)
+    monkeypatch.setattr(paper, "assess_entry_limits", lambda **kwargs: {
+        "allowed": False, "reason": "Daily realized-loss limit reached; paused."
+    })
+    result = paper.evaluate_paper_signal(
+        sample_candles(), "BTCUSDT", "1h", "1h", "user-risk",
+        candles_by_timeframe=sample_mtf(),
+    )
+    assert result["signal"]["decision"] == "WAIT"
+    assert result["position_opened"] is False
+    assert result["paper"]["open_positions"] == []
+
+
+def test_bad_reward_risk_geometry_blocks_paper_entry(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAPER_TRADING_DB_PATH", str(tmp_path / "paper.sqlite3"))
+    monkeypatch.setattr(paper, "predict_with_active_model", lambda *a: {
+        "status": "PREDICTED", "bias": "buy", "confidence": 0.72, "model_id": "approved-1"
+    })
+    monkeypatch.setattr(paper, "analyze_zones", lambda *a, **k: {
+        "scenarios": {"bullish": {"stop_loss": 98.0, "take_profits": [102.0]}, "bearish": None}
+    })
+    result = paper.evaluate_paper_signal(
+        sample_candles(), "BTCUSDT", "1h", "1h", "user-geometry",
+        candles_by_timeframe=sample_mtf(),
+    )
+    assert result["signal"]["decision"] == "WAIT"
+    assert result["position_opened"] is False
+    assert result["paper"]["open_positions"] == []

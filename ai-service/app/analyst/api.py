@@ -27,6 +27,20 @@ def analyst_analyze(request: AnalystRequest):
         }
         result = analyze_market(request.symbol, request.timeframe, feeds)
         result = apply_approved_model_gate(result, feeds)
+        result["execution_safety"] = {
+            "mode": "ANALYSIS_ONLY",
+            "real_orders_enabled": False,
+            "broker_connected": False,
+            "requires_independent_user_review": True,
+            "paper_trading_limits": {
+                "max_risk_per_trade_pct": 1.0,
+                "max_daily_loss_pct": 3.0,
+                "max_aggregate_notional_multiple": 1.0,
+                "max_open_positions": 3,
+                "minimum_reward_risk": 1.5,
+            },
+            "notice": "No trade is placed. These limits are paper-simulation guardrails, not protection for a user's live exchange account. Trading can lose more than planned, including the full amount invested.",
+        }
         # Persist each distinct data cutoff once. Tracking is best-effort so a
         # temporary local-disk issue never turns a valid analysis into an outage.
         try:

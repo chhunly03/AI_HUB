@@ -10,6 +10,7 @@ import sqlite3
 import uuid
 
 from app.training.engine import predict_with_active_model
+from app.risk_controls import (MAX_RISK_PER_TRADE_PCT, MAX_DAILY_LOSS_PCT, MAX_AGGREGATE_NOTIONAL_MULTIPLE, MAX_OPEN_POSITIONS, calculate_safe_quantity, assess_entry_limits, assess_setup_geometry)
 from app.zones.engine import Candle, analyze_zones
 
 TIMEFRAME_SECONDS = {"1m":60,"3m":180,"5m":300,"15m":900,"30m":1800,"1h":3600,"2h":7200,"4h":14400,"6h":21600,"8h":28800,"12h":43200,"1d":86400}
@@ -124,8 +125,8 @@ def evaluate_paper_signal(
 ) -> dict[str, Any]:
     if timeframe not in TIMEFRAME_SECONDS:
         raise ValueError("Unsupported paper-trading timeframe.")
-    if not (0.1 <= risk_per_trade_pct <= 2.0):
-        raise ValueError("Paper risk per trade must be between 0.1 and 2 percent.")
+    if not (0.1 <= risk_per_trade_pct <= MAX_RISK_PER_TRADE_PCT):
+        raise ValueError(f"Paper risk per trade must be between 0.1 and {MAX_RISK_PER_TRADE_PCT:g} percent.")
     if not (0 <= fee_bps <= 100 and 0 <= slippage_bps <= 100):
         raise ValueError("Fees and slippage must be between 0 and 100 basis points per side.")
     if len(raw_candles) < 50:
@@ -257,6 +258,43 @@ def evaluate_paper_signal(
     try:
         conn.execute("BEGIN IMMEDIATE")
         exited_existing = _update_open_position(conn, account_id, symbol, timeframe, bars_as_candles, fee_rate, slippage)
+
+        # Account-level circuit breakers apply across symbols, not just this market.
+        initial_capital, equity = _account(conn, account_id)
+        utc_day = datetime.now(timezone.utc).date().isoformat()
+        daily_pnl_row = conn.execute(
+            "SELECT COALESCE(SUM(realized_pnl),0) AS pnl FROM paper_positions "
+            "WHERE account_id=? AND status='CLOSED' AND exit_time IS NOT NULL "
+            "AND date(exit_time,'unixepoch')=?",
+            (account_id, utc_day),
+        ).fetchone()
+        daily_realized_pnl = float(daily_pnl_row["pnl"] or 0)
+        exposure_row = conn.execute(
+            "SELECT COALESCE(SUM(quantity * entry_price),0) AS notional, COUNT(*) AS positions "
+            "FROM paper_positions WHERE account_id=? AND status='OPEN'",
+            (account_id,),
+        ).fetchone()
+        open_notional = float(exposure_row["notional"] or 0)
+        open_positions = int(exposure_row["positions"] or 0)
+        entry_limits = assess_entry_limits(
+            equity=equity, daily_realized_pnl=daily_realized_pnl,
+            open_notional=open_notional, open_positions=open_positions,
+            risk_pct=risk_per_trade_pct,
+        )
+        risk_geometry = None
+        if decision in ("BUY", "SELL") and scenario:
+            side_for_risk = "long" if decision == "BUY" else "short"
+            estimated_entry = last["close"] * (1 + slippage if side_for_risk == "long" else 1 - slippage)
+            targets_for_risk = scenario.get("take_profits") or []
+            estimated_target = float(targets_for_risk[0]) if targets_for_risk else 0.0
+            risk_geometry = assess_setup_geometry(
+                side_for_risk, estimated_entry, float(scenario["stop_loss"]), estimated_target
+            )
+            if not risk_geometry["allowed"]:
+                decision, reason = "WAIT", risk_geometry["reason"]
+        if decision in ("BUY", "SELL") and not entry_limits["allowed"]:
+            decision, reason = "WAIT", entry_limits["reason"]
+
         existing = conn.execute(
             "SELECT * FROM paper_signals WHERE account_id=? AND symbol=? AND timeframe=? AND horizon=? AND candle_time=?",
             (account_id,symbol,timeframe,horizon,last["time"]),
@@ -286,10 +324,18 @@ def evaluate_paper_signal(
             valid = (stop < entry < target) if side == "long" else (target < entry < stop)
             if valid:
                 _, balance = _account(conn,account_id)
-                risk_budget = balance * risk_per_trade_pct / 100
-                quantity = min(risk_budget/abs(entry-stop), balance/entry)
+                current_exposure = conn.execute(
+                    "SELECT COALESCE(SUM(quantity * entry_price),0) AS n FROM paper_positions "
+                    "WHERE account_id=? AND status='OPEN'", (account_id,)
+                ).fetchone()["n"]
+                sized = calculate_safe_quantity(
+                    equity=balance, entry=entry, stop=stop, risk_pct=risk_per_trade_pct,
+                    fee_rate=fee_rate, slippage_rate=slippage,
+                    existing_notional=float(current_exposure or 0),
+                )
+                quantity = sized["quantity"]
                 entry_fee = quantity*entry*fee_rate
-                if quantity > 0 and entry_fee < balance:
+                if quantity > 0 and entry_fee < balance and open_positions < MAX_OPEN_POSITIONS:
                     conn.execute(
                         "INSERT INTO paper_positions(id,account_id,signal_id,symbol,timeframe,horizon,side,status,quantity,entry_price,stop_loss,take_profit,entry_fee,entry_time,model_id,confidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (str(uuid.uuid4()),account_id,signal_id,symbol,timeframe,horizon,side,"OPEN",quantity,
@@ -300,7 +346,8 @@ def evaluate_paper_signal(
         saved = conn.execute("SELECT * FROM paper_signals WHERE id=?",(signal_id,)).fetchone()
         return {"signal":dict(saved),"prediction":prediction,"mtf_votes":mtf_votes,"position_opened":opened,
                 "paper":get_paper_state(account_id,conn=conn),
-                "disclaimer":"Simulation only. No broker orders are sent. Results exclude funding, spread variation and market impact."}
+                "risk_controls":{"allowed":entry_limits["allowed"],"entry_limits":entry_limits,"setup_geometry":risk_geometry,"daily_realized_pnl":daily_realized_pnl,"open_notional":open_notional,"limits":{"max_risk_per_trade_pct":MAX_RISK_PER_TRADE_PCT,"max_daily_loss_pct":MAX_DAILY_LOSS_PCT,"max_aggregate_notional_multiple":MAX_AGGREGATE_NOTIONAL_MULTIPLE,"max_open_positions":MAX_OPEN_POSITIONS}},
+                "disclaimer":"Simulation only. No broker orders are sent. Risk controls cannot prevent all losses; gaps, fees, slippage and execution assumptions can make losses exceed estimates."}
     except Exception:
         conn.rollback()
         raise
@@ -332,9 +379,32 @@ def get_paper_state(account_id: str, conn: sqlite3.Connection | None = None, lim
             if peak > 0:
                 max_drawdown = max(max_drawdown, (peak-equity)/peak)
         pnl = balance-initial
+        utc_day = datetime.now(timezone.utc).date().isoformat()
+        daily_row = conn.execute(
+            "SELECT COALESCE(SUM(realized_pnl),0) AS pnl FROM paper_positions "
+            "WHERE account_id=? AND status='CLOSED' AND exit_time IS NOT NULL "
+            "AND date(exit_time,'unixepoch')=?",
+            (account_id, utc_day),
+        ).fetchone()
+        daily_pnl = float(daily_row["pnl"] or 0)
+        open_notional = sum(float(row["quantity"]) * float(row["entry_price"]) for row in open_rows)
+        daily_limit = balance * MAX_DAILY_LOSS_PCT / 100
         return {
             "mode":"PAPER_ONLY","real_orders_enabled":False,"initial_capital":initial,
             "balance":balance,"realized_pnl":pnl,
+            "risk_controls":{
+                "daily_realized_pnl":daily_pnl,
+                "daily_loss_limit":daily_limit,
+                "daily_loss_limit_reached":daily_pnl <= -daily_limit,
+                "open_notional":open_notional,
+                "open_positions_count":len(open_rows),
+                "limits":{
+                    "max_risk_per_trade_pct":MAX_RISK_PER_TRADE_PCT,
+                    "max_daily_loss_pct":MAX_DAILY_LOSS_PCT,
+                    "max_aggregate_notional_multiple":MAX_AGGREGATE_NOTIONAL_MULTIPLE,
+                    "max_open_positions":MAX_OPEN_POSITIONS,
+                },
+            },
             "open_positions":[dict(r) for r in open_rows],
             "closed_positions":[dict(r) for r in closed_rows],
             "signals":[dict(r) for r in signals],
