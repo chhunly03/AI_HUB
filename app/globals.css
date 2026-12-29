@@ -1014,3 +1014,39 @@ body.trading-fullscreen-open{overflow:hidden}
   .trading-live-chat .trading-messages { max-height: 58vh; }
   .professional-chart-canvas { height: 420px; min-height: 320px; }
 }
+
+
+/* AI_HUB manager workspace */
+.manager-page{min-height:100vh;background:#080d24;color:#e5eaf6;padding-bottom:60px}
+.manager-shell{max-width:1120px;padding-top:40px}
+.manager-shell>h1{font:800 clamp(32px,5vw,48px) Manrope,sans-serif;letter-spacing:-1.4px;margin:8px 0;color:#fff}
+.manager-intro{max-width:800px;color:#aab8d2;font-size:14px;line-height:1.75}
+.manager-nav .brand{color:#fff}.manager-links{display:flex;gap:18px}.manager-links a{color:#b8c5dc;text-decoration:none;font-size:12px}
+.manager-agent-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:22px 0}
+.manager-agent-grid article{display:grid;gap:7px;padding:13px;border:1px solid #293650;border-radius:10px;background:#101a33}
+.manager-agent-grid b{font-size:12px;color:#fff}.manager-agent-grid small{font-size:10px;line-height:1.55;color:#9eabc3}
+.manager-create,.manager-task{padding:18px;margin:16px 0;background:#101a33;border:1px solid #293650;border-radius:14px}
+.manager-create h2,.manager-section-head h2{font:700 19px Manrope;margin:0 0 14px;color:#fff}
+.manager-create label{display:grid;gap:7px;margin:12px 0;color:#aab8d2;font-size:10px;font-weight:800;letter-spacing:.7px}
+.manager-create input,.manager-create textarea{width:100%;padding:12px;border:1px solid #34415d;border-radius:8px;background:#080f24;color:#fff;font:13px 'DM Sans',sans-serif;resize:vertical}
+.manager-create button,.manager-section-head button{padding:11px 15px;border:1px solid #7c3aed;border-radius:8px;background:#6d28d9;color:white;font-weight:800;cursor:pointer}
+.manager-create button:disabled{opacity:.55;cursor:wait}
+.manager-error,.manager-notice{padding:11px 13px;border-radius:8px;background:#351820;color:#fecdd3;font-size:12px}
+.manager-notice{background:#102b31;color:#a7f3d0}
+.manager-section-head,.manager-task-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.manager-section-head h2{margin:0}.manager-muted{font-size:11px;color:#9eabc3}
+.manager-task h3{margin:0;color:#fff;font:700 16px Manrope}.manager-task-head small{display:block;margin-top:5px;color:#8998b3;font-size:9px;overflow-wrap:anywhere}
+.manager-task>p{color:#b8c5dc;font-size:12px;line-height:1.6}
+.manager-status{padding:5px 8px;border:1px solid #475569;border-radius:6px;color:#cbd5e1;font-size:9px;font-weight:900}
+.manager-status.completed{color:#86efac;border-color:#246c50}.manager-status.blocked{color:#fda4af;border-color:#9f3344}
+.manager-progress{display:flex;gap:5px;flex-wrap:wrap;margin:13px 0}
+.manager-progress span{padding:5px 7px;border:1px solid #34415d;border-radius:5px;color:#64748b;font-size:8px}
+.manager-progress span.done{border-color:#246c50;color:#86efac;background:#0d2b24}
+.manager-task details{margin-top:12px;border-top:1px solid #293650;padding-top:10px}
+.manager-task summary{cursor:pointer;color:#c4b5fd;font-size:11px}
+.manager-events{padding-left:22px}.manager-events li{padding:10px 0;border-bottom:1px solid #293650}
+.manager-events b{font-size:10px;color:#fff}.manager-events small{display:block;margin-top:4px;color:#8998b3;font-size:9px}
+.manager-events p{font-size:11px;color:#cbd5e1}.manager-events pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#080f24;color:#9eabc3;padding:9px;border-radius:7px;font-size:9px}
+.manager-disclaimer{margin-top:22px;color:#fbbf24;font-size:10px;line-height:1.7}
+@media(max-width:760px){.manager-agent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.manager-links{gap:9px}.manager-links a{font-size:10px}}
+@media(max-width:430px){.manager-agent-grid{grid-template-columns:1fr}.manager-task-head{align-items:flex-start;flex-direction:column}}
