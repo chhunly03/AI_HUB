@@ -3,9 +3,10 @@ from typing import Literal
 import asyncio
 import json
 import os
+import secrets
 import uuid
 from aiokafka import AIOKafkaConsumer
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ConfigDict
 from app.zones.engine import Candle, analyze_zones
@@ -309,14 +310,31 @@ class PaperTradingEvaluateRequest(BaseModel):
     slippage_bps: float = Field(default=2.0, ge=0, le=100)
 
 
+def _authorize_paper_api(x_paper_trading_key: str | None) -> None:
+    expected = os.getenv("PAPER_TRADING_API_KEY", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="Paper trading service authentication is not configured.")
+    if not x_paper_trading_key or not secrets.compare_digest(x_paper_trading_key, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized paper trading service request.")
+
+
 @app.get("/v1/paper-trading")
-def paper_trading_state(account_id: str = Query(min_length=1, max_length=128), limit: int = Query(default=100, ge=1, le=500)):
+def paper_trading_state(
+    account_id: str = Query(min_length=1, max_length=128),
+    limit: int = Query(default=100, ge=1, le=500),
+    x_paper_trading_key: str | None = Header(default=None),
+):
+    _authorize_paper_api(x_paper_trading_key)
     from app.training.paper_trading import get_paper_state
     return get_paper_state(account_id, limit=limit)
 
 
 @app.post("/v1/paper-trading/evaluate")
-def paper_trading_evaluate(request: PaperTradingEvaluateRequest):
+def paper_trading_evaluate(
+    request: PaperTradingEvaluateRequest,
+    x_paper_trading_key: str | None = Header(default=None),
+):
+    _authorize_paper_api(x_paper_trading_key)
     from app.training.paper_trading import TIMEFRAME_SECONDS, evaluate_paper_signal
     required = {"5m", "15m", "1h", "4h", "1d"}
     if set(request.candles_by_timeframe) != required:
