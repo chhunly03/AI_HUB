@@ -76,7 +76,10 @@ def test_failed_tests_force_fix_and_retest_loop(client):
         "passed": False, "playwright": {"result": "failed"}, "postman": {"result": "passed"}
     })
     assert failed.status_code == 200
-    assert failed.json()["status"] == "FIXING"
+    assert failed.json()["status"] == "REVIEWING"
+    feedback = action(client, task_id, "request_changes", "feedback-staff", {"defects": ["Playwright submit flow failed"]})
+    assert feedback.status_code == 200
+    assert feedback.json()["status"] == "FIXING"
     assert action(client, task_id, "submit_fix", "fix-staff", {"changes": ["Fixed broken form submit"]}).status_code == 200
     assert action(client, task_id, "record_tests", "testing-staff", {
         "passed": True, "playwright": {"result": "passed"}, "postman": {"result": "passed"}
