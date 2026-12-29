@@ -119,7 +119,8 @@ def _update_open_position(conn: sqlite3.Connection, account_id: str, symbol: str
 
 def evaluate_paper_signal(
     raw_candles: list[dict[str, Any]], symbol: str, timeframe: str, horizon: str,
-    account_id: str, risk_per_trade_pct: float = 1.0, fee_bps: float = 5.0, slippage_bps: float = 2.0,
+    account_id: str, candles_by_timeframe: dict[str, list[dict[str, Any]]] | None = None,
+    risk_per_trade_pct: float = 1.0, fee_bps: float = 5.0, slippage_bps: float = 2.0,
 ) -> dict[str, Any]:
     if timeframe not in TIMEFRAME_SECONDS:
         raise ValueError("Unsupported paper-trading timeframe.")
@@ -148,7 +149,56 @@ def evaluate_paper_signal(
     scenario = (zones.get("scenarios") or {}).get(side_key)
     decision = str(prediction.get("bias","wait")).upper()
     reason = prediction.get("reason") or "No approved compatible model."
-    if decision in ("BUY","SELL") and not scenario:
+
+    # Require all five independently supplied completed timeframes. This is a
+    # confluence gate, not a statistical probability or a trade guarantee.
+    required_frames = ["5m", "15m", "1h", "4h", "1d"]
+    mtf_votes: dict[str, str] = {}
+    if not candles_by_timeframe or set(candles_by_timeframe) != set(required_frames):
+        mtf_ok = False
+        reason = "All five completed timeframes (5m, 15m, 1h, 4h, 1d) are required; paper entry remains WAIT."
+    else:
+        analyses: dict[str, dict[str, Any]] = {}
+        for index, tf in enumerate(required_frames):
+            series = candles_by_timeframe[tf]
+            if len(series) < 35:
+                raise ValueError(f"At least 35 completed candles are required for {tf} confirmation.")
+            normalized = sorted(series, key=lambda item: int(item["time"]))
+            if len({int(item["time"]) for item in normalized}) != len(normalized):
+                raise ValueError(f"{tf} confirmation candles contain duplicate timestamps.")
+            candles_tf = [Candle(
+                time=int(item["time"]), open=float(item["open"]), high=float(item["high"]),
+                low=float(item["low"]), close=float(item["close"]), volume=float(item.get("volume",0) or 0)
+            ) for item in normalized]
+            higher = []
+            if index + 1 < len(required_frames):
+                higher = [Candle(
+                    time=int(item["time"]), open=float(item["open"]), high=float(item["high"]),
+                    low=float(item["low"]), close=float(item["close"]), volume=float(item.get("volume",0) or 0)
+                ) for item in sorted(candles_by_timeframe[required_frames[index+1]], key=lambda item:int(item["time"]))]
+            analyses[tf] = analyze_zones(candles_tf, symbol, tf, higher)
+            scenarios = analyses[tf].get("scenarios") or {}
+            if scenarios.get("bullish") and not scenarios.get("bearish"):
+                mtf_votes[tf] = "bullish"
+            elif scenarios.get("bearish") and not scenarios.get("bullish"):
+                mtf_votes[tf] = "bearish"
+            else:
+                mtf_votes[tf] = "neutral"
+        one_hour = mtf_votes["1h"]
+        higher_votes = [mtf_votes["4h"], mtf_votes["1d"]]
+        lower_votes = [mtf_votes["5m"], mtf_votes["15m"]]
+        expected = "bullish" if decision == "BUY" else "bearish" if decision == "SELL" else "neutral"
+        mtf_ok = (
+            expected in ("bullish", "bearish")
+            and one_hour == expected
+            and all(vote == expected for vote in higher_votes)
+            and expected in lower_votes
+            and all(vote in (expected, "neutral") for vote in lower_votes)
+        )
+        if decision in ("BUY", "SELL") and not mtf_ok:
+            decision = "WAIT"
+            reason = "Approved model direction is not confirmed by 1h structure, both 4h/1d contexts and a 5m/15m trigger."
+    if decision in ("BUY", "SELL") and not scenario:
         decision, reason = "WAIT", "The approved model has no matching confirmed zone scenario; no position opened."
     if decision not in ("BUY","SELL"):
         decision = "WAIT"
@@ -166,7 +216,7 @@ def evaluate_paper_signal(
         ).fetchone()
         if existing:
             conn.commit()
-            return {"signal":dict(existing),"prediction":prediction,"position_opened":False,
+            return {"signal":dict(existing),"prediction":prediction,"mtf_votes":mtf_votes,"position_opened":False,
                     "idempotent_replay":True,"paper":get_paper_state(account_id,conn=conn)}
         signal_id = str(uuid.uuid4())
         confidence = prediction.get("confidence")
@@ -201,7 +251,7 @@ def evaluate_paper_signal(
                     opened = True
         conn.commit()
         saved = conn.execute("SELECT * FROM paper_signals WHERE id=?",(signal_id,)).fetchone()
-        return {"signal":dict(saved),"prediction":prediction,"position_opened":opened,
+        return {"signal":dict(saved),"prediction":prediction,"mtf_votes":mtf_votes,"position_opened":opened,
                 "paper":get_paper_state(account_id,conn=conn),
                 "disclaimer":"Simulation only. No broker orders are sent. Results exclude funding, spread variation and market impact."}
     except Exception:
