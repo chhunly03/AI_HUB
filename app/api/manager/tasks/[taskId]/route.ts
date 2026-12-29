@@ -30,7 +30,7 @@ export async function GET(_request: Request, context: { params: Promise<{ taskId
 
 export async function PATCH(request: Request, context: { params: Promise<{ taskId: string }> }) {
   const workerSecret = process.env.AI_MANAGER_WORKER_SECRET;
-  const supplied = request.headers.get('authorization')?.replace(/^Bearer\\s+/i, '') ?? '';
+  const supplied = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
   if (!workerSecret || supplied.length !== workerSecret.length ||
       !timingSafeEqual(Buffer.from(supplied), Buffer.from(workerSecret))) {
     return NextResponse.json({ error: 'A valid AI_MANAGER_WORKER_SECRET is required for worker updates.' }, { status: 401 });
