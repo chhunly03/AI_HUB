@@ -130,6 +130,7 @@ def evaluate_paper_signal(
         raise ValueError("Fees and slippage must be between 0 and 100 basis points per side.")
     if len(raw_candles) < 50:
         raise ValueError("At least 50 completed candles are required.")
+    now_ts = int(datetime.now(timezone.utc).timestamp())
     bars = sorted(({
         "time":int(c["time"]), "open":float(c["open"]), "high":float(c["high"]),
         "low":float(c["low"]), "close":float(c["close"]), "volume":float(c.get("volume",0) or 0),
@@ -140,6 +141,9 @@ def evaluate_paper_signal(
         vals = [c[k] for k in ("open","high","low","close","volume")]
         if not all(math.isfinite(v) for v in vals) or min(vals[:4]) <= 0 or vals[4] < 0 or c["high"] < max(c["open"],c["close"],c["low"]) or c["low"] > min(c["open"],c["close"],c["high"]):
             raise ValueError("Paper-trading candles contain invalid OHLCV values.")
+    bars = [c for c in bars if c["time"] + TIMEFRAME_SECONDS[timeframe] <= now_ts]
+    if len(bars) < 50:
+        raise ValueError("At least 50 completed candles are required after excluding unfinished candles.")
     symbol = symbol.strip().upper()
     if not symbol or len(symbol) > 30:
         raise ValueError("Invalid symbol.")
@@ -152,7 +156,6 @@ def evaluate_paper_signal(
     if candles_by_timeframe and set(candles_by_timeframe) == set(required_frames):
         latest_closes: list[int] = []
         normalized_by_timeframe: dict[str, list[dict[str, Any]]] = {}
-        now_ts = int(datetime.now(timezone.utc).timestamp())
         for tf in required_frames:
             rows = sorted(candles_by_timeframe[tf], key=lambda item: int(item["time"]))
             if len({int(item["time"]) for item in rows}) != len(rows):
