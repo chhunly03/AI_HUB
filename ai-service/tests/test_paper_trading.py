@@ -9,6 +9,10 @@ def sample_candles(count=50):
     ]
 
 
+def sample_mtf():
+    return {tf: sample_candles() for tf in ("5m", "15m", "1h", "4h", "1d")}
+
+
 def fake_zones(*args, **kwargs):
     return {"scenarios": {
         "bullish": {"stop_loss": 98.0, "take_profits": [104.0]},
@@ -24,7 +28,7 @@ def test_approved_buy_opens_paper_position_and_replay_is_idempotent(tmp_path, mo
     monkeypatch.setattr(paper, "analyze_zones", fake_zones)
     candles = sample_candles()
 
-    result = paper.evaluate_paper_signal(candles, "BTCUSDT", "1h", "1h", "user-a")
+    result = paper.evaluate_paper_signal(candles, "BTCUSDT", "1h", "1h", "user-a", candles_by_timeframe=sample_mtf())
     assert result["signal"]["decision"] == "BUY"
     assert result["position_opened"] is True
     assert result["paper"]["real_orders_enabled"] is False
@@ -66,7 +70,7 @@ def test_paper_accounts_are_isolated_and_no_model_means_wait(tmp_path, monkeypat
     })
     monkeypatch.setattr(paper, "analyze_zones", fake_zones)
 
-    result = paper.evaluate_paper_signal(sample_candles(), "BTCUSDT", "1h", "1h", "user-a")
+    result = paper.evaluate_paper_signal(sample_candles(), "BTCUSDT", "1h", "1h", "user-a", candles_by_timeframe=sample_mtf())
     other = paper.get_paper_state("user-b")
     assert result["signal"]["decision"] == "WAIT"
     assert result["position_opened"] is False
