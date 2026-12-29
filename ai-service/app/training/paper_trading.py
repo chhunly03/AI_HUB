@@ -379,9 +379,32 @@ def get_paper_state(account_id: str, conn: sqlite3.Connection | None = None, lim
             if peak > 0:
                 max_drawdown = max(max_drawdown, (peak-equity)/peak)
         pnl = balance-initial
+        utc_day = datetime.now(timezone.utc).date().isoformat()
+        daily_row = conn.execute(
+            "SELECT COALESCE(SUM(realized_pnl),0) AS pnl FROM paper_positions "
+            "WHERE account_id=? AND status='CLOSED' AND exit_time IS NOT NULL "
+            "AND date(exit_time,'unixepoch')=?",
+            (account_id, utc_day),
+        ).fetchone()
+        daily_pnl = float(daily_row["pnl"] or 0)
+        open_notional = sum(float(row["quantity"]) * float(row["entry_price"]) for row in open_rows)
+        daily_limit = balance * MAX_DAILY_LOSS_PCT / 100
         return {
             "mode":"PAPER_ONLY","real_orders_enabled":False,"initial_capital":initial,
             "balance":balance,"realized_pnl":pnl,
+            "risk_controls":{
+                "daily_realized_pnl":daily_pnl,
+                "daily_loss_limit":daily_limit,
+                "daily_loss_limit_reached":daily_pnl <= -daily_limit,
+                "open_notional":open_notional,
+                "open_positions_count":len(open_rows),
+                "limits":{
+                    "max_risk_per_trade_pct":MAX_RISK_PER_TRADE_PCT,
+                    "max_daily_loss_pct":MAX_DAILY_LOSS_PCT,
+                    "max_aggregate_notional_multiple":MAX_AGGREGATE_NOTIONAL_MULTIPLE,
+                    "max_open_positions":MAX_OPEN_POSITIONS,
+                },
+            },
             "open_positions":[dict(r) for r in open_rows],
             "closed_positions":[dict(r) for r in closed_rows],
             "signals":[dict(r) for r in signals],
