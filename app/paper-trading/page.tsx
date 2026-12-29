@@ -15,6 +15,7 @@ type PaperState = {
   realized_pnl: number; open_positions: Position[]; closed_positions: Position[];
   signals: Array<{id:string;symbol:string;timeframe:string;horizon:string;candle_time:number;decision:string;reason:string;confidence?:number|null;model_id?:string|null}>;
   metrics: {closed_trades:number;wins:number;losses:number;win_rate_pct:number|null;profit_factor:number|string|null;expectancy_pnl:number|null;max_drawdown_pct:number;realized_return_pct:number};
+  risk_controls?: { daily_realized_pnl:number; daily_loss_limit:number; daily_loss_limit_reached:boolean; open_notional:number; open_positions_count:number; limits:{max_risk_per_trade_pct:number;max_daily_loss_pct:number;max_aggregate_notional_multiple:number;max_open_positions:number} };
   disclaimer: string;
 };
 
