@@ -100,7 +100,7 @@ def test_invalid_risk_is_rejected():
     try:
         paper.evaluate_paper_signal(sample_candles(), "BTCUSDT", "1h", "1h", "user-a", risk_per_trade_pct=4)
     except ValueError as exc:
-        assert "between 0.1 and 2" in str(exc)
+        assert "between 0.1 and 1" in str(exc)
     else:
         raise AssertionError("Expected risk validation")
 
