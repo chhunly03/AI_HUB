@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getCurrentUser } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -8,10 +9,12 @@ const allowedTimeframes = new Set(['1m','3m','5m','15m','30m','1h','2h','4h','6h
 const allowedHorizons = new Set(['15m','1h','4h','24h']);
 
 export async function GET() {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: 'Sign in to access your paper trading account.' }, { status: 401 });
   const base = serviceBase();
   if (!base) return NextResponse.json({ error: 'AI paper trading service is not configured.' }, { status: 503 });
   try {
-    const response = await fetch(base + '/v1/paper-trading?limit=100', {
+    const response = await fetch(base + '/v1/paper-trading?account_id=' + encodeURIComponent(user.id) + '&limit=100', {
       cache: 'no-store', signal: AbortSignal.timeout(10000),
     });
     const data = await response.json().catch(() => ({}));
@@ -22,6 +25,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: 'Sign in to access your paper trading account.' }, { status: 401 });
   const base = serviceBase();
   if (!base) return NextResponse.json({ error: 'AI paper trading service is not configured.' }, { status: 503 });
   try {
@@ -36,7 +41,7 @@ export async function POST(request: Request) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        symbol, timeframe, horizon, candles: body.candles,
+        account_id: user.id, symbol, timeframe, horizon, candles: body.candles,
         risk_per_trade_pct: Number.isFinite(body.risk_per_trade_pct) ? body.risk_per_trade_pct : 1,
         fee_bps: Number.isFinite(body.fee_bps) ? body.fee_bps : 5,
         slippage_bps: Number.isFinite(body.slippage_bps) ? body.slippage_bps : 2,
