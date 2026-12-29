@@ -10,6 +10,7 @@ import os
 import sqlite3
 import uuid
 from datetime import datetime, timezone
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -46,6 +47,7 @@ def _db_path() -> Path:
     return path
 
 
+@contextmanager
 def _connect():
     conn = sqlite3.connect(_db_path(), timeout=10)
     conn.row_factory = sqlite3.Row
@@ -64,10 +66,7 @@ def _connect():
       created_at TEXT NOT NULL, FOREIGN KEY(task_id) REFERENCES orchestration_tasks(id)
     );
     """)
-    return conn
-
-
-def _now() -> str:
+    try:\n        yield conn\n        conn.commit()\n    except Exception:\n        conn.rollback()\n        raise\n    finally:\n        conn.close()\n\n\ndef _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
