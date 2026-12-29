@@ -301,9 +301,9 @@ class PaperTradingEvaluateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     account_id: str = Field(min_length=1, max_length=128)
     symbol: str = Field(min_length=3, max_length=30)
-    timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"]
+    timeframe: Literal["5m", "15m", "1h", "4h", "1d"]
     horizon: Literal["15m", "1h", "4h", "24h"]
-    candles: list[CandleInput] = Field(min_length=50, max_length=500)
+    candles_by_timeframe: dict[str, list[CandleInput]]
     risk_per_trade_pct: float = Field(default=1.0, ge=0.1, le=2.0)
     fee_bps: float = Field(default=5.0, ge=0, le=100)
     slippage_bps: float = Field(default=2.0, ge=0, le=100)
@@ -318,17 +318,23 @@ def paper_trading_state(account_id: str = Query(min_length=1, max_length=128), l
 @app.post("/v1/paper-trading/evaluate")
 def paper_trading_evaluate(request: PaperTradingEvaluateRequest):
     from app.training.paper_trading import TIMEFRAME_SECONDS, evaluate_paper_signal
+    required = {"5m", "15m", "1h", "4h", "1d"}
+    if set(request.candles_by_timeframe) != required:
+        raise HTTPException(status_code=422, detail="All five timeframes (5m, 15m, 1h, 4h, 1d) are required.")
     now = int(datetime.now(timezone.utc).timestamp())
-    completed = [
-        item.model_dump() for item in request.candles
-        if item.time + TIMEFRAME_SECONDS[request.timeframe] <= now
-    ]
-    if len(completed) < 50:
-        raise HTTPException(status_code=422, detail="At least 50 completed candles are required; the current unfinished candle is excluded.")
+    completed_by_tf = {
+        tf: [item.model_dump() for item in rows if item.time + TIMEFRAME_SECONDS[tf] <= now]
+        for tf, rows in request.candles_by_timeframe.items()
+    }
+    if any(len(completed_by_tf[tf]) < 35 for tf in required):
+        raise HTTPException(status_code=422, detail="At least 35 completed candles are required for every timeframe.")
+    if len(completed_by_tf[request.timeframe]) < 50:
+        raise HTTPException(status_code=422, detail="At least 50 completed candles are required for the selected model timeframe.")
     try:
         return evaluate_paper_signal(
-            completed, request.symbol, request.timeframe, request.horizon,
-            account_id=request.account_id, risk_per_trade_pct=request.risk_per_trade_pct,
+            completed_by_tf[request.timeframe], request.symbol, request.timeframe, request.horizon,
+            account_id=request.account_id, candles_by_timeframe=completed_by_tf,
+            risk_per_trade_pct=request.risk_per_trade_pct,
             fee_bps=request.fee_bps, slippage_bps=request.slippage_bps,
         )
     except (ValueError, TypeError) as exc:
