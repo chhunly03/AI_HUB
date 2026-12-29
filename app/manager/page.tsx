@@ -132,9 +132,10 @@ export default function ManagerPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Task creation failed.');
       setTitle(''); setDescription(''); setCriteria(''); setPriority('normal');
-      setNotice('Task received. The Main Manager workflow and specialist work queue have been created.');
+      setNotice('Task received. Starting the Main AI Manager with Gemini…');
       await load();
       setExpanded(data.task.id);
+      await runNextAgent(data.task.id);
     } catch(e) { setError(e instanceof Error ? e.message : 'Task creation failed.'); }
     finally { setSaving(false); }
   }
