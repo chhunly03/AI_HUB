@@ -232,7 +232,9 @@ export function getAIProviderHealth() {
   };
 }
 
+let healthCache: { checkedAtMs: number; value: ReturnType<typeof getAIProviderHealth> & { checkedAt: string; liveChecks: Record<string, unknown> } } | null = null;
 export async function checkAIProviderHealth() {
+  if (healthCache && Date.now() - healthCache.checkedAtMs < 30000) return healthCache.value;
   const providers = configuredProviders();
   const timeoutMs = Math.min(10000, Math.max(1000, numberEnv('AI_PROVIDER_HEALTH_TIMEOUT_MS', 5000)));
   const checks = await Promise.all((['gemini', 'openai', 'anthropic'] as ProviderName[]).map(async provider => {
@@ -268,5 +270,7 @@ export async function checkAIProviderHealth() {
       clearTimeout(timer);
     }
   }));
-  return { ...getAIProviderHealth(), checkedAt: new Date().toISOString(), liveChecks: Object.fromEntries(checks) };
+  const value = { ...getAIProviderHealth(), checkedAt: new Date().toISOString(), liveChecks: Object.fromEntries(checks) };
+  healthCache = { checkedAtMs: Date.now(), value };
+  return value;
 }
