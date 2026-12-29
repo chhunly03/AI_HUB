@@ -46,6 +46,10 @@ The analyst is educational only. It does not connect to brokers, execute trades 
 
 A first implementation slice is available at `/future-trade-zones`. It uses a separate FastAPI analysis engine (`ai-service/`), the existing public candle adapter, and the `supabase/future_trade_zones.sql` migration. Set `FUTURE_ZONES_AI_URL` to the private FastAPI service URL. See [Module 21 documentation](docs/future-trade-zones.md) for setup, current coverage and remaining integration work. This is analysis-only; it does not execute trades.
 
+## AI Manager Command Center
+
+The `/manager` workspace accepts owner tasks and creates a persisted workflow for the Main AI Manager, Sub-Manager, implementation, QA (Playwright/Postman), independent review, feedback/fix and final verification roles. Run `supabase/ai_manager.sql` after the custom auth migration. This first slice provides authenticated task intake, role work queues and audit history; actual autonomous LLM worker execution and automated test-runner orchestration require separately configured worker adapters. See [AI Manager orchestration documentation](docs/ai-manager-orchestration.md).
+
 ## Self-learning crypto model training
 
 The `/training` dashboard supports historical crypto ensemble training, chronological holdout evaluation, model registry and explicit candidate approval. Docker Compose enables continuous historical retraining for BTCUSDT, ETHUSDT and SOLUSDT on 1h candles by default; candidates are never auto-promoted. Configure `TRAINING_AUTO_ENABLED`, `TRAINING_AUTO_SYMBOLS`, `TRAINING_AUTO_TIMEFRAMES` and `TRAINING_AUTO_INTERVAL_SECONDS` to control it. See [continuous training documentation](docs/continuous-crypto-training.md).
