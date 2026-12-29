@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getAIProviderHealth } from '@/lib/ai-provider';
+import { checkAIProviderHealth } from '@/lib/ai-provider';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,7 @@ export async function GET() {
     openai: Boolean(process.env.OPENAI_API_KEY),
     anthropic: Boolean(process.env.ANTHROPIC_API_KEY)
   };
-  const aiProviders = getAIProviderHealth();
+  const aiProviders = await checkAIProviderHealth();
   const ready = aiProviders.configuredProviders.length > 0;
 
   return NextResponse.json(
