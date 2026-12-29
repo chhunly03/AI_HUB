@@ -34,7 +34,7 @@ def test_approved_buy_opens_paper_position_and_replay_is_idempotent(tmp_path, mo
     assert result["paper"]["real_orders_enabled"] is False
     assert len(result["paper"]["open_positions"]) == 1
 
-    replay = paper.evaluate_paper_signal(candles, "BTCUSDT", "1h", "1h", "user-a")
+    replay = paper.evaluate_paper_signal(candles, "BTCUSDT", "1h", "1h", "user-a", candles_by_timeframe=sample_mtf())
     assert replay["idempotent_replay"] is True
     assert replay["position_opened"] is False
     assert len(replay["paper"]["open_positions"]) == 1
@@ -47,13 +47,13 @@ def test_stop_wins_when_stop_and_target_are_both_touched_and_no_same_bar_reentry
     })
     monkeypatch.setattr(paper, "analyze_zones", fake_zones)
     candles = sample_candles()
-    paper.evaluate_paper_signal(candles, "BTCUSDT", "1h", "1h", "user-a")
+    paper.evaluate_paper_signal(candles, "BTCUSDT", "1h", "1h", "user-a", candles_by_timeframe=sample_mtf())
 
     next_bar = dict(candles[-1])
     next_bar.update({"time": candles[-1]["time"] + 3600, "open": 100.0,
                      "high": 105.0, "low": 97.0, "close": 101.0})
     candles.append(next_bar)
-    result = paper.evaluate_paper_signal(candles, "BTCUSDT", "1h", "1h", "user-a")
+    result = paper.evaluate_paper_signal(candles, "BTCUSDT", "1h", "1h", "user-a", candles_by_timeframe=sample_mtf())
 
     assert result["position_opened"] is False
     assert result["paper"]["open_positions"] == []
