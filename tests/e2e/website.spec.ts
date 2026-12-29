@@ -27,12 +27,7 @@ test('successful AI response is rendered and clears the prompt', async ({ page }
   await page.route('**/api/generate', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ result: '# A clear answer
-
-Here is the short explanation.
-
-- First point
-- Second point' })
+    body: JSON.stringify({ result: '# A clear answer\\n\\nHere is the short explanation.\\n\\n- First point\\n- Second point' })
   }));
   await page.goto('/');
   await page.locator('#prompt').fill('Explain this simply.');
