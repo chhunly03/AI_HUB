@@ -79,7 +79,11 @@ export default function FutureTradeZonesPage() {
       const chartResponse = await fetch(`/api/trading/chart?market=${market==='gold'||market==='oil'?'commodities':market}&symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}`, { cache: 'no-store' });
       const chart = await chartResponse.json();
       setCandles(Array.isArray(chart.candles) ? chart.candles : []);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to analyze zones.'); setAnalysis(null); setCandles([]); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to analyze zones.');
+      setDiagnosticError(current => current || { service: 'connection_failed', marketData: 'unknown', nextStep: 'Verify FUTURE_ZONES_AI_URL, the FastAPI container health endpoint, and Next.js-to-AI-service network access.' });
+      setAnalysis(null); setCandles([]);
+    }
     finally { setLoading(false); }
   }, [market, symbol, timeframe]);
   useEffect(() => { void run(); }, [run]);
