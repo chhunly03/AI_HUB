@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict
-from typing import Literal
+import math
 
 from app.zones.engine import Candle, analyze_zones
 
@@ -25,7 +24,7 @@ def run_walk_forward_backtest(
     candles = sorted(candles, key=lambda c: c.time)
     if len(candles) < 100:
         raise ValueError("At least 100 candles are required for walk-forward backtesting.")
-    if any(c.high < max(c.open, c.close) or c.low > min(c.open, c.close) or c.low <= 0 for c in candles):
+    if any(not all(math.isfinite(v) for v in (c.open, c.high, c.low, c.close, c.volume)) or c.high < max(c.open, c.close) or c.low > min(c.open, c.close) or c.low <= 0 for c in candles):
         raise ValueError("Invalid OHLC candle supplied to backtest.")
     if not (0 <= fee_bps <= 100 and 0 <= slippage_bps <= 100):
         raise ValueError("Fee and slippage must be between 0 and 100 basis points per side.")
