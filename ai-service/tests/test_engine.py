@@ -82,3 +82,12 @@ def test_invalid_candle_diagnostics_report_exact_count():
     result = analyze_zones(candles, "BTCUSDT", "1h")
     assert result["diagnostics"]["invalid_candle_count"] == 1
     assert result["diagnostics"]["valid_candle_count"] == len(candles) - 1
+
+
+
+def test_negative_volume_is_reported_as_invalid_candle():
+    candles = sample_candles()
+    candles[-1].volume = -1
+    result = analyze_zones(candles, "BTCUSDT", "1h")
+    assert result["status"] == "WAIT"
+    assert result["diagnostics"]["invalid_candle_count"] == 1
