@@ -115,6 +115,20 @@ export default function PaperTradingPage() {
             ['Max drawdown',fmt(state.metrics.max_drawdown_pct)+'%'],
           ].map(([label,value])=><div key={label} className="rounded-xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-400">{label}</p><p className="mt-2 text-2xl font-semibold tabular-nums">{value}</p></div>)}
         </section>
+        <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+          <h2 className="text-lg font-semibold text-amber-200">Account risk guardrails</h2>
+          <p className="mt-1 text-xs text-slate-400">Paper-only safety limits. These controls reduce exposure but cannot make real markets risk-free.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div><p className="text-xs text-slate-400">Max risk per simulated trade</p><p className="mt-1 text-xl font-semibold">1%</p></div>
+            <div><p className="text-xs text-slate-400">Daily loss pause</p><p className="mt-1 text-xl font-semibold">3% of equity</p></div>
+            <div><p className="text-xs text-slate-400">Aggregate notional cap</p><p className="mt-1 text-xl font-semibold">1× equity</p></div>
+            <div><p className="text-xs text-slate-400">Concurrent positions</p><p className="mt-1 text-xl font-semibold">3 maximum</p></div>
+          </div>
+          <p className={"mt-3 text-sm " + (state.risk_controls?.daily_loss_limit_reached ? "text-red-300" : "text-slate-300")}>
+            {state.risk_controls?.daily_loss_limit_reached ? "Daily loss limit reached: new paper entries are paused until the next UTC day." : "Daily realized P&L: " + fmt(state.risk_controls?.daily_realized_pnl) + " · Daily loss threshold: " + fmt(state.risk_controls?.daily_loss_limit)}
+          </p>
+          <p className="mt-1 text-xs text-slate-400">Open notional: {fmt(state.risk_controls?.open_notional)} · Open positions: {state.risk_controls?.open_positions_count ?? state.open_positions.length}</p>
+        </section>
         <section className="rounded-xl border border-slate-800 bg-slate-900 p-4">
           <h2 className="mb-3 text-lg font-semibold">Open simulated positions</h2>
           {state.open_positions.length ? <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="text-xs text-slate-400"><tr><th className="p-2">Market</th><th className="p-2">Side</th><th className="p-2">Entry</th><th className="p-2">Stop</th><th className="p-2">Target</th><th className="p-2">Quantity</th><th className="p-2">Opened</th></tr></thead><tbody>{state.open_positions.map(p=><tr key={p.id} className="border-t border-slate-800"><td className="p-2">{p.symbol} · {p.timeframe}</td><td className={'p-2 font-semibold '+(p.side==='long'?'text-emerald-400':'text-red-400')}>{p.side.toUpperCase()}</td><td className="p-2 tabular-nums">{fmt(p.entry_price)}</td><td className="p-2 tabular-nums">{fmt(p.stop_loss)}</td><td className="p-2 tabular-nums">{fmt(p.take_profit)}</td><td className="p-2 tabular-nums">{fmt(p.quantity)}</td><td className="p-2">{time(p.entry_time)}</td></tr>)}</tbody></table></div> : <p className="text-sm text-slate-400">No open paper positions. An approved model and matching zone setup are required.</p>}
