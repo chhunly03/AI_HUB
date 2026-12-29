@@ -12,6 +12,17 @@ function db() {
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+function errorMessage(error: unknown) {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === 'object') {
+    const value = error as { message?: unknown; details?: unknown; hint?: unknown; code?: unknown };
+    const parts = [value.message, value.details, value.hint, value.code]
+      .filter((part): part is string => typeof part === 'string' && part.length > 0);
+    if (parts.length) return parts.join(' — ');
+  }
+  return 'Unknown database error. Check the Next.js server terminal for details.';
+}
+
 const pipeline = [
   { role_key: 'main_manager', title: 'Main Manager — intake and task planning', assigned_agent: 'Main AI Manager', instructions: 'Clarify the requested outcome, split work into deliverables, define acceptance criteria and delegate to a Sub-Manager.' },
   { role_key: 'sub_manager', title: 'Sub-Manager — delegation and coordination', assigned_agent: 'Engineering Sub-Manager', instructions: 'Create an implementation plan and coordinate specialist staff. Track dependencies and report blockers.' },
@@ -32,7 +43,8 @@ export async function GET() {
     if (error) throw error;
     return NextResponse.json({ tasks: data ?? [] }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not load manager tasks.' }, { status: 503 });
+    console.error('[AI Manager] Failed to load tasks:', error);
+    return NextResponse.json({ error: errorMessage(error) }, { status: 503 });
   }
 }
 
@@ -61,15 +73,21 @@ export async function POST(request: Request) {
     const { error: workError } = await client.from('ai_manager_work_items').insert(workItems);
     if (workError) {
       await client.from('ai_manager_tasks').delete().eq('id', task.id).eq('user_id', user.id);
+      console.error('[AI Manager] Failed to create workflow items:', workError);
       throw workError;
     }
     const { error: eventError } = await client.from('ai_manager_events').insert([
       { task_id: task.id, actor_role: 'owner', event_type: 'task_created', message: 'Task received from project owner.' },
       { task_id: task.id, actor_role: 'main_manager', event_type: 'delegated', message: 'Main Manager created the specialist workflow and assigned it to the Sub-Manager.' }
     ]);
-    if (eventError) throw eventError;
+    if (eventError) {
+      await client.from('ai_manager_tasks').delete().eq('id', task.id).eq('user_id', user.id);
+      console.error('[AI Manager] Failed to create audit events:', eventError);
+      throw eventError;
+    }
     return NextResponse.json({ task, pipeline: workItems }, { status: 201 });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not create the task.' }, { status: 503 });
+    console.error('[AI Manager] Failed to create task:', error);
+    return NextResponse.json({ error: errorMessage(error) }, { status: 503 });
   }
 }
