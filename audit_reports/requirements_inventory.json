@@ -1,0 +1,448 @@
+{
+  "project": "AI_HUB / SparkTools AI",
+  "audit_date": "2026-12-30",
+  "baseline_branch": "main",
+  "baseline_commit": "1d929edd7a11f035a715f9326ea9dc114e990dd6",
+  "requirements": [
+    {
+      "id": "REQ-FUN-001",
+      "category": "Functional",
+      "title": "AI productivity tools",
+      "description": "Provide AI chat, writing, summarization, translation, study, business and social-content tools.",
+      "source_reference": "README.md — Features; docs/PRODUCT_ROADMAP.md",
+      "status": "PARTIAL",
+      "verification_notes": "Core UI and Gemini generation exist; per-tool quality/coverage needs runtime verification.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-002",
+      "category": "Functional",
+      "title": "AI document analysis",
+      "description": "Accept PDF, DOCX, TXT, Markdown and CSV for document analysis with file validation.",
+      "source_reference": "app/api/documents/analyze/route.ts; app/documents/page.tsx",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Gemini-specific document route; provider fallback PR is not merged to main.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-003",
+      "category": "Functional",
+      "title": "AI image generation/editing",
+      "description": "Generate and edit images using an image-capable model and preserve outputs.",
+      "source_reference": "app/api/images/generate/route.ts; app/api/images/edit/route.ts; docs/FEATURE_IMPLEMENTATION_STATUS.md",
+      "status": "PARTIAL_OR_CONFLICTED",
+      "verification_notes": "Legacy feature status says not implemented; current main contains image routes. Verify user-facing UI and storage.",
+      "priority": "P2"
+    },
+    {
+      "id": "REQ-FUN-004",
+      "category": "Functional",
+      "title": "Custom account authentication",
+      "description": "Register/login/logout with secure password hashing and HTTP-only sessions.",
+      "source_reference": "README.md — User accounts; supabase/custom_auth.sql; lib/server-auth.ts",
+      "status": "IMPLEMENTED",
+      "verification_notes": "Preserve current account/session compatibility.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-005",
+      "category": "Functional",
+      "title": "Private saved generations",
+      "description": "Users can view their own saved AI generations and history.",
+      "source_reference": "README.md; app/api/account/history/route.ts; supabase/ai_generations.sql",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Cloud chat history requires its own migration; some preferences remain browser-local.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-006",
+      "category": "Functional",
+      "title": "AI trading conversational analyst",
+      "description": "Support multi-turn market analysis for crypto, stocks, forex, commodities, indices and ETFs.",
+      "source_reference": "README.md — AI Trading Analyst; app/api/trading/analyze/route.ts",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Quote snapshots are not full candle data; source coverage varies.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-007",
+      "category": "Functional",
+      "title": "Trading chart and technical overlays",
+      "description": "Render real candles, volume, time/price scales, indicators, Fibonacci, trendline, zones and AI overlays.",
+      "source_reference": "docs/professional-trading-desk-upgrade.md; components/trading-candlestick-chart.tsx",
+      "status": "PARTIAL",
+      "verification_notes": "Manual drawing tools, persistent cross-device drawings and full indicator suite remain missing per docs.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-008",
+      "category": "Functional",
+      "title": "Future Trade Zone analysis",
+      "description": "Detect supply/demand, FVG, order blocks, breaker/mitigation blocks, liquidity, BOS/CHoCH and premium/discount.",
+      "source_reference": "docs/future-trade-zones.md; ai-service/app/zones/engine.py",
+      "status": "PARTIAL",
+      "verification_notes": "Initial engine has deterministic detectors; formal persistence, alerts, lifecycle and expanded validation remain open.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-009",
+      "category": "Functional",
+      "title": "Multi-timeframe zone confluence",
+      "description": "Analyze independently supplied 5m/15m/1h/4h/1d feeds and fail closed if a timeframe is missing.",
+      "source_reference": "docs/future-trade-zones.md; app/api/future-trade-zones/multi-timeframe/route.ts",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Caller must fetch and align real feeds; quality validation and more tests required.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-010",
+      "category": "Functional",
+      "title": "Predictive market intelligence",
+      "description": "Generate conditional 15m/1h/4h/24h forecast ranges and projected paths using historical data.",
+      "source_reference": "docs/predictive-market-intelligence.md; docs/predictive-market-intelligence-phase-3.md; ai-service/app/forecast.py",
+      "status": "PARTIAL",
+      "verification_notes": "Baseline Ridge model and residual ranges exist; forecasts can be WAIT/unavailable and are not calibrated probabilities.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-011",
+      "category": "Functional",
+      "title": "Forecast tracking and evaluation",
+      "description": "Record timestamped forecasts and evaluate only after the horizon matures against later candles.",
+      "source_reference": "docs/ai-analyst-intelligence.md; ai-service/app/analyst/tracking.py",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "SQLite durability depends on persistent volume; fees/spread/funding not fully modelled.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-012",
+      "category": "Functional",
+      "title": "Historical crypto model training",
+      "description": "Train crypto ensemble from real historical OHLCV with chronological validation, model registry and metrics.",
+      "source_reference": "docs/continuous-crypto-training.md; ai-service/app/training/engine.py",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Tree-based soft voting, not deep learning; candidates require explicit approval.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-013",
+      "category": "Functional",
+      "title": "Approved model integration",
+      "description": "Only active compatible models may influence live crypto analyst decisions; missing/disagreeing model forces WAIT.",
+      "source_reference": "docs/approved-model-live-analyst.md; ai-service/app/analyst/model_gate.py",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Crypto classifier only; not applicable to stocks/forex/etc.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-014",
+      "category": "Functional",
+      "title": "Paper trading simulation",
+      "description": "Simulate entries/exits with user-scoped ledger, approved model, multi-timeframe confirmation and risk limits.",
+      "source_reference": "docs/paper-trading.md; ai-service/app/training/paper_trading.py",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Simulation only; no live brokerage execution.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-015",
+      "category": "Functional",
+      "title": "Exchange testnet credential connection",
+      "description": "Allow signed-in user to validate and disconnect Binance Spot Testnet credentials, encrypted at rest.",
+      "source_reference": "docs/free-user-auto-trading.md; app/api/exchange/testnet/route.ts",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Connection milestone does not place orders; verify encryption key management and user settings UI.",
+      "priority": "P2"
+    },
+    {
+      "id": "REQ-FUN-016",
+      "category": "Functional",
+      "title": "Kafka live market stream",
+      "description": "Stream Binance kline updates through Kafka and SSE to chart, with direct exchange fallback.",
+      "source_reference": "docs/kafka-market-stream.md; ai-service/app/market_stream.py; app/api/trading/stream/route.ts",
+      "status": "IMPLEMENTED_LOCAL_ONLY",
+      "verification_notes": "Single-node plaintext Kafka is development-only, not production-ready.",
+      "priority": "P2"
+    },
+    {
+      "id": "REQ-FUN-017",
+      "category": "Functional",
+      "title": "AI Manager task orchestration",
+      "description": "Owner task intake, Main Manager/Sub-Manager, specialist work queues, QA, independent review, fix/retest and final verification.",
+      "source_reference": "docs/ai-manager-orchestration.md; app/api/manager/tasks/route.ts; supabase/ai_manager.sql",
+      "status": "PARTIAL",
+      "verification_notes": "Persisted work queue exists; real autonomous workers, repository write, test execution and independent diff review are not fully integrated.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-018",
+      "category": "Functional",
+      "title": "Manager execution must not fabricate completion",
+      "description": "A task cannot pass without real Playwright/Postman evidence and independent review.",
+      "source_reference": "docs/ai-manager-orchestration.md; tests/e2e/manager.spec.ts; postman/AI_HUB_Manager.postman_collection.json",
+      "status": "IMPLEMENTED_AS_GUARDRAIL",
+      "verification_notes": "Request-driven Gemini adapter can produce plans but implementation currently blocks at proposal stage.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-019",
+      "category": "Functional",
+      "title": "AI provider resilience",
+      "description": "Fallback across Gemini/OpenAI/Anthropic, retry overload/rate-limit, report usage and fail explicitly when all fail.",
+      "source_reference": "User request 2026-12-30; PR #23 (fix/ai-provider-fallback)",
+      "status": "PROPOSED_NOT_IN_MAIN",
+      "verification_notes": "PR #23 is open and not merged; changes must be reviewed and tested before considered delivered.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-020",
+      "category": "Functional",
+      "title": "Health and service diagnostics",
+      "description": "Expose readiness and dependency/provider health without leaking credentials.",
+      "source_reference": "app/api/health/route.ts; ai-service/app/main.py",
+      "status": "PARTIAL",
+      "verification_notes": "README describes old readiness semantics; richer live provider checks are only proposed in PR #23.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-021",
+      "category": "Functional",
+      "title": "Paper-trading risk controls",
+      "description": "Enforce server-side risk/trade, daily loss, exposure, open position and minimum R:R limits.",
+      "source_reference": "docs/risk-management.md; ai-service/app/risk_controls.py",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Controls apply to paper simulation, not an external exchange account.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-022",
+      "category": "Functional",
+      "title": "No real trade execution by default",
+      "description": "No broker order placement or live execution unless a separate explicit, reviewed authorization milestone is completed.",
+      "source_reference": "docs/risk-management.md; docs/free-user-auto-trading.md; docs/architecture.md",
+      "status": "IMPLEMENTED_AS_PRODUCT_BOUNDARY",
+      "verification_notes": "Testnet connectivity only; live trading disabled.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-FUN-023",
+      "category": "Functional",
+      "title": "Trading accuracy dashboard",
+      "description": "Show actual matured forecast results and explain sample/measurement limitations.",
+      "source_reference": "docs/ai-analyst-intelligence.md; app/trading/accuracy/page.tsx",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Do not present heuristic points/model scores as win probabilities.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-FUN-024",
+      "category": "Functional",
+      "title": "English/Khmer and responsive UX",
+      "description": "Support English/Khmer user journeys and mobile-friendly UI.",
+      "source_reference": "docs/PRODUCT_ROADMAP.md; docs/architecture.md",
+      "status": "PLANNED",
+      "verification_notes": "No complete localization implementation verified in inspected source list.",
+      "priority": "P2"
+    },
+    {
+      "id": "REQ-NON-001",
+      "category": "Non-Functional/Technical",
+      "title": "No fabricated market data or analysis",
+      "description": "Never synthesize candles, prices, signals, news, backtest results or model performance; stale/missing data returns WAIT/error.",
+      "source_reference": "README.md; docs/architecture.md; docs/future-trade-zones.md; docs/risk-management.md",
+      "status": "REQUIREMENT_AND_GUARDRAIL",
+      "verification_notes": "Must be checked across all market-data and analysis routes.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-NON-002",
+      "category": "Non-Functional/Technical",
+      "title": "No look-ahead bias",
+      "description": "Use only completed candles and causal features; align all timeframes to common data cutoff.",
+      "source_reference": "docs/ai-analyst-intelligence.md; docs/paper-trading.md; ai-service/app/analyst/intelligence.py; ai-service/app/training/engine.py",
+      "status": "IMPLEMENTED_WITH_TESTS",
+      "verification_notes": "Maintain regression fixtures and leakage tests.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-NON-003",
+      "category": "Non-Functional/Technical",
+      "title": "Preserve existing functionality/data",
+      "description": "Incremental changes only; preserve accounts, history, chart, analyst and training features.",
+      "source_reference": "docs/architecture.md — Authentication migration; docs/implementation-roadmap.md",
+      "status": "GLOBAL_ACCEPTANCE_REQUIREMENT",
+      "verification_notes": "Migration and refactor must include compatibility tests.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-NON-004",
+      "category": "Non-Functional/Technical",
+      "title": "Security and secret handling",
+      "description": "No provider, Supabase service-role, Telegram, exchange or internal service secrets in browser bundles, source control, logs or error payloads.",
+      "source_reference": "docs/architecture.md — Security baseline; README.md; .env.example",
+      "status": "IMPLEMENTED_AS_POLICY",
+      "verification_notes": "Requires automated secret scan and deployment configuration review.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-NON-005",
+      "category": "Non-Functional/Technical",
+      "title": "Per-user data isolation",
+      "description": "All account-owned data and manager tasks must be scoped to authenticated user.",
+      "source_reference": "docs/architecture.md; docs/ai-manager-orchestration.md; app/api/account/history/route.ts",
+      "status": "IMPLEMENTED_WITH_TEST_COVERAGE_REQUIRED",
+      "verification_notes": "Verify cross-user negative tests for each resource.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-NON-006",
+      "category": "Non-Functional/Technical",
+      "title": "Market-data quality and freshness",
+      "description": "Validate OHLCV, deduplicate, normalize UTC and expose source/as-of/stale metadata.",
+      "source_reference": "docs/architecture.md; ai-service/app/zones/engine.py; app/api/trading/chart/route.ts",
+      "status": "PARTIAL",
+      "verification_notes": "Provider adapters and route coverage need contract tests and stale-data handling review.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-NON-007",
+      "category": "Non-Functional/Technical",
+      "title": "Transparent model evaluation",
+      "description": "Show accuracy, balanced accuracy, macro F1, baseline comparison, drawdown and costs; no 100% guarantee.",
+      "source_reference": "docs/continuous-crypto-training.md; docs/predictive-market-intelligence.md",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Metrics are not proof of profitability; cost assumptions simplified.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-NON-008",
+      "category": "Non-Functional/Technical",
+      "title": "Performance and reliability",
+      "description": "Bound request timeouts/retries; monitor latency, failures, stream lag and dependencies.",
+      "source_reference": "docs/architecture.md — Observability; docs/PRODUCT_ROADMAP.md",
+      "status": "PARTIAL",
+      "verification_notes": "No comprehensive tracing/alerting/cost telemetry verified on main.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-NON-009",
+      "category": "Non-Functional/Technical",
+      "title": "Accessible, responsive chart and workspace",
+      "description": "Preserve chart controls, mobile behavior, loading/error states, and readable price/time axes.",
+      "source_reference": "docs/professional-trading-desk-upgrade.md; tests/e2e/website.spec.ts",
+      "status": "PARTIAL",
+      "verification_notes": "Manual drawing suite and cross-device persistence remain planned.",
+      "priority": "P2"
+    },
+    {
+      "id": "REQ-NON-010",
+      "category": "Non-Functional/Technical",
+      "title": "Causal and deterministic backtesting",
+      "description": "Use chronological walk-forward, realistic fees/slippage assumptions and conservative stop-first handling for ambiguous OHLC candles.",
+      "source_reference": "docs/future-trade-zones.md; docs/paper-trading.md; ai-service/app/zones/backtest.py",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Market impact, funding, partial fills, spread variation and latency are omitted.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-NON-011",
+      "category": "Non-Functional/Technical",
+      "title": "Technology migration target",
+      "description": "Long-term architecture specifies Next.js JavaScript JSX, Spring Boot Java 21, FastAPI, PostgreSQL, Redis and Kafka.",
+      "source_reference": "docs/architecture.md; docs/implementation-roadmap.md",
+      "status": "PLANNED_OR_PARTIAL",
+      "verification_notes": "Current repo is Next.js TSX plus Python FastAPI; no Spring Boot backend found; Docker Compose includes Kafka but not Redis/Postgres services.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-NON-012",
+      "category": "Non-Functional/Technical",
+      "title": "Chart timeframe support",
+      "description": "Support chart timeframes including 15m, 1h, 4h, 1D and additional supported intervals.",
+      "source_reference": "docs/architecture.md; docs/professional-trading-desk-upgrade.md; app/trading/page.tsx",
+      "status": "IMPLEMENTED_WITH_LIMITS",
+      "verification_notes": "Analyst validator and market-provider support may differ from chart intervals.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-OPS-001",
+      "category": "Operational",
+      "title": "Local reproducible development",
+      "description": "Document Node 22, npm checks, Python venv/FastAPI, Docker Compose, Kafka and env setup.",
+      "source_reference": "README.md; docs/kafka-market-stream.md; docs/continuous-crypto-training.md",
+      "status": "PARTIAL",
+      "verification_notes": "README omits complete local integration/test prerequisites for every optional service.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-OPS-002",
+      "category": "Operational",
+      "title": "Automated verification",
+      "description": "Run typecheck, production build, Python AI-service tests, Playwright browser tests and Postman API checks.",
+      "source_reference": ".github/workflows/ci.yml; .github/workflows/website-e2e.yml; docs/ai-manager-orchestration.md",
+      "status": "PARTIAL",
+      "verification_notes": "CI has typecheck/build/Python; browser workflow requires secrets; Postman is manual collection; no explicit unit test script on main.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-OPS-003",
+      "category": "Operational",
+      "title": "No deployment without owner approval",
+      "description": "Do not deploy to Vercel or production unless owner explicitly says deploy now.",
+      "source_reference": "docs/SAAS_ROADMAP.md; docs/risk-management.md",
+      "status": "EXPLICIT_POLICY",
+      "verification_notes": "CI may invoke Vercel integration automatically; deployment must be treated separately from source changes.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-OPS-004",
+      "category": "Operational",
+      "title": "Environment configuration and secrets",
+      "description": "Maintain documented server-side environment variables; do not commit actual credentials.",
+      "source_reference": ".env.example; README.md; docker-compose.yml",
+      "status": "PARTIAL",
+      "verification_notes": "Several compose env vars are optional defaults; production secrets and internal auth readiness need explicit checklist.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-OPS-005",
+      "category": "Operational",
+      "title": "Persistent data and backup",
+      "description": "Persist model registry, forecast/analyst tracking, paper ledger and encrypted exchange credentials; back up encryption keys and data.",
+      "source_reference": "docker-compose.yml; docs/paper-trading.md; docs/free-user-auto-trading.md; docs/architecture.md",
+      "status": "PARTIAL",
+      "verification_notes": "SQLite volumes are local compose persistence; backup/restore drill and production durable DB remain open.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-OPS-006",
+      "category": "Operational",
+      "title": "AI Manager execution evidence",
+      "description": "QA work item must include Playwright and Postman evidence; independent reviewer and final verifier must be distinct roles.",
+      "source_reference": "docs/ai-manager-orchestration.md; postman/AI_HUB_Manager.postman_collection.json",
+      "status": "PARTIAL",
+      "verification_notes": "Workflow and evidence gates documented; execution agents and CI integration remain incomplete.",
+      "priority": "P1"
+    },
+    {
+      "id": "REQ-OPS-007",
+      "category": "Operational",
+      "title": "Repository documentation hygiene",
+      "description": "Resolve conflicting/outdated docs and keep status, roadmap, README and source implementation aligned.",
+      "source_reference": "README.md; docs/FEATURE_IMPLEMENTATION_STATUS.md; docs/PRODUCT_ROADMAP.md; docs/SAAS_ROADMAP.md; docs/CREDITS_AND_BILLING_SETUP.md",
+      "status": "CONFLICT_FOUND",
+      "verification_notes": "README claims no admin/payment; older feature-status doc claims admin page; monetization docs have historic plan/credit references despite free-only current state.",
+      "priority": "P0"
+    },
+    {
+      "id": "REQ-OPS-008",
+      "category": "Operational",
+      "title": "Project audit traceability",
+      "description": "Every ask has a stable ID, category, source, status, priority, acceptance evidence and ambiguity link.",
+      "source_reference": "User-provided audit proposal; docs/ai-manager-orchestration.md",
+      "status": "NEW_AUDIT_DELIVERABLE",
+      "verification_notes": "Audit documents produced in this branch; maintain as requirements change.",
+      "priority": "P1"
+    }
+  ]
+}
