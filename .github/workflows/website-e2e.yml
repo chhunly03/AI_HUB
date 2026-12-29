@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ai-hub-website-e2e
+  group: ai-hub-website-e2e-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
