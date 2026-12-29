@@ -58,7 +58,7 @@ export async function POST(request: Request) {
     const user = await getCurrentUser();
     if (user) await saveGenerationForCurrentUser('image', prompt, '[Generated image saved in this session]');
     const image = `data:${mime};base64,${imageData.data}`;
-    return NextResponse.json({ image, mimeType: mime, credits: reservation ? { remaining: reservation.creditsRemaining, plan: reservation.plan } : null, requestId: randomUUID() });
+    return NextResponse.json({ image, mimeType: mime, credits: null, requestId: randomUUID() });
   } catch (error) {
     await refundCredit(reservation);
     console.error('Image generation route error:', error);
