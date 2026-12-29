@@ -119,3 +119,23 @@ export async function PATCH(request: Request, context: { params: Promise<{ taskI
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not update work item.' }, { status: 503 });
   }
 }
+
+export async function DELETE(_request: Request, context: { params: Promise<{ taskId: string }> }) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });
+  const { taskId } = await context.params;
+  try {
+    const client = db();
+    const { data: task, error: findError } = await client.from('ai_manager_tasks')
+      .select('id,status').eq('id', taskId).eq('user_id', user.id).maybeSingle();
+    if (findError) throw findError;
+    if (!task) return NextResponse.json({ error: 'Task not found or you do not have permission to remove it.' }, { status: 404 });
+    const { error: deleteError } = await client.from('ai_manager_tasks')
+      .delete().eq('id', taskId).eq('user_id', user.id);
+    if (deleteError) throw deleteError;
+    return NextResponse.json({ ok: true, deleted_task_id: taskId });
+  } catch (error) {
+    console.error('[AI Manager] Failed to delete task:', error);
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not remove task.' }, { status: 503 });
+  }
+}
