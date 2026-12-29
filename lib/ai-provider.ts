@@ -25,7 +25,7 @@ const modelList = (provider: ProviderName): string[] => {
     return [...new Set(values.map(v => v.trim().replace(/^models\//, '')).filter(Boolean))];
   }
   if (provider === 'openai') return [(process.env.OPENAI_MODEL || 'gpt-4.1-mini').trim()];
-  return [(process.env.ANTHROPIC_MODEL || 'claude-3-5-haiku-latest').trim()];
+  return [(process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5').trim()];
 };
 const retryable = (status: number, message: string) =>
   status === 429 || status === 503 || status === 500 || status === 502 || status === 504 ||
@@ -162,4 +162,43 @@ export function getAIProviderHealth() {
     })),
     policy: { timeoutMs: Math.min(60000, Math.max(1000, numberEnv('AI_PROVIDER_TIMEOUT_MS', DEFAULT_TIMEOUT_MS))), maxRetries: Math.min(4, Math.max(0, Math.floor(numberEnv('AI_PROVIDER_MAX_RETRIES', DEFAULT_RETRIES)))), backoff: 'exponential with jitter' }
   };
+}
+
+export async function checkAIProviderHealth() {
+  const providers = configuredProviders();
+  const timeoutMs = Math.min(10000, Math.max(1000, numberEnv('AI_PROVIDER_HEALTH_TIMEOUT_MS', 5000)));
+  const checks = await Promise.all((['gemini', 'openai', 'anthropic'] as ProviderName[]).map(async provider => {
+    if (!providers.includes(provider)) return [provider, { configured: false, reachable: false, status: 'not_configured', latencyMs: null }] as const;
+    const started = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      let url: string, headers: Record<string, string>;
+      if (provider === 'gemini') {
+        url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1';
+        headers = { 'x-goog-api-key': process.env.GEMINI_API_KEY! };
+      } else if (provider === 'openai') {
+        url = 'https://api.openai.com/v1/models';
+        headers = { Authorization: `Bearer ${process.env.OPENAI_API_KEY!}` };
+      } else {
+        url = 'https://api.anthropic.com/v1/models?limit=1';
+        headers = { 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01' };
+      }
+      const response = await fetch(url, { method: 'GET', headers, cache: 'no-store', signal: controller.signal });
+      const latencyMs = Date.now() - started;
+      const reachable = response.ok;
+      if (!reachable) {
+        const item = state[provider];
+        item.lastFailureAt = new Date().toISOString();
+        item.lastError = `Health probe HTTP ${response.status}`;
+      }
+      return [provider, { configured: true, reachable, status: reachable ? 'healthy' : response.status === 429 || response.status >= 500 ? 'degraded' : 'authentication_or_configuration_error', httpStatus: response.status, latencyMs }] as const;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Health probe failed';
+      return [provider, { configured: true, reachable: false, status: /abort|timeout/i.test(message) ? 'timeout' : 'unreachable', latencyMs: Date.now() - started }] as const;
+    } finally {
+      clearTimeout(timer);
+    }
+  }));
+  return { ...getAIProviderHealth(), checkedAt: new Date().toISOString(), liveChecks: Object.fromEntries(checks) };
 }
