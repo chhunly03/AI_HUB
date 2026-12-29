@@ -53,6 +53,7 @@ export default function ManagerPage() {
   const [priority,setPriority] = useState('normal');
   const [criteria,setCriteria] = useState('');
   const [loading,setLoading] = useState(true);
+  const [refreshing,setRefreshing] = useState(false);
   const [saving,setSaving] = useState(false);
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
@@ -64,6 +65,7 @@ export default function ManagerPage() {
 
 
   const load = useCallback(async () => {
+    setRefreshing(true);
     try {
       const response = await fetch('/api/manager/tasks',{cache:'no-store'});
       const data = await response.json();
@@ -71,7 +73,7 @@ export default function ManagerPage() {
       if (!response.ok) throw new Error(data.error || 'Could not load tasks.');
       setTasks(data.tasks || []);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not load tasks.'); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setRefreshing(false); }
   },[]);
   useEffect(() => { void load(); },[load]);
 
@@ -157,7 +159,15 @@ export default function ManagerPage() {
     finally { setSaving(false); }
   }
 
-  if (loading) return <main className="manager-shell"><p>Loading AI Manager…</p></main>;
+  if (loading) return <main className="manager-shell manager-loading-shell" aria-label="Loading AI Manager">
+    <div className="manager-skeleton manager-skeleton-nav" />
+    <div className="manager-skeleton manager-skeleton-eyebrow" />
+    <div className="manager-skeleton manager-skeleton-title" />
+    <div className="manager-skeleton manager-skeleton-copy" />
+    <section className="manager-panel"><div className="manager-skeleton manager-skeleton-heading" /><div className="manager-skeleton manager-skeleton-field" /><div className="manager-skeleton manager-skeleton-field manager-skeleton-tall" /><div className="manager-skeleton manager-skeleton-button" /></section>
+    <section className="manager-panel"><div className="manager-skeleton manager-skeleton-heading" /><div className="manager-skeleton manager-skeleton-row" /><div className="manager-skeleton manager-skeleton-row" /><div className="manager-skeleton manager-skeleton-row" /></section>
+    <section className="manager-panel"><div className="manager-skeleton manager-skeleton-heading" /><div className="manager-skeleton manager-skeleton-task" /><div className="manager-skeleton manager-skeleton-task" /><div className="manager-skeleton manager-skeleton-task" /></section>
+  </main>;
   return <main className="manager-shell">
     <nav className="manager-nav"><Link href="/" className="manager-brand">✦ AI_HUB</Link><div><Link href="/dashboard">Dashboard</Link><Link href="/trading">Trading</Link><Link href="/training">Training</Link></div></nav>
     <header className="manager-hero"><p className="manager-eyebrow">AUTONOMOUS WORK MANAGEMENT</p><h1>AI Manager <span>Command Center</span></h1><p>Assign a task once. Track delegation, implementation, QA, independent review, feedback and final verification in one place.</p></header>
@@ -167,12 +177,12 @@ export default function ManagerPage() {
         <label>Task title<input value={title} onChange={e=>setTitle(e.target.value)} minLength={3} maxLength={160} required placeholder="e.g. Build the AI multi-agent task manager"/></label>
         <label>Task details<textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={12000} rows={4} placeholder="Describe the outcome, constraints and existing behavior to preserve."/></label>
         <div className="manager-form-row"><label>Priority<select value={priority} onChange={e=>setPriority(e.target.value)}><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label><label>Acceptance criteria <small>(one per line)</small><textarea value={criteria} onChange={e=>setCriteria(e.target.value)} rows={3} placeholder={'Feature works as requested\nTests pass\nNo existing feature regresses'}/></label></div>
-        <button disabled={saving}>{saving?'Assigning task…':'Assign to Main AI Manager →'}</button>
+        <button disabled={saving}>{saving?<span className="manager-button-loading"><i/>Assigning task…</span>:'Assign to Main AI Manager →'}</button>
       </form>
       {error&&<p className="manager-error" role="alert">{error}</p>}{notice&&<p className="manager-notice" role="status">{notice}</p>}
     </section>
     <section className="manager-panel">
-      <div className="manager-section-head"><div><h2>API endpoint tests</h2><p>Run authenticated smoke tests against the five Manager endpoints listed below.</p></div><button className="manager-refresh" onClick={()=>void runApiTests()} disabled={apiTesting}>{apiTesting?'Running…':'Run all tests'}</button></div>
+      <div className="manager-section-head"><div><h2>API endpoint tests</h2><p>Run authenticated smoke tests against the five Manager endpoints listed below.</p></div><button className="manager-refresh" onClick={()=>void runApiTests()} disabled={apiTesting}>{apiTesting?<span className="manager-button-loading"><i/>Running tests…</span>:'Run all tests'}</button></div>
       <div className="manager-api-grid">
         {[
           ['GET','/api/manager/tasks','200 · list your tasks'],
@@ -185,13 +195,13 @@ export default function ManagerPage() {
       <p className="manager-api-hint">The valid-task test creates a clearly named, low-priority smoke-test task in your queue. The inaccessible-task test uses a non-existent ID. Sign in before running tests.</p>
       {apiResults.length>0&&<div className="manager-api-results" aria-live="polite"><div className="manager-api-result-head"><b>Test results</b><span>{apiResults.filter(r=>r.passed).length}/{apiResults.length} passed</span></div>{apiResults.map((result,i)=><div className="manager-api-result" key={result.name}><span className={result.passed?'api-pass':'api-fail'}>{result.passed?'PASS':'FAIL'}</span><div><b>{result.name}</b><small>Expected HTTP {result.expected} · Received {result.actual||'No response'}</small><p>{result.detail}</p></div></div>)}</div>}
     </section>
-    <section className="manager-panel"><div className="manager-section-head"><div><h2>Agent workspace</h2><p>See who is responsible, what is happening now and what still needs attention.</p></div><button className="manager-refresh" onClick={()=>void load()}>Refresh status</button></div>
+    <section className="manager-panel"><div className="manager-section-head"><div><h2>Agent workspace</h2><p>See who is responsible, what is happening now and what still needs attention.</p></div><button className="manager-refresh" onClick={()=>void load()} disabled={refreshing}>{refreshing?<span className="manager-button-loading"><i/>Refreshing</span>:"Refresh status"}</button></div>
       <div className="manager-guide"><span>HOW TO READ THIS</span><p><b>Working now</b> means an item is marked in progress. <b>Waiting</b> means it has not started. <b>Completed</b> requires a recorded result. Refresh to check for updates.</p></div>
       <div className="manager-queue-title"><h3>Task queue</h3><span>{tasks.length} task{tasks.length===1?'':'s'} · newest first</span></div>
       {tasks.length===0?<div className="manager-empty">No tasks yet. Assign your first task above.</div>:<div className="manager-task-list">{tasks.map(task=><article className="manager-task" key={task.id}>
         <button className="manager-task-head" onClick={()=>setExpanded(expanded===task.id?'':task.id)} aria-expanded={expanded===task.id}><span><b>{task.title}</b><small>{new Date(task.created_at).toLocaleString()} · {task.priority} priority</small><small className="manager-task-summary">{taskProgress(task).done}/{taskProgress(task).total} stages completed · {taskProgress(task).active ? `${taskProgress(task).active.assigned_agent} is working` : taskProgress(task).blocked ? 'Blocked — attention needed' : 'No active agent reported'}</small></span><span className={'manager-status '+task.status}>{stageLabel[task.current_stage]||task.status.replace('_',' ')}</span></button>
         <div className="manager-task-actions"><button className="manager-delete-task" onClick={()=>void removeTask(task.id,task.title)} disabled={deletingTask===task.id || executingTask===task.id} aria-label={'Remove task '+task.title}>{deletingTask===task.id?'Removing…':'Remove task'}</button></div>
-        {expanded===task.id&&<div className="manager-task-body"><div className="manager-progress-summary"><div><b>Workflow progress</b><strong>{taskProgress(task).percent}%</strong></div><div className="manager-progress-track"><span style={{width:`${taskProgress(task).percent}%`}}/></div><small>{taskProgress(task).done} of {taskProgress(task).total} workflow stages completed · Current stage: {stageLabel[task.current_stage]||task.current_stage}</small><div className="manager-execute-actions"><button className="manager-run-agent" onClick={()=>void runNextAgent(task.id)} disabled={executingTask===task.id || task.status==='blocked' || task.status==='completed'}>{executingTask===task.id?'Running Gemini agent…':'Run next AI agent →'}</button><small>Runs one real Gemini agent stage and saves its output.</small></div>{taskProgress(task).active&&<p className="manager-active-agent"><span className="manager-live-dot"/>Current agent: <b>{taskProgress(task).active.assigned_agent}</b></p>}{taskProgress(task).blocked&&<p className="manager-blocked-note">Blocked: {taskProgress(task).blocked.result||'This stage needs attention.'}</p>}</div><p>{task.description||'No additional description.'}</p><h3 className="manager-workflow-heading">Agent workflow <small>Follow each handoff from top to bottom</small></h3><div className="manager-progress">{task.ai_manager_work_items.map((item,index)=><div className={`manager-work ${item.status}`} key={item.id}><span className="manager-dot"><span>{index+1}</span></span><div><div className="manager-work-title"><b>{labels[item.role_key]||item.title}</b><span className={`manager-work-status ${item.status}`}>{statusLabel[item.status]||item.status}</span></div><small>{item.assigned_agent} · attempt {item.attempt}</small><p>{item.instructions}</p>{item.result&&<pre>{item.result}</pre>}{item.evidence?.length? <small>Evidence: {item.evidence.join(' · ')}</small>:null}</div></div>)}</div>
+        {expanded===task.id&&<div className="manager-task-body"><div className="manager-progress-summary"><div><b>Workflow progress</b><strong>{taskProgress(task).percent}%</strong></div><div className="manager-progress-track"><span style={{width:`${taskProgress(task).percent}%`}}/></div><small>{taskProgress(task).done} of {taskProgress(task).total} workflow stages completed · Current stage: {stageLabel[task.current_stage]||task.current_stage}</small><div className="manager-execute-actions"><button className="manager-run-agent" onClick={()=>void runNextAgent(task.id)} disabled={executingTask===task.id || task.status==='blocked' || task.status==='completed'}>{executingTask===task.id?'Running Gemini agent…':'Run next AI agent →'}</button><small>Runs one real Gemini agent stage and saves its output.</small></div>{executingTask===task.id&&<div className="manager-agent-skeleton" aria-live="polite"><div className="manager-skeleton manager-skeleton-agent-line"/><div className="manager-skeleton manager-skeleton-agent-line short"/><div className="manager-skeleton manager-skeleton-agent-card"/><small>Gemini agent is processing this task. Results will appear here when the stage returns.</small></div>}{taskProgress(task).active&&<p className="manager-active-agent"><span className="manager-live-dot"/>Current agent: <b>{taskProgress(task).active.assigned_agent}</b></p>}{taskProgress(task).blocked&&<p className="manager-blocked-note">Blocked: {taskProgress(task).blocked.result||'This stage needs attention.'}</p>}</div><p>{task.description||'No additional description.'}</p><h3 className="manager-workflow-heading">Agent workflow <small>Follow each handoff from top to bottom</small></h3><div className="manager-progress">{task.ai_manager_work_items.map((item,index)=><div className={`manager-work ${item.status}`} key={item.id}><span className="manager-dot"><span>{index+1}</span></span><div><div className="manager-work-title"><b>{labels[item.role_key]||item.title}</b><span className={`manager-work-status ${item.status}`}>{statusLabel[item.status]||item.status}</span></div><small>{item.assigned_agent} · attempt {item.attempt}</small><p>{item.instructions}</p>{item.result&&<pre>{item.result}</pre>}{item.evidence?.length? <small>Evidence: {item.evidence.join(' · ')}</small>:null}</div></div>)}</div>
         <section className="manager-deliverables"><div className="manager-deliverables-head"><div><h3>Implementation results</h3><p>Files, code/report output, test evidence and GitHub references submitted by the agents.</p></div><span>{evidenceGroups(task.ai_manager_work_items).files.length} file references</span></div>
           {task.final_report&&<div className="manager-final-report"><b>Main Manager final report</b><pre>{task.final_report}</pre></div>}
           {task.acceptance_criteria?.length?<div className="manager-criteria"><b>Acceptance criteria</b>{task.acceptance_criteria.map((criterion,index)=><p key={index}><span>•</span>{criterion}</p>)}</div>:null}
