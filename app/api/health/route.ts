@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getAIProviderHealth } from '@/lib/ai-provider';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,9 +12,12 @@ export async function GET() {
       process.env.NEXT_PUBLIC_SUPABASE_URL &&
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     ),
-    gemini: Boolean(process.env.GEMINI_API_KEY)
+    gemini: Boolean(process.env.GEMINI_API_KEY),
+    openai: Boolean(process.env.OPENAI_API_KEY),
+    anthropic: Boolean(process.env.ANTHROPIC_API_KEY)
   };
-  const ready = dependencies.gemini;
+  const aiProviders = getAIProviderHealth();
+  const ready = aiProviders.configuredProviders.length > 0;
 
   return NextResponse.json(
     {
@@ -21,6 +25,7 @@ export async function GET() {
       ready,
       service: 'sparktools-ai',
       dependencies,
+      aiProviders,
       timestamp: new Date().toISOString(),
       commit: process.env.VERCEL_GIT_COMMIT_SHA || null
     },
