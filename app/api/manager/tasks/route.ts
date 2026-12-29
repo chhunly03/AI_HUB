@@ -6,10 +6,24 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 function db() {
-  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const configuredUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error('Task manager storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  if (!configuredUrl || !key) throw new Error('Task manager storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
+  let url: string;
+  try {
+    const parsed = new URL(configuredUrl.trim());
+    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') throw new Error('Use the HTTPS Supabase Project URL.');
+    parsed.pathname = parsed.pathname.replace(/\\/(rest\\/v1|auth\\/v1|storage\\/v1)\\/?$/, '').replace(/\\/$/, '');
+    parsed.search = '';
+    parsed.hash = '';
+    url = parsed.toString().replace(/\\/$/, '');
+    if (!parsed.hostname.endsWith('.supabase.co') && parsed.hostname !== 'localhost') {
+      throw new Error('SUPABASE_URL must be the Supabase Project URL, for example https://your-project.supabase.co.');
+    }
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : 'SUPABASE_URL is invalid.');
+  }
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
 }
 
 function errorMessage(error: unknown) {
