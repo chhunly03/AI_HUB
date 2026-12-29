@@ -60,6 +60,7 @@ export default function ManagerPage() {
   const [apiResults,setApiResults] = useState<{name:string;expected:number;actual:number;passed:boolean;detail:string}[]>([]);
   const [apiTesting,setApiTesting] = useState(false);
   const [executingTask,setExecutingTask] = useState('');
+  const [deletingTask,setDeletingTask] = useState('');
 
 
   const load = useCallback(async () => {
@@ -74,6 +75,22 @@ export default function ManagerPage() {
   },[]);
   useEffect(() => { void load(); },[load]);
 
+  async function removeTask(taskId: string, taskTitle: string) {
+    if (!window.confirm('Remove task "' + taskTitle + '"? This permanently deletes its workflow, results and audit history.')) return;
+    setDeletingTask(taskId); setError(''); setNotice('');
+    try {
+      const response = await fetch('/api/manager/tasks/' + encodeURIComponent(taskId), { method: 'DELETE' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not remove task.');
+      setTasks(current => current.filter(task => task.id !== taskId));
+      if (expanded === taskId) setExpanded('');
+      setNotice('Task and its workflow history were removed.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not remove task.');
+    } finally {
+      setDeletingTask('');
+    }
+  }
   async function runNextAgent(taskId: string) {
     setExecutingTask(taskId); setError(''); setNotice('');
     try {
@@ -173,6 +190,7 @@ export default function ManagerPage() {
       <div className="manager-queue-title"><h3>Task queue</h3><span>{tasks.length} task{tasks.length===1?'':'s'} · newest first</span></div>
       {tasks.length===0?<div className="manager-empty">No tasks yet. Assign your first task above.</div>:<div className="manager-task-list">{tasks.map(task=><article className="manager-task" key={task.id}>
         <button className="manager-task-head" onClick={()=>setExpanded(expanded===task.id?'':task.id)} aria-expanded={expanded===task.id}><span><b>{task.title}</b><small>{new Date(task.created_at).toLocaleString()} · {task.priority} priority</small><small className="manager-task-summary">{taskProgress(task).done}/{taskProgress(task).total} stages completed · {taskProgress(task).active ? `${taskProgress(task).active.assigned_agent} is working` : taskProgress(task).blocked ? 'Blocked — attention needed' : 'No active agent reported'}</small></span><span className={'manager-status '+task.status}>{stageLabel[task.current_stage]||task.status.replace('_',' ')}</span></button>
+        <div className="manager-task-actions"><button className="manager-delete-task" onClick={()=>void removeTask(task.id,task.title)} disabled={deletingTask===task.id || executingTask===task.id} aria-label={'Remove task '+task.title}>{deletingTask===task.id?'Removing…':'Remove task'}</button></div>
         {expanded===task.id&&<div className="manager-task-body"><div className="manager-progress-summary"><div><b>Workflow progress</b><strong>{taskProgress(task).percent}%</strong></div><div className="manager-progress-track"><span style={{width:`${taskProgress(task).percent}%`}}/></div><small>{taskProgress(task).done} of {taskProgress(task).total} workflow stages completed · Current stage: {stageLabel[task.current_stage]||task.current_stage}</small><div className="manager-execute-actions"><button className="manager-run-agent" onClick={()=>void runNextAgent(task.id)} disabled={executingTask===task.id || task.status==='blocked' || task.status==='completed'}>{executingTask===task.id?'Running Gemini agent…':'Run next AI agent →'}</button><small>Runs one real Gemini agent stage and saves its output.</small></div>{taskProgress(task).active&&<p className="manager-active-agent"><span className="manager-live-dot"/>Current agent: <b>{taskProgress(task).active.assigned_agent}</b></p>}{taskProgress(task).blocked&&<p className="manager-blocked-note">Blocked: {taskProgress(task).blocked.result||'This stage needs attention.'}</p>}</div><p>{task.description||'No additional description.'}</p><h3 className="manager-workflow-heading">Agent workflow <small>Follow each handoff from top to bottom</small></h3><div className="manager-progress">{task.ai_manager_work_items.map((item,index)=><div className={`manager-work ${item.status}`} key={item.id}><span className="manager-dot"><span>{index+1}</span></span><div><div className="manager-work-title"><b>{labels[item.role_key]||item.title}</b><span className={`manager-work-status ${item.status}`}>{statusLabel[item.status]||item.status}</span></div><small>{item.assigned_agent} · attempt {item.attempt}</small><p>{item.instructions}</p>{item.result&&<pre>{item.result}</pre>}{item.evidence?.length? <small>Evidence: {item.evidence.join(' · ')}</small>:null}</div></div>)}</div>
         <section className="manager-deliverables"><div className="manager-deliverables-head"><div><h3>Implementation results</h3><p>Files, code/report output, test evidence and GitHub references submitted by the agents.</p></div><span>{evidenceGroups(task.ai_manager_work_items).files.length} file references</span></div>
           {task.final_report&&<div className="manager-final-report"><b>Main Manager final report</b><pre>{task.final_report}</pre></div>}
