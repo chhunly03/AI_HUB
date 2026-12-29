@@ -270,7 +270,14 @@ def analyze_zones(
     if len(week_keys) >= 2:
         prior = week_groups[week_keys[-2]]
         previous_week = {"high": max(c.high for c in prior), "low": min(c.low for c in prior), "week_utc": week_keys[-2]}
-    zones_out = [asdict(z) for z in sorted(zones, key=lambda z: (z.score, z.origin_time), reverse=True)[:80]]
+    ranked_zones = sorted(zones, key=lambda z: (z.score, z.origin_time), reverse=True)
+    transition_zones = [z for z in ranked_zones if z.kind in (
+        "bullish_breaker_block", "bearish_breaker_block",
+        "bullish_mitigation_block", "bearish_mitigation_block",
+    )]
+    # Keep transition blocks visible even when many legacy zones rank higher.
+    selected_zones = transition_zones + [z for z in ranked_zones if z not in transition_zones][:max(0, 80 - len(transition_zones))]
+    zones_out = [asdict(z) for z in selected_zones]
     breaker_blocks = [item for item in zones_out if item["kind"] in ("bullish_breaker_block", "bearish_breaker_block")]
     mitigation_blocks = [item for item in zones_out if item["kind"] in ("bullish_mitigation_block", "bearish_mitigation_block")]
     return {
