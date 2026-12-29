@@ -60,7 +60,7 @@ export default function TrainingPage() {
 
   const pct=(value:number|undefined|null)=>typeof value==='number'?(value*100).toFixed(1)+'%':'—';
   return <main className="training-page">
-    <nav className="nav wrap feature-nav"><Link className="brand" href="/">✦ sparktools<span>.ai</span></Link><div className="feature-nav-actions"><Link href="/trading">Trading analyst</Link><Link href="/future-trade-zones">Future Trade Zones</Link><Link href="/paper-trading">Paper Trading</Link><Link href="/dashboard">Workspace</Link></div></nav>
+    <nav className="nav wrap feature-nav"><Link className="brand" href="/">✦ sparktools<span>.ai</span></Link><div className="feature-nav-actions"><Link href="/trading">Trading analyst</Link><Link href="/future-trade-zones">Future Trade Zones</Link><Link href="/paper-trading">Paper Trading</Link><Link href="/ai-manager">AI Manager</Link><Link href="/dashboard">Workspace</Link></div></nav>
     <section className="wrap training-shell">
       <p className="eyebrow">AI_HUB · MODEL DEVELOPMENT</p>
       <h1>AI Training Center</h1>
