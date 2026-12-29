@@ -202,7 +202,7 @@ def test_api_timeframe_alignment_drops_unfinished_and_future_rows():
     future["time"] = end_time + TIMEFRAME_SECONDS["1d"]
     payload["1d"].append(future)
 
-    aligned, cutoff = _align_completed_timeframes(payload, now_ts=end_time + 5000)
+    aligned, cutoff = _align_completed_timeframes(payload, now_ts=end_time + 100)
 
     assert cutoff == end_time
     assert all(rows for rows in aligned.values())
