@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getCurrentUser } from '@/lib/server-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: 'Sign in to train or approve models.' }, { status: 401 });
   const service = base();
   if (!service) return NextResponse.json({ error: 'AI training service is not configured.' }, { status: 503 });
   const body = await request.json().catch(() => ({}));
