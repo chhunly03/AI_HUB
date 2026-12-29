@@ -321,6 +321,8 @@ def paper_trading_evaluate(request: PaperTradingEvaluateRequest):
     required = {"5m", "15m", "1h", "4h", "1d"}
     if set(request.candles_by_timeframe) != required:
         raise HTTPException(status_code=422, detail="All five timeframes (5m, 15m, 1h, 4h, 1d) are required.")
+    if any(len(rows) > 500 for rows in request.candles_by_timeframe.values()):
+        raise HTTPException(status_code=422, detail="At most 500 candles per timeframe are accepted.")
     now = int(datetime.now(timezone.utc).timestamp())
     completed_by_tf = {
         tf: [item.model_dump() for item in rows if item.time + TIMEFRAME_SECONDS[tf] <= now]
