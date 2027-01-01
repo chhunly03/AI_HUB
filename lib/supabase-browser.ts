@@ -9,7 +9,7 @@ export const isSupabaseConfigured = Boolean(
 
 let browserClient: SupabaseClient | undefined;
 
-export function createBrowserSupabase() {
+export function createBrowserSupabase(): SupabaseClient {
   if (!browserClient) {
     browserClient = createClient(url, anonKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
