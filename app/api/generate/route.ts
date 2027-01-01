@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { generateWithFallback, AIProvidersUnavailableError } from '@/lib/ai-provider';
+import { generateForTask, AIProvidersUnavailableError, type AITask } from '@/lib/ai-provider';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
 import { refundCredit, reserveCreditForCurrentUser, type CreditReservation } from '@/lib/server-credits';
 
@@ -35,6 +35,20 @@ Give one practical next action. If the user asks about domains or trademarks, re
 Keep the answer focused, polished, and easy to scan. Do not include generic monetization advice unless the user explicitly asks how to earn money. If the user asks for a single name, give one strong recommendation rather than the full list.` 
 };
 
+const taskForTool: Record<string, AITask> = {
+  chat: 'structured_reasoning',
+  write: 'structured_reasoning',
+  email: 'structured_reasoning',
+  summarize: 'document_text',
+  translate: 'document_text',
+  social: 'structured_reasoning',
+  code: 'code_generation',
+  grammar: 'document_text',
+  study: 'structured_reasoning',
+  business: 'structured_reasoning',
+  ideas: 'structured_reasoning'
+};
+
 export async function POST(req: Request) {
   let reservation: CreditReservation | null = null;
   try {
@@ -65,7 +79,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: issue, creditsRemaining: remaining }, { status });
     }
 
-    const aiResult = await generateWithFallback(input, prompts[tool], 2048);
+    const aiResult = await generateForTask(taskForTool[tool], input, prompts[tool], 2048);
     let result = aiResult.text;
     await saveGenerationForCurrentUser(tool, input, result);
     return NextResponse.json({ result, credits: null, aiProvider: { provider: aiResult.provider, model: aiResult.model, latencyMs: aiResult.latencyMs, usage: aiResult.usage, estimatedCostUsd: aiResult.estimatedCostUsd } });
