@@ -123,11 +123,14 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
         result = [
           'Implementation changes committed to a dedicated GitHub branch.',
           `Branch: ${implementationExecution.branch}`,
+          `Branch URL: ${implementationExecution.branchUrl}`,
           `Commit: ${implementationExecution.commitSha}`,
-          `Pull request: ${implementationExecution.pullRequestUrl}`,
+          implementationExecution.pullRequestUrl
+            ? `Pull request: ${implementationExecution.pullRequestUrl}`
+            : 'Pull request: Not created because this GitHub token lacks Pull requests: Read and write. The implementation commit is saved on the branch and can be opened manually.',
           'Files changed:',
           ...implementationExecution.files.map(file => `- ${file}`),
-          'Automated CI must pass before merging. This pull request was not merged automatically.'
+          'Automated CI must pass before merging. No changes were pushed directly to main.'
         ].join('\n');
       } else {
         result = await askAgent(stage, task, prior);
@@ -159,7 +162,7 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
       ? 'Implementation changes were committed to a dedicated GitHub branch and a pull request was created. Automated CI must pass before merging.'
       : `${next.assigned_agent} completed its AI analysis. This is an AI-generated planning result, not a test or code-change claim.`;
     await client.from('ai_manager_work_items').update({
-      status: nextStatus, result, evidence: implementationExecution ? [implementationExecution.pullRequestUrl, ...implementationExecution.files] : [], completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      status: nextStatus, result, evidence: implementationExecution ? [implementationExecution.branchUrl, ...(implementationExecution.pullRequestUrl ? [implementationExecution.pullRequestUrl] : []), ...implementationExecution.files] : [], completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
     }).eq('id', next.id);
     await client.from('ai_manager_tasks').update({
       status: 'in_progress',
