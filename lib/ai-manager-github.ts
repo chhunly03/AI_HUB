@@ -43,8 +43,8 @@ function parseJson<T>(text: string): T {
 }
 
 function parseFileBlock(text: string, expectedPath: string): string {
-  const escapedPath = expectedPath.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&');
-  const marker = new RegExp('<AI_HUB_FILE path="' + escapedPath + '">([\\s\\S]*?)</AI_HUB_FILE>', 'i');
+  const escapedPath = expectedPath.replace(/\./g, '\\.');
+  const marker = new RegExp('<AI_HUB_FILE path="' + escapedPath + '">([\s\S]*?)</AI_HUB_FILE>', 'i');
   const match = text.match(marker);
   if (!match) {
     const finish = text.includes('</AI_HUB_FILE>');
@@ -52,7 +52,7 @@ function parseFileBlock(text: string, expectedPath: string): string {
       ? 'Implementation agent did not return a file block for ' + expectedPath + '.'
       : 'AI output for ' + expectedPath + ' was incomplete or truncated (missing </AI_HUB_FILE>). Retry the Implementation stage; no repository files were written.');
   }
-  return match[1].replace(/^\\r?\\n/, '').replace(/\\r?\\n$/, '');
+  return match[1].replace(/^\r?\n/, '').replace(/\r?\n$/, '');
 }
 
 function allowedPath(path: string) {
