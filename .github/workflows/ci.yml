@@ -49,6 +49,9 @@ jobs:
       - name: Install AI service dependencies
         run: pip install -r requirements.txt
         working-directory: ai-service
+      - name: Compile Python source
+        run: python -m compileall -q app tests
+        working-directory: ai-service
       - name: Run AI service tests
         run: pytest -q
         working-directory: ai-service

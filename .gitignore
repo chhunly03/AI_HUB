@@ -1,5 +1,26 @@
-node_modules
-.next
+# Node.js / Next.js
+node_modules/
+.next/
+out/
+dist/
+coverage/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local environment and secrets
 .env*
 !.env.example
+
+# Local tooling and operating-system files
+.playwright/
+playwright-report/
+test-results/
 .DS_Store
+Thumbs.db

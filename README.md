@@ -87,7 +87,9 @@ This command builds and starts the Kafka broker, Binance market-stream worker an
 - `npm run dev`
 - `npm run typecheck`
 - `npm run build`
-- `npm run test:e2e`
+- `npm run test:unit` — Node.js unit tests.
+- `npm run test:e2e` — Playwright end-to-end tests (requires the configured browser and application environment).
+- `cd ai-service && python -m compileall -q app tests && pytest -q` — Python syntax and service tests.
 
 The health endpoint is `GET /api/health`. Its `ready` field indicates whether the Gemini API key is configured; it does not prove every integration or payment service is healthy.
 
