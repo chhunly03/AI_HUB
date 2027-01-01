@@ -1,4 +1,3 @@
---- FILE: components/trading-candlestick-chart.tsx ---
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -88,11 +87,6 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
   const [simulatedTakeProfit, setSimulatedTakeProfit] = useState('');
   const [simulatedStopLoss, setSimulatedStopLoss] = useState('');
 
-  // AI interactive prompt line graph mode state
-  const [aiPrompt, setAiPrompt] = useState('');
-  const [aiGraphResponse, setAiGraphResponse] = useState<{ timestamps: string[]; values: number[]; label?: string } | null>(null);
-  const [aiGraphLoading, setAiGraphLoading] = useState(false);
-
   useEffect(() => {
     if (!isFullscreen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -161,6 +155,11 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         volumeSeries.setData(currentCandles.map(c => ({ time: c.time as any, value: c.volume || 0, color: c.close >= c.open ? 'rgba(22,163,106,.42)' : 'rgba(225,77,90,.42)' })));
         lastCandleTimeRef.current = currentCandles[currentCandles.length - 1].time;
         hasSetDataRef.current = true;
+        // Match the Binance mobile chart's practical viewport: show recent
+        // 5m candles at readable spacing, not the entire 500-candle history.
+        // Wait until autoSize has measured the host. Applying a logical
+        // range before the first layout can leave only a couple of candles
+        // visible on a wide chart.
         requestAnimationFrame(() => {
           if (disposed || !chartRef.current) return;
           chart.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9, minBarSpacing: 3 });
@@ -195,6 +194,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         if (chart) chart.applyOptions({ ...(width ? { width } : {}), ...(height ? { height } : {}) });
       });
       resizeObserverRef.current.observe(hostRef.current);
+      // Keep the explicit recent-candle viewport above; fitContent here would
+      // override it and squeeze the full history into a tiny set of pixels.
     }).catch(() => setError('The interactive chart library could not be loaded. Please reinstall dependencies and restart Next.js.'));
 
     return () => {
@@ -209,6 +210,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       candleSeriesRef.current = null;
       volumeSeriesRef.current = null;
     };
+  // Chart is created once per instrument/timeframe. Data is applied in a separate effect.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [market, symbol, timeframe, candles.length > 0]);
 
@@ -323,11 +325,17 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     const previousTime = lastCandleTimeRef.current;
     const latest = candles[candles.length - 1];
     if (!hasSetDataRef.current || previousTime === null || latest.time < previousTime) {
+      // Always normalize history before setting the chart, then explicitly
+      // frame the latest 100 bars plus future space. This prevents a stale
+      // saved/zoomed viewport from leaving only one oversized candle visible.
       const normalized = [...new Map(candles.map(c => [c.time, c])).values()].sort((a,b) => a.time-b.time);
       candleSeriesRef.current.setData(normalized.map(candleData));
       volumeSeriesRef.current?.setData(normalized.map(volumeData));
       hasSetDataRef.current = true;
       lastCandleTimeRef.current = normalized[normalized.length - 1]?.time ?? latest.time;
+      // Match the Binance mobile chart: roughly 45-55 recent bars fill
+      // the plot at readable candle widths, leaving room for the forecast.
+      // The complete history stays loaded and is reachable by zooming out.
       chartRef.current.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9, minBarSpacing: 3 });
       const activeChart = chartRef.current;
       requestAnimationFrame(() => {
@@ -375,6 +383,8 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     return { price: latest.close, change: first.close ? ((latest.close-first.close)/first.close)*100 : 0, high: Math.max(...candles.map(c=>c.high)), low: Math.min(...candles.map(c=>c.low)), volume: latest.volume || 0, rsi, ema20, ema50, trend, atr: ranges.reduce((a,b)=>a+b,0)/Math.max(1,ranges.length) };
   }, [candles]);
 
+
+
   const addPriceLine = useCallback((price: number, title: string, color: string, lineStyle = 2) => {
     if (!candleSeriesRef.current || !Number.isFinite(price)) return;
     const line = candleSeriesRef.current.createPriceLine({ price, color, lineWidth: 1, lineStyle, axisLabelVisible: true, title });
@@ -383,6 +393,9 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
 
   useEffect(() => {
     if (!candleSeriesRef.current || !candles.length) return;
+    // The chart can be recreated while React effects are being refreshed
+    // (notably in development Strict Mode). A previously-created overlay may
+    // already belong to a disposed chart, so cleanup must be idempotent.
     const activeChart = chartRef.current;
     const activeCandleSeries = candleSeriesRef.current;
     const oldPriceLines = priceLinesRef.current;
@@ -399,4 +412,426 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       const makeEma = (period: number) => {
         if (candles.length < period) return [];
         const alpha = 2 / (period + 1);
-        let value = candles[0
+        let value = candles[0].close;
+        return candles.map((candle, index) => {
+          value = index === 0 ? candle.close : candle.close * alpha + value * (1 - alpha);
+          return index >= period - 1 ? { time: candle.time as any, value } : null;
+        }).filter((point): point is { time: any; value: number } => point !== null);
+      };
+      const ema20 = chartRef.current.addSeries(chartLibRef.current.LineSeries, {
+        color: '#38bdf8', lineWidth: 2, lastValueVisible: false, priceLineVisible: false,
+        crosshairMarkerVisible: false, title: 'EMA 20',
+      });
+      const ema50 = chartRef.current.addSeries(chartLibRef.current.LineSeries, {
+        color: '#f59e0b', lineWidth: 2, lastValueVisible: false, priceLineVisible: false,
+        crosshairMarkerVisible: false, title: 'EMA 50',
+      });
+      ema20.setData(makeEma(20));
+      ema50.setData(makeEma(50));
+      lineSeriesRef.current.push(ema20, ema50);
+      let cumulativePV = 0;
+      let cumulativeVolume = 0;
+      const vwapData = candles.map(candle => {
+        const typical = (candle.high + candle.low + candle.close) / 3;
+        const volume = Math.max(0, candle.volume || 0);
+        cumulativePV += typical * volume;
+        cumulativeVolume += volume;
+        return cumulativeVolume > 0 ? { time: candle.time as any, value: cumulativePV / cumulativeVolume } : null;
+      }).filter((point): point is { time: any; value: number } => point !== null);
+      if (vwapData.length) {
+        const vwap = chartRef.current.addSeries(chartLibRef.current.LineSeries, {
+          color: '#c084fc', lineWidth: 2, lineStyle: 2, lastValueVisible: false,
+          priceLineVisible: false, crosshairMarkerVisible: false, title: 'VWAP',
+        });
+        vwap.setData(vwapData);
+        lineSeriesRef.current.push(vwap);
+      }
+    }
+    if (showFib) {
+      const highIndex = candles.reduce((best,c,i,all) => c.high > all[best].high ? i : best,0);
+      const lowIndex = candles.reduce((best,c,i,all) => c.low < all[best].low ? i : best,0);
+      const high = candles[highIndex].high, low = candles[lowIndex].low;
+      const down = highIndex < lowIndex;
+      [0,.236,.382,.5,.618,.786,1].forEach(r => {
+        const price = down ? high-(high-low)*r : low+(high-low)*r;
+        addPriceLine(price, (r*100).toFixed(1)+'% Fib', r >= .618 && r <= .786 ? '#d8c58b' : '#8290a8', 3);
+      });
+      [1.272,1.618].forEach(r => {
+        const price = down ? low-(high-low)*(r-1) : low+(high-low)*r;
+        addPriceLine(price, (r*100).toFixed(1)+'% Fib extension', '#9b8ac7', 3);
+      });
+      if (chartLibRef.current && chartRef.current) {
+        const from = down ? candles[highIndex] : candles[lowIndex];
+        const to = down ? candles[lowIndex] : candles[highIndex];
+        const trend = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a9b5ca', lineWidth: 2, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
+        trend.setData([{ time: from.time as any, value: down ? high : low }, { time: to.time as any, value: down ? low : high }]);
+        lineSeriesRef.current.push(trend);
+      }
+    }
+    // Keep the chart clean: do not draw forecast midpoint or confidence-band
+    // horizontal price lines. The dashed forward scenario path is the sole AI
+    // prediction overlay; detailed ranges remain available in the forecast panel.
+    const lastActual = candles[candles.length - 1];
+    const candleSeconds: Record<string, number> = { '1s': 1, '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '2h': 7200, '4h': 14400, '6h': 21600, '8h': 28800, '12h': 43200, '1d': 86400, '3d': 259200, '1w': 604800, '1M': 2592000 };
+    const stepSeconds = candleSeconds[timeframe] || 300;
+    const rawPath = (forecastData?.forecast_path || [])
+      .map(point => ({ ...point, time: point.time > 10_000_000_000 ? Math.floor(point.time / 1000) : Math.floor(point.time) }))
+      .filter(point => Number.isFinite(point.time) && Number.isFinite(point.predicted_mid) && Number.isFinite(point.lower) && Number.isFinite(point.upper) && point.lower <= point.predicted_mid && point.predicted_mid <= point.upper)
+      .sort((a,b) => a.step-b.step);
+    const forecastAsOf = Number(forecastData?.data_as_of || 0);
+    const referenceCandle = forecastAsOf
+      ? candles.reduce<Candle | null>((best, candle) => candle.time <= forecastAsOf && (!best || candle.time > best.time) ? candle : best, null)
+      : candles.find(candle => candle.time === rawPath[0]?.time - stepSeconds) || null;
+    const forecastAge = forecastAsOf && lastActual ? Math.max(0, lastActual.time - forecastAsOf) : 0;
+    const forecastFresh = !forecastAsOf || forecastAge <= Math.max(30, stepSeconds * 10);
+    // Re-anchor a still-fresh model path to the newest live candle. This keeps
+    // the projected path visible while the live feed advances, without using
+    // a forecast indefinitely after its source snapshot becomes stale.
+    const rebase = referenceCandle && referenceCandle.close > 0 ? lastActual.close / referenceCandle.close : 1;
+    const shortPath = rawPath.map(point => ({
+      ...point,
+      time: lastActual.time + Math.max(1, Number(point.step) || 1) * stepSeconds,
+      predicted_mid: point.predicted_mid * rebase,
+      lower: point.lower * rebase,
+      upper: point.upper * rebase,
+    }));
+    const forecastIsAhead = forecastFresh && shortPath.length === 5 &&
+      shortPath[0].time > lastActual.time &&
+      shortPath.every((point,index) => point.time > (index ? shortPath[index-1].time : lastActual.time));
+    if (forecastIsAhead && chartRef.current && chartLibRef.current?.LineSeries) {
+      const pathSeries = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#a78bfa', lineWidth: 3, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: true, title: 'AI ' + timeframe + ' SCENARIO' });
+      const pathData = [
+        { time: lastActual.time as any, value: lastActual.close },
+        ...shortPath.map(point => ({ time: point.time as any, value: point.predicted_mid })),
+      ];
+      try {
+        pathSeries.setData(pathData);
+        lineSeriesRef.current.push(pathSeries);
+      } catch (error) {
+        chartRef.current.removeSeries(pathSeries);
+        console.warn('Skipped stale or invalid AI forecast path:', error);
+      }
+    }
+    if (showAiOverlays) {
+      if (zoneAnalysis) {
+        (zoneAnalysis.support_levels || []).forEach((price: number) => addPriceLine(price, 'SWING SUPPORT', '#31c48d', 3));
+        (zoneAnalysis.resistance_levels || []).forEach((price: number) => addPriceLine(price, 'SWING RESISTANCE', '#ef5265', 3));
+        (zoneAnalysis.liquidity_levels || []).forEach((item: any) => addPriceLine(item.price, item.side === 'buy_side' ? 'BUY-SIDE LIQUIDITY' : 'SELL-SIDE LIQUIDITY', '#f5c451', 2));
+        if (zoneAnalysis.previous_day) { addPriceLine(zoneAnalysis.previous_day.high, 'PDH', '#d6b65b', 2); addPriceLine(zoneAnalysis.previous_day.low, 'PDL', '#d6b65b', 2); }
+        if (zoneAnalysis.previous_week) { addPriceLine(zoneAnalysis.previous_week.high, 'PWH', '#a78bfa', 2); addPriceLine(zoneAnalysis.previous_week.low, 'PWL', '#a78bfa', 2); }
+        if (zoneAnalysis.dealing_range?.equilibrium) addPriceLine(zoneAnalysis.dealing_range.equilibrium, 'EQUILIBRIUM', '#94a3b8', 3);
+      }
+      if (analystResult?.setup) {
+        addPriceLine(analystResult.setup.reference_entry, 'AI ANALYST ENTRY', '#36c9bd', 0);
+        addPriceLine(analystResult.setup.stop_loss, 'AI ANALYST STOP', '#ef5265', 0);
+        addPriceLine(analystResult.setup.take_profit_1, 'AI ANALYST TP1', '#31c48d', 0);
+        addPriceLine(analystResult.setup.take_profit_2, 'AI ANALYST TP2', '#22c55e', 2);
+      }
+      zones.slice(0, 30).forEach(zone => {
+        const color = zoneColor(zone.kind);
+        addPriceLine(zone.lower, zone.kind.replaceAll('_',' ').toUpperCase()+' L', color, 2);
+        addPriceLine(zone.upper, zone.kind.replaceAll('_',' ').toUpperCase()+' H', color, 2);
+      });
+      if (simulatedSide) {
+        const entry = Number(simulatedEntry), target = Number(simulatedTakeProfit), stop = Number(simulatedStopLoss);
+        if (Number.isFinite(entry)) addPriceLine(entry, simulatedSide === 'buy' ? 'SIM BUY ENTRY' : 'SIM SELL ENTRY', '#36c9bd', 0);
+        if (Number.isFinite(target)) addPriceLine(target, 'SIM TAKE PROFIT', '#31c48d', 0);
+        if (Number.isFinite(stop)) addPriceLine(stop, 'SIM STOP LOSS', '#ef5265', 0);
+      }
+      if (setup && setup.bias !== 'wait') {
+        if (setup.entry !== null) addPriceLine(setup.entry, 'AI ENTRY', '#36c9bd', 0);
+        if (setup.stopLoss !== null) addPriceLine(setup.stopLoss, 'AI STOP', '#ef5265', 0);
+        if (setup.takeProfit !== null) addPriceLine(setup.takeProfit, 'AI TARGET', '#31c48d', 0);
+      }
+    }
+    drawings.forEach(drawing => addPriceLine(drawing.price, drawing.label, drawing.color, 0));
+  }, [candles, zones, zoneAnalysis, analystResult, setup, showFib, showAiOverlays, showTechnicalIndicators, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, forecastData]);
+
+  useEffect(() => {
+    const selectedMarket = analyzerMarket(market, symbol);
+    if (!selectedMarket || !['5m','15m','1h','4h','1d'].includes(timeframe)) { setZones([]); setZoneAnalysis(null); setZoneAnalysisAt(''); setZoneError(''); return; }
+    const controller = new AbortController();
+    async function loadZones() {
+      try {
+        const response = await fetch('/api/future-trade-zones?market='+selectedMarket+'&symbol='+encodeURIComponent(symbol)+'&timeframe='+timeframe,{cache:'no-store',signal:controller.signal});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Zone analysis is unavailable.');
+        setZones(Array.isArray(data.zones) ? data.zones : []);
+        setZoneAnalysis(data);
+        setZoneAnalysisAt(data.analysis_at || '');
+        setZoneError('');
+      } catch(e) {
+        if (!controller.signal.aborted) { setZoneError(e instanceof Error ? e.message : 'Zone analysis is unavailable.'); setZoneAnalysis(null); setZones([]); }
+      }
+    }
+    void loadZones();
+    const refresh = window.setInterval(() => { if (!controller.signal.aborted) void loadZones(); }, 60_000);
+    return () => { window.clearInterval(refresh); controller.abort(); };
+  }, [market, symbol, timeframe]);
+
+
+
+  useEffect(() => {
+    if (!['5m', '15m', '1h', '4h', '1d'].includes(timeframe) || !symbol.trim()) {
+      setAnalystResult(null);
+      setAnalystError('Select 5m, 15m, 1h, 4h or 1D to run the multi-timeframe AI Analyst.');
+      setAnalystLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    let firstLoad = true;
+    const analyze = async () => {
+      if (firstLoad) setAnalystLoading(true);
+      try {
+        const response = await fetch('/api/trading/ai-analyst', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ market, symbol, timeframe }), cache: 'no-store', signal: controller.signal
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Multi-timeframe AI analysis is unavailable.');
+        if (!controller.signal.aborted) { setAnalystResult(data as AnalystResult); setAnalystError(''); }
+      } catch (error) {
+        if (!controller.signal.aborted) setAnalystError(error instanceof Error ? error.message : 'AI Analyst request failed.');
+      } finally {
+        firstLoad = false;
+        if (!controller.signal.aborted) setAnalystLoading(false);
+      }
+    };
+    void analyze();
+    const refresh = window.setInterval(() => { if (!controller.signal.aborted) void analyze(); }, timeframe === '5m' ? 60_000 : 3 * 60_000);
+    return () => { window.clearInterval(refresh); controller.abort(); };
+  }, [market, symbol, timeframe]);
+
+  const signalForLatestClosedCandle = useMemo(() => {
+    if (candles.length < 3) return null;
+    // The newest Binance kline is normally still forming. Evaluate the
+    // preceding, fully closed candle against the candle before it.
+    const previous = candles[candles.length - 3];
+    const completed = candles[candles.length - 2];
+    if (!previous || !completed || completed.time <= previous.time) return null;
+    const bullishBreakout = completed.close > completed.open && completed.close > previous.high;
+    const bearishBreakdown = completed.close < completed.open && completed.close < previous.low;
+    if (!bullishBreakout && !bearishBreakdown) return null;
+    const intervalLabel = timeframe.toUpperCase();
+    return {
+      id: market + ':' + symbol.toUpperCase() + ':' + timeframe + ':' + completed.time,
+      side: bullishBreakout ? 'buy' as const : 'sell' as const,
+      title: (bullishBreakout ? 'BUY' : 'SELL') + ' · ' + intervalLabel + ' SIGNAL WATCH',
+      detail: bullishBreakout
+        ? 'A completed ' + intervalLabel + ' candle closed above the previous candle high at ' + priceLabel(completed.close) + '. Wait for confirmation; this is not an executed trade.'
+        : 'A completed ' + intervalLabel + ' candle closed below the previous candle low at ' + priceLabel(completed.close) + '. Wait for confirmation; this is not an executed trade.'
+    };
+  }, [candles, market, symbol, timeframe]);
+
+  useEffect(() => {
+    if (candles.length < 3) return;
+    const completed = candles[candles.length - 2];
+    if (!completed) return;
+    const candleKey = market + ':' + symbol.toUpperCase() + ':' + timeframe + ':' + completed.time;
+    // Record the first loaded closed candle as a baseline so old history does
+    // not generate a false alert. Thereafter evaluate once per newly closed bar.
+    if (!lastAlertedCandleRef.current || !lastAlertedCandleRef.current.startsWith(market + ':' + symbol.toUpperCase() + ':' + timeframe + ':')) {
+      lastAlertedCandleRef.current = candleKey;
+      setSignalToast(null);
+      return;
+    }
+    if (lastAlertedCandleRef.current === candleKey) return;
+    lastAlertedCandleRef.current = candleKey;
+    if (!signalForLatestClosedCandle || signalForLatestClosedCandle.id !== candleKey || stale) return;
+    setSignalToast(signalForLatestClosedCandle);
+    const timer = window.setTimeout(() => setSignalToast(current => current?.id === candleKey ? null : current), 12_000);
+    return () => window.clearTimeout(timer);
+  }, [candles, market, symbol, timeframe, signalForLatestClosedCandle]);
+
+  const stale = dataAsOf ? (Date.now()/1000-dataAsOf) > (timeframe === '1s' ? 15 : timeframe === '1m' ? 3*60 : timeframe === '3m' ? 9*60 : timeframe === '5m' ? 15*60 : timeframe === '15m' ? 45*60 : timeframe === '30m' ? 90*60 : timeframe === '1h' ? 3*3600 : timeframe === '2h' ? 6*3600 : timeframe === '4h' ? 12*3600 : timeframe === '6h' ? 18*3600 : timeframe === '8h' ? 24*3600 : timeframe === '12h' ? 36*3600 : timeframe === '1d' ? 48*3600 : timeframe === '3d' ? 6*86400 : timeframe === '1w' ? 10*86400 : 40*86400) : false;
+  useEffect(() => {
+    // On a 1-minute chart, alert from the model's next-candle forecast as soon
+    // as it is available. The prediction uses only candles available at issue
+    // time; it is a watch alert, never a claim that the future is known.
+    if (timeframe !== '1m' || !candles.length || !forecastData?.data_as_of) return;
+    const latest = candles[candles.length - 1];
+    const issuedAt = Number(forecastData.data_as_of);
+    if (!Number.isFinite(issuedAt) || latest.time - issuedAt > 180 || issuedAt > latest.time + 60) return;
+    const next = forecastData.forecast_path?.find(point => point.step === 1);
+    if (!next || ![next.predicted_mid, next.lower, next.upper].every(Number.isFinite)) return;
+    const side = next.lower > latest.close ? 'buy' : next.upper < latest.close ? 'sell' : null;
+    if (!side) return;
+    const key = market + ':' + symbol.toUpperCase() + ':1m:' + issuedAt + ':' + side;
+    if (lastForecastAlertRef.current === key) return;
+    lastForecastAlertRef.current = key;
+    const detail = 'AI next-1-minute scenario: midpoint ' + priceLabel(next.predicted_mid) +
+      ', empirical range ' + priceLabel(next.lower) + '–' + priceLabel(next.upper) +
+      '. Based on ' + (forecastData.candle_count || candles.length) +
+      ' historical candles. Wait for price confirmation; this is not a guaranteed signal.';
+    setSignalToast({
+      id: key, side,
+      title: 'AI 1M ' + (side === 'buy' ? 'BUY' : 'SELL') + ' WATCH',
+      detail
+    });
+    const timer = window.setTimeout(() => setSignalToast(current => current?.id === key ? null : current), 15000);
+    return () => window.clearTimeout(timer);
+  }, [timeframe, candles, forecastData, market, symbol]);
+
+  function priceLabel(value: number) { return value.toLocaleString(undefined, { maximumFractionDigits: 6 }); }
+
+  function removeDrawing(id: string) { setDrawings(previous => previous.filter(item => item.id !== id)); }
+  function clearDrawings() { setDrawings([]); }
+  function zoomTime(factor: number) {
+    const scale = chartRef.current?.timeScale();
+    const range = scale?.getVisibleLogicalRange();
+    if (!scale || !range) return;
+    const center = (range.from + range.to) / 2;
+    const half = Math.max(5, ((range.to - range.from) * factor) / 2);
+    scale.setVisibleLogicalRange({ from: center - half, to: center + half });
+  }
+  function zoomPrice(factor: number) {
+    const scale = chartRef.current?.priceScale('right');
+    const range = scale?.getVisiblePriceRange?.();
+    if (!scale || !range) return;
+    const center = (range.minValue + range.maxValue) / 2;
+    const half = ((range.maxValue - range.minValue) * factor) / 2;
+    scale.setVisiblePriceRange({ minValue: center - half, maxValue: center + half });
+  }
+  function resetZoom() {
+    chartRef.current?.timeScale().fitContent();
+    chartRef.current?.timeScale().applyOptions({ rightOffset: 14 });
+    chartRef.current?.priceScale('right').applyOptions({ autoScale: true });
+  }
+  function createSimulatedPosition(side: 'buy' | 'sell') {
+    if (!stats) return;
+    const entry = stats.price;
+    const risk = Math.max(stats.atr || 0, Math.abs(entry) * 0.001);
+    const stop = side === 'buy' ? entry - risk : entry + risk;
+    const target = side === 'buy' ? entry + risk * 2 : entry - risk * 2;
+    setSimulatedSide(side);
+    setSimulatedEntry(String(Number(entry.toFixed(6))));
+    setSimulatedStopLoss(String(Number(stop.toFixed(6))));
+    setSimulatedTakeProfit(String(Number(target.toFixed(6))));
+  }
+  function clearSimulatedPosition() {
+    setSimulatedSide(null);
+    setSimulatedEntry('');
+    setSimulatedTakeProfit('');
+    setSimulatedStopLoss('');
+  }
+
+  return <section className={'trading-chart-panel trading-chart-terminal professional-trading-desk' + (isFullscreen ? ' professional-trading-desk-fullscreen' : '')}>
+    <div className="trading-chart-head">
+      <div><p className="eyebrow">MARKET TERMINAL · {market.toUpperCase()}</p><h3>{symbol.toUpperCase()} <span>{timeframe.toUpperCase()}</span></h3><small>{source || 'Waiting for market provider'} · {candles.length} candles · {lastUpdated ? 'Updated '+new Date(lastUpdated).toLocaleTimeString('en-GB', { timeZone: 'Asia/Phnom_Penh', hour12: false })+' Cambodia time' : 'Not updated'}</small></div>
+      <div className="professional-chart-head-actions">
+        <div className="trading-chart-legend"><span><i className="buy"/> BULLISH</span><span><i className="sell"/> BEARISH</span></div>
+        <button type="button" className="professional-fullscreen-toggle" onClick={() => setIsFullscreen(value => !value)} aria-label={isFullscreen ? 'Exit full screen chart' : 'Expand chart to full screen'} title={isFullscreen ? 'Exit full screen (Esc)' : 'Full screen chart'}>
+          {isFullscreen ? '⤢ Exit full screen' : '⛶ Full screen'}
+        </button>
+      </div>
+    </div>
+    {stale && <div className="trading-chart-state warning">Market candles may be stale. Latest candle: {dataAsOf ? new Date(dataAsOf*1000).toLocaleString() : 'unknown'}. Refreshing does not guarantee a live feed.</div>}
+    {stats && <div className="trading-auto-stats trading-auto-stats-terminal">
+      <div><small>{liveQuote ? 'LIVE TICKER PRICE' : 'LATEST CANDLE CLOSE'}</small><strong>{priceLabel(liveQuote?.price ?? stats.price)}</strong><em className={liveQuote ? 'positive' : stats.change>=0?'positive':'negative'}>{liveQuote ? 'Live snapshot · Binance' : (stats.change>=0?'+':'')+stats.change.toFixed(2)+'% loaded period'}</em><em>{liveQuote ? new Date(liveQuote.asOf).toLocaleTimeString('en-GB', { timeZone: 'Asia/Phnom_Penh', hour12: false })+' Cambodia time' : 'Ticker unavailable; showing candle close'}</em></div>
+      <div><small>PERIOD HIGH / LOW</small><strong>{priceLabel(stats.high)} / {priceLabel(stats.low)}</strong><em>Loaded candles</em></div>
+      <div><small>RSI (14)</small><strong>{stats.rsi===null?'—':stats.rsi.toFixed(1)}</strong><em>{stats.rsi===null?'Insufficient data':stats.rsi>=70?'Upper momentum zone':stats.rsi<=30?'Lower momentum zone':'Neutral range'}</em></div>
+      <div><small>EMA 20 / 50</small><strong>{stats.ema20===null||stats.ema50===null?'—':priceLabel(stats.ema20)+' / '+priceLabel(stats.ema50)}</strong><em className={stats.trend.toLowerCase()}>{stats.trend} trend estimate</em></div>
+      <div><small>ATR (14) / VOLUME</small><strong>{priceLabel(stats.atr)} / {stats.volume?stats.volume.toLocaleString(undefined,{maximumFractionDigits:2}):'—'}</strong><em>Volatility / latest candle</em></div>
+    </div>}
+    <div className="trading-position-toolbar professional-position-toolbar">
+      <div><b>POSITION TOOL · SIMULATION ONLY</b><small>Build a visual BUY / SELL risk map from the latest loaded candle. No broker orders are sent.</small></div>
+      <div className="trading-position-side">
+        <button type="button" className={simulatedSide==='buy'?'active long':''} disabled={!stats} onClick={()=>createSimulatedPosition('buy')}>BUY / LONG</button>
+        <button type="button" className={simulatedSide==='sell'?'active short':''} disabled={!stats} onClick={()=>createSimulatedPosition('sell')}>SELL / SHORT</button>
+      </div>
+    </div>
+    {simulatedSide && <div className="trading-chart-levels trading-chart-levels-terminal professional-sim-levels">
+      <label>ENTRY<input type="number" value={simulatedEntry} onChange={e=>setSimulatedEntry(e.target.value)} step="any"/></label>
+      <label>TAKE PROFIT<input type="number" value={simulatedTakeProfit} onChange={e=>setSimulatedTakeProfit(e.target.value)} step="any"/></label>
+      <label>STOP LOSS<input type="number" value={simulatedStopLoss} onChange={e=>setSimulatedStopLoss(e.target.value)} step="any"/></label>
+      <button type="button" onClick={clearSimulatedPosition}>Clear position</button>
+    </div>}
+    {signalToast && <div className={'professional-signal-toast '+signalToast.side} role="status" aria-live="polite">
+      <span className="professional-signal-toast-icon">{signalToast.side === 'buy' ? '↗' : '↘'}</span>
+      <span><strong>{signalToast.title}</strong><small>{signalToast.detail}</small></span>
+      <button type="button" onClick={() => setSignalToast(null)} aria-label="Dismiss alert">×</button>
+    </div>}
+    <div className="professional-zone-panel professional-ai-analyst-panel">
+      <div className="professional-zone-heading"><div><p className="eyebrow">✦ MULTI-TIMEFRAME INTELLIGENCE</p><strong>AI Analyst · {timeframe.toUpperCase()}</strong></div><small>{analystLoading ? 'ANALYZING' : analystResult?.decision || 'WAITING'}</small></div>
+      {analystError && <p className="trading-chart-state warning">{analystError}</p>}
+      {analystResult && <>
+        <div className="trading-ai-setup-title"><span>MARKET DECISION</span><strong className={analystResult.decision === 'BULLISH' ? 'buy' : analystResult.decision === 'BEARISH' ? 'sell' : 'wait'}>{analystResult.decision}</strong></div>
+        <p>{analystResult.evidence.length ? analystResult.evidence.join(' · ') : 'No sufficient confluence was found.'}</p>
+        <div className="professional-forecast-grid">
+          {Object.entries(analystResult.score_points).map(([side, points]) => <div className="professional-forecast-item" key={side}><small>{side} score</small><strong>{points} / 100</strong><span>Heuristic points · not a probability</span></div>)}
+          <div className="professional-forecast-item"><small>Trend / Momentum</small><strong>{analystResult.primary_indicators.trend} / {analystResult.primary_indicators.momentum}</strong><span>RSI {analystResult.primary_indicators.rsi_14.toFixed(1)} · Volume {analystResult.primary_indicators.volume_ratio === null ? 'n/a' : analystResult.primary_indicators.volume_ratio.toFixed(2) + 'x'}</span></div>
+          <div className="professional-forecast-item"><small>Market structure</small><strong>{analystResult.primary_indicators.structure.replaceAll('_', ' ')}</strong><span>Data as of {new Date(analystResult.data_as_of).toLocaleString('en-GB', { timeZone: 'Asia/Phnom_Penh', hour12: false })} Cambodia time</span></div>
+        </div>
+        {analystResult.setup && <div className="trading-ai-setup-levels"><span>ENTRY <b>{priceLabel(analystResult.setup.reference_entry)}</b></span><span>STOP <b className="sell">{priceLabel(analystResult.setup.stop_loss)}</b></span><span>TP1 <b className="buy">{priceLabel(analystResult.setup.take_profit_1)}</b></span><span>TP2 <b className="buy">{priceLabel(analystResult.setup.take_profit_2)}</b></span></div>}
+        <small className="professional-forecast-footnote">{analystResult.score_disclaimer} {analystResult.risk_notice}</small>
+      </>}
+      {!analystResult && !analystLoading && !analystError && <p className="professional-zone-empty">Waiting for validated candle data from all five timeframes.</p>}
+    </div>
+    <div className="professional-prediction-card">
+      <div className="professional-prediction-heading"><span>✦ AI MARKET OUTLOOK</span><b className="neutral">VALIDATED MODEL ONLY</b></div>
+      <small>The old local EMA/RSI heuristic projection has been removed. See Predictive Market Intelligence below for independently validated forecast horizons. No connected synthetic price path is displayed.</small>
+    </div>
+    <div className="professional-forecast-panel">
+      <div className="professional-forecast-header"><div><strong>✦ PREDICTIVE MARKET INTELLIGENCE</strong><small>Ridge OHLCV model · chronological walk-forward validation</small></div><span>{forecastLoading ? 'UPDATING' : forecastData?.status || 'WAITING'}</span></div>
+      {forecastError && <p className="professional-forecast-error">{forecastError}</p>}
+      {forecastData?.message && <p>{forecastData.message}</p>}
+      <div className="professional-forecast-grid">
+        {(forecastData?.forecasts || []).map(item => <div className="professional-forecast-item" key={item.horizon}>
+          <small>{item.horizon} outlook</small>
+          {item.status === 'READY' ? <>
+            <b className={item.bias || 'neutral'}>{(item.bias || 'neutral').toUpperCase()}</b>
+            <strong>{priceLabel(item.lower as number)} – {priceLabel(item.upper as number)}</strong>
+            <span>Model midpoint {priceLabel(item.predicted_mid as number)}</span>
+            <span>Return estimate {Number(item.predicted_return_pct).toFixed(3)}%</span>
+            <span>Walk-forward samples {item.validation_samples ?? 0}</span>
+            {item.directional_hit_rate !== null && item.directional_hit_rate !== undefined && <span>Historical directional hit rate {(item.directional_hit_rate*100).toFixed(1)}% · not a probability</span>}
+          </> : <span>{item.status === 'UNSUPPORTED_RESOLUTION' ? 'Use a smaller chart timeframe' : item.status === 'INSUFFICIENT_EDGE' ? 'WAIT · Model did not beat its historical baseline' : 'More verified history required'}</span>}
+        </div>)}
+      </div>
+      {forecastData && <small className="professional-forecast-footnote">{forecastData.candle_count || 0} historical candles · {forecastData.historical_evaluations || 0} matured forecasts evaluated · {forecastData.model_drift_detected ? 'Model drift warning: recent error is elevated.' : 'No drift threshold breached.'} {forecastData.forecast_accuracy_note || ''}</small>}
+      <small className="professional-forecast-footnote">Forecast bands are empirical residual ranges, not calibrated probabilities or guaranteed prices. Purple line is a hypothetical model path; existing supply/demand zones remain separate technical analysis.</small>
+    </div>
+    <div className="professional-signal-status">
+      <span className={timeframe === '5m' ? 'active' : ''}>{'Closed-candle breakout alerts · ' + timeframe.toUpperCase()}</span>
+      {signalForLatestClosedCandle && <b className={signalForLatestClosedCandle.side}>{signalForLatestClosedCandle.title}</b>}
+    </div>
+    <div className="professional-chart-toolbar">
+      <button type="button" onClick={()=>zoomTime(0.7)} title="Zoom in horizontally">＋ Time</button>
+      <button type="button" onClick={()=>zoomTime(1.4)} title="Zoom out horizontally">－ Time</button>
+      <button type="button" onClick={()=>zoomPrice(0.7)} title="Zoom in vertically">＋ Price</button>
+      <button type="button" onClick={()=>zoomPrice(1.4)} title="Zoom out vertically">－ Price</button>
+      <button type="button" className={showTechnicalIndicators?'active':''} onClick={()=>setShowTechnicalIndicators(v=>!v)} title="Toggle EMA 20, EMA 50 and VWAP">EMA / VWAP</button>
+      <button type="button" className={showVolume?'active':''} onClick={()=>setShowVolume(v=>!v)}>Volume</button>
+      <button type="button" className={showAdvancedAnalysis?'active':''} onClick={()=>setShowAdvancedAnalysis(v=>!v)}>{showAdvancedAnalysis ? 'Hide analysis tools' : 'Advanced analysis'}</button>
+      <button type="button" onClick={resetZoom}>Reset zoom</button>
+    </div>
+    {showAdvancedAnalysis && <div className="professional-chart-toolbar professional-advanced-tools">
+      <button type="button" className={showFib?'active':''} onClick={()=>setShowFib(v=>!v)}>Fibonacci</button>
+      <button type="button" className={showAiOverlays?'active':''} onClick={()=>setShowAiOverlays(v=>!v)}>AI overlays</button>
+      <button type="button" className={drawingMode==='horizontal'?'active':''} onClick={()=>setDrawingMode(v=>v==='horizontal'?'none':'horizontal')}>＋ Horizontal line</button>
+      <button type="button" onClick={clearDrawings}>Clear drawings</button>
+    </div>}
+    {drawingMode==='horizontal' && <p className="trading-chart-state">Click on the chart to place a saved horizontal price level.</p>}
+    <div className="professional-chart-readout">{hover ? <span>Crosshair · {hover.time} · Close {hover.price}</span> : <span>Crosshair ready · Scroll to zoom · Drag to pan</span>}<span>{(source || 'Market feed pending') + ' · ' + candles.length + ' candles'}</span></div>
+    {loading && !candles.length ? <div className="trading-chart-state">Loading verified market candles…</div> : error && !candles.length ? <div className="trading-chart-state error">{error}</div> : <div ref={hostRef} className="professional-chart-canvas" role="img" aria-label={symbol+' '+timeframe+' interactive candlestick chart with '+candles.length+' candles'} />}
+    {error && candles.length>0 && <p className="trading-chart-state warning">Refresh warning: {error}. Showing the last successfully loaded candles.</p>}
+    {showAdvancedAnalysis && <>
+    <div className="professional-drawings-list">{drawings.map(d=><span key={d.id}>{d.label}: {priceLabel(d.price)} <button type="button" onClick={()=>removeDrawing(d.id)} aria-label="Delete drawing">×</button></span>)}</div>
+    <div className="professional-zone-panel">
+      <div className="professional-zone-heading"><div><p className="eyebrow">SMART MONEY CONCEPTS</p><strong>Detected zones and liquidity</strong></div><small>{zones.length} zones · heuristic scores, not probabilities</small></div>
+      {zoneError && <p className="trading-chart-state warning">{zoneError}</p>}
+      {!zoneError && !zones.length && <p className="professional-zone-empty">No zones returned yet. The zone engine needs a configured FastAPI service and valid market candles.</p>}
+      <div className="professional-zone-grid">{zones.slice(0,12).map(zone=><button type="button" key={zone.id} className={'professional-zone-card '+(selectedZone?.id===zone.id?'selected':'')} onClick={()=>setSelectedZone(zone)}><span style={{color:zoneColor(zone.kind)}}>{zone.kind.replaceAll('_',' ').toUpperCase()}</span><b>{priceLabel(zone.lower)} – {priceLabel(zone.upper)}</b><small>Score {zone.score}/100 · {zone.status} · {zone.touches||0} touches</small></button>)}</div>
+      {zoneAnalysis?.scenarios && <div className="professional-scenarios">{(['bullish','bearish','neutral'] as const).map(key=>{ const scenario=zoneAnalysis.scenarios[key]; return <article key={key}><strong className={key}>{key.toUpperCase()} SCENARIO</strong><p>{typeof scenario==='string'?scenario:scenario?('Entry '+(scenario.entry_zone?priceLabel(scenario.entry_zone.lower)+' – '+priceLabel(scenario.entry_zone.upper):'—')+' · Stop '+(scenario.stop_loss!==undefined?priceLabel(scenario.stop_loss):'—')+' · R:R '+(scenario.risk_reward??'—')):'No validated setup returned.'}</p>{scenario?.basis?.map((item:string)=><small key={item}>{item}</small>)}</article>; })}</div>}
+      {selectedZone && <div className="professional-zone-detail"><button type="button" onClick={()=>setSelectedZone(null)}>Close ×</button><strong>{selectedZone.kind.replaceAll('_',' ').toUpperCase()}</strong><p>Range: {priceLabel(selectedZone.lower)} – {priceLabel(selectedZone.upper)} · Score: {selectedZone.score}/100 · Status: {selectedZone.status} · Timeframe: {selectedZone.timeframe||timeframe}</p><p>Touches: {selectedZone.touches||0}. This score is a technical confluence heuristic, not a probability or prediction.</p>{selectedZone.evidence?.map(item=><small key={item}>{item}</small>)}</div>}
+    </div>
+
+    </>}
+    <div className="trading-ai-setup-card">
+      <div className="trading-ai-setup-title"><span>✦ AI TRADE ANALYSIS</span><strong className={setup?.bias==='long'?'buy':setup?.bias==='short'?'sell':'wait'}>{setup?setup.bias.toUpperCase():'AWAITING ANALYSIS'}</strong></div>
+      <p>{setup?.rationale||'Ask the analyst to review this instrument. A setup is shown only when the existing analysis API returns one.'}</p>
+      {setup&&setup.bias!=='wait'&&setup.entry!==null&&setup.takeProfit!==null&&setup.stopLoss!==null&&<div className="trading-ai-setup-levels"><span>ENTRY <b>{priceLabel(setup.entry)}</b></span><span>TAKE PROFIT <b className="buy">{priceLabel(setup.takeProfit)}</b></span><span>STOP LOSS <b className="sell">{priceLabel(setup.stopLoss)}</b></span><span>R:R <b>1:{setup.riskReward??'—'}</b></span></div>}
+    </div>
+    <p className="trading-chart-footnote">Market data comes from the existing public-provider API and may be delayed. AI zones are calculated from returned OHLCV candles. No synthetic live prices, broker connection or automatic order execution.</p>
+  </section>;
+}
