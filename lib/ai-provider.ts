@@ -28,6 +28,9 @@ const modelList = (provider: ProviderName): string[] => {
 const retryable = (status: number, message: string) => {
   // Billing/quota exhaustion is not transient; retrying it wastes time before fallback.
   if (/no credits remaining|insufficient quota|quota exceeded|billing (?:hard )?limit|payment required|add credits|credit balance/i.test(message)) return false;
+  // TPM exhaustion will not clear during a short retry window. Fall back immediately
+  // instead of spending more tokens/time on repeated requests to the same Groq model.
+  if (status === 429 && /tokens per minute|\bTPM\b|rate limit reached/i.test(message)) return false;
   return status === 429 || status === 503 || status === 500 || status === 502 || status === 504 ||
     /overload|high demand|temporarily unavailable|resource exhausted|capacity|rate.?limit/i.test(message);
 };
