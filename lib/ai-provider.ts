@@ -23,7 +23,7 @@ const modelList = (provider: ProviderName): string[] => {
     const values = [process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash').split(',')];
     return [...new Set(values.map(v => v.trim().replace(/^models\//, '')).filter(Boolean))];
   }
-  return [(process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim()];
+  return [(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim()];
 };
 const retryable = (status: number, message: string) => {
   // Billing/quota exhaustion is not transient; retrying it wastes time before fallback.
@@ -294,7 +294,7 @@ export async function checkAIProviderHealth() {
   if (healthCache && Date.now() - healthCache.checkedAtMs < 30000) return healthCache.value;
   const providers = configuredProviders();
   const timeoutMs = Math.min(10000, Math.max(1000, numberEnv('AI_PROVIDER_HEALTH_TIMEOUT_MS', 5000)));
-  const checks = await Promise.all((['gemini', 'openai', 'anthropic'] as ProviderName[]).map(async provider => {
+  const checks = await Promise.all((['gemini', 'groq'] as ProviderName[]).map(async provider => {
     if (!providers.includes(provider)) return [provider, { configured: false, reachable: false, status: 'not_configured', latencyMs: null }] as const;
     const started = Date.now();
     const controller = new AbortController();
