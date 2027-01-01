@@ -43,8 +43,8 @@ function parseJson<T>(text: string): T {
 }
 
 function parseFileBlock(text: string, expectedPath: string): string {
-  const escapedPath = expectedPath.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
-  const marker = new RegExp('<AI_HUB_FILE path=[\"\\\']' + escapedPath + '[\"\\\']>([\\s\\S]*?)</AI_HUB_FILE>', 'i');
+  const escapedPath = expectedPath.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&');
+  const marker = new RegExp('<AI_HUB_FILE path="' + escapedPath + '">([\\s\\S]*?)</AI_HUB_FILE>', 'i');
   const match = text.match(marker);
   if (!match) {
     const finish = text.includes('</AI_HUB_FILE>');
