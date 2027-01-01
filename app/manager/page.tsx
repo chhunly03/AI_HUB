@@ -53,21 +53,21 @@ function cleanAgentText(value: string) {
 }
 
 function parseAgentResponse(result: string): AgentResponsePart[] {
+  const source = result.replace(/\r/g, '');
   const parts: AgentResponsePart[] = [];
   const pattern = /```([\w#+.-]*)\s*\n([\s\S]*?)```/g;
   let cursor = 0;
-  for (const match of result.replace(/\r/g, '').matchAll(pattern)) {
+  for (const match of source.matchAll(pattern)) {
     const index = match.index ?? 0;
-    const text = cleanAgentText(result.slice(cursor, index));
+    const text = cleanAgentText(source.slice(cursor, index));
     if (text) parts.push({ type: 'text', value: text });
     parts.push({ type: 'code', language: match[1] || 'code', value: match[2].trimEnd() });
     cursor = index + match[0].length;
   }
-  const tail = cleanAgentText(result.slice(cursor).replace(/^```\s*$/, ''));
+  const tail = cleanAgentText(source.slice(cursor).replace(/^```\s*$/, ''));
   if (tail) parts.push({ type: 'text', value: tail });
-  return parts.length ? parts : [{ type: 'text', value: cleanAgentText(result) }];
+  return parts.length ? parts : [{ type: 'text', value: cleanAgentText(source) }];
 }
-
 function summarizeAgentResult(result: string) {
   const first = parseAgentResponse(result).find(part => part.type === 'text')?.value
     || 'Code output available below.';
