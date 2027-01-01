@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { inflateRawSync } from 'node:zlib';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
-import { generateGeminiContentWithFallback, AIProvidersUnavailableError } from '@/lib/ai-provider';
+import { generateGeminiContentWithFallback, generateForTask, AIProvidersUnavailableError } from '@/lib/ai-provider';
 import { refundCredit, reserveCreditForCurrentUser, type CreditReservation } from '@/lib/server-credits';
 
 export const runtime = 'nodejs';
@@ -87,10 +87,14 @@ export async function POST(request: Request) {
       if (text.length > 100000) text = text.slice(0, 100000) + '\n[Document text truncated at 100,000 characters]';
       parts = [{ text: `${instruction}\n\n--- DOCUMENT CONTENT ---\n${text}\n--- END DOCUMENT ---` }];
     }
-    const aiResult = await generateGeminiContentWithFallback([{ parts }], 4096, process.env.GEMINI_DOCUMENT_MODEL);
+    let providerName = 'gemini';
+    const aiResult = extension === 'pdf'
+      ? await generateGeminiContentWithFallback([{ parts }], 4096, process.env.GEMINI_DOCUMENT_MODEL)
+      : await generateForTask('document_text', String(parts[0]?.text || ''), 'Analyze the supplied document text accurately. Follow the user request, distinguish facts from inference, cite section headings or page references only when supplied, and do not invent missing content.', 4096);
+    if (extension !== 'pdf' && 'provider' in aiResult) providerName = aiResult.provider;
     const result = aiResult.text;
     await saveGenerationForCurrentUser('document', `${file.name} — ${question}`, result);
-    return NextResponse.json({ result, fileName: file.name, credits: null, aiProvider: { provider: 'gemini', model: aiResult.model, latencyMs: aiResult.latencyMs, usage: aiResult.usage, estimatedCostUsd: aiResult.estimatedCostUsd } });
+    return NextResponse.json({ result, fileName: file.name, credits: null, aiProvider: { provider: providerName, model: aiResult.model, latencyMs: aiResult.latencyMs, usage: aiResult.usage, estimatedCostUsd: aiResult.estimatedCostUsd } });
   } catch (error) {
     await refundCredit(reservation);
     console.error('Document analysis route error:', error);
