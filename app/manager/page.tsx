@@ -1,4 +1,3 @@
-```tsx
 'use client';
 
 import './manager.css';
@@ -85,10 +84,10 @@ function taskProgress(task: Task) {
 
 export default function ManagerPage() {
   const [tasks,setTasks] = useState<Task[]>([]);
-  const [title,setTitle] = useState('API smoke test 2027-01-01T16:28:09.824Z');
-  const [description,setDescription] = useState('Temporary task created by the Manager API test panel.');
+  const [title,setTitle] = useState('');
+  const [description,setDescription] = useState('');
   const [priority,setPriority] = useState('normal');
-  const [criteria,setCriteria] = useState('API endpoint responds correctly');
+  const [criteria,setCriteria] = useState('');
   const [loading,setLoading] = useState(true);
   const [refreshing,setRefreshing] = useState(false);
   const [saving,setSaving] = useState(false);
@@ -255,4 +254,13 @@ export default function ManagerPage() {
           {evidenceGroups(task.ai_manager_work_items).files.length>0?<div className="manager-result-group"><b><span>▤</span> Files changed</b>{evidenceGroups(task.ai_manager_work_items).files.map((entry,index)=><div className="manager-file-row" key={index}><code>{entry.value}</code><small>{entry.role}</small><a href={githubFileUrl(entry.value.replace(/^\/+/,''))} target="_blank" rel="noreferrer">Open on GitHub ↗</a></div>)}</div>:<div className="manager-no-artifacts">No file references submitted yet. When the implementation agent reports files, include evidence in the format <code>file: path/to/file</code>.</div>}
           {evidenceGroups(task.ai_manager_work_items).tests.length>0?<div className="manager-result-group"><b><span>✓</span> Test and build evidence</b>{evidenceGroups(task.ai_manager_work_items).tests.map((entry,index)=><p className="manager-evidence-row" key={index}><code>{entry.value}</code><small>{entry.role}</small></p>)}</div>:null}
           {evidenceGroups(task.ai_manager_work_items).commits.length>0||evidenceGroups(task.ai_manager_work_items).pullRequests.length>0?<div className="manager-result-group"><b><span>⌘</span> GitHub delivery</b>{evidenceGroups(task.ai_manager_work_items).commits.map((entry,index)=><p className="manager-evidence-row" key={'c'+index}><code>Commit: {entry.value}</code></p>)}{evidenceGroups(task.ai_manager_work_items).pullRequests.map((entry,index)=><p className="manager-evidence-row" key={'p'+index}><a href={entry.value} target="_blank" rel="noreferrer">{entry.value}</a></p>)}</div>:null}
-          {!task.final_report&&!task.ai_manager_work_items.some(item=>item.role_key==='implementation'&&item.result)&&evidenceGroups(task.ai_manager_work_items).files.length===0&&evidenceGroups(task.ai_manager_work_items).tests.length===0&&evidenceGroups(task.ai_manager_work_items).commits.length===0&&evidenceGroups(task.ai_manager_work_items).pullRequests.length===0?<p className="manager-
+          {!task.final_report&&!task.ai_manager_work_items.some(item=>item.role_key==='implementation'&&item.result)&&evidenceGroups(task.ai_manager_work_items).files.length===0&&evidenceGroups(task.ai_manager_work_items).tests.length===0&&evidenceGroups(task.ai_manager_work_items).commits.length===0&&evidenceGroups(task.ai_manager_work_items).pullRequests.length===0?<p className="manager-no-artifacts">Deliverables will appear here after an agent submits real implementation output and evidence. Queued workflow roles alone are not code changes.</p>:null}
+        </section>
+        {task.ai_manager_events?.length?<div className="manager-events"><h3>Audit history</h3>{[...task.ai_manager_events].sort((a,b)=>a.created_at.localeCompare(b.created_at)).map(event=><p key={event.id}><b>{event.actor_role}</b> · {event.event_type}: {event.message}<small>{new Date(event.created_at).toLocaleString()}</small></p>)}</div>:null}
+        </div>}
+      </article>;})}</div>}
+    </section>
+    <section className="manager-note"><b>Execution and safety</b><p>This command center records task ownership, role assignments, progress, evidence and review history. It does not pretend that an LLM worker, Playwright run, Postman collection or code change has executed merely because a work item exists. Agent execution and test-runner integrations must be connected before tasks can be autonomously carried through to completion. Production deployment and financial actions always require separate owner approval.</p></section>
+    {notice&&<div className="manager-toast" role="status" aria-live="polite"><span className="manager-toast-icon">✓</span><span>{notice}</span><button type="button" onClick={()=>setNotice('')} aria-label="Dismiss notification">×</button></div>}
+  </main>;
+}
