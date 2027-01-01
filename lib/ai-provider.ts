@@ -46,9 +46,9 @@ const extractText = (provider: ProviderName, data: any): string => {
 };
 const extractUsage = (provider: ProviderName, data: any): Usage => {
   const usage = data?.usage || {};
-  return provider === 'anthropic'
+  return provider === 'gemini'
     ? { inputTokens: Number(usage.input_tokens) || 0, outputTokens: Number(usage.output_tokens) || 0 }
-    : { inputTokens: Number(usage.input_tokens ?? usage.prompt_tokens) || 0, outputTokens: Number(usage.output_tokens ?? usage.completion_tokens) || 0 };
+    : { inputTokens: Number(usage.prompt_tokens) || 0, outputTokens: Number(usage.completion_tokens) || 0 };
 };
 const estimateCost = (provider: ProviderName, usage: Usage): number | null => {
   const prefix = provider.toUpperCase();
