@@ -2,51 +2,75 @@
 
 The Manager workspace is available at `/manager` for signed-in users.
 
-## Workflow
+## Verified delivery workflow
 
-1. The project owner submits a task with priority and optional acceptance criteria.
-2. Main AI Manager receives it and creates a work plan.
-3. Engineering Sub-Manager coordinates specialist roles.
-4. Implementation Staff builds the feature.
-5. QA Staff verifies frontend workflows with Playwright and backend APIs with Postman.
-6. Independent Review checks requirements, security, regressions and evidence.
-7. Feedback & Fix Staff addresses findings and requests another test/review cycle.
-8. Main AI Manager performs final verification against acceptance criteria and recorded evidence.
-9. AI Summary Analyst reads all stage results and evidence, then writes the owner-facing final report to `final_report`.
+AI Manager follows a feature-branch workflow. It must never write generated changes directly to `main`.
+
+1. **Create a feature branch** from the configured base branch before writing source changes.
+2. **Implementation** inspects the selected existing files and commits focused changes to the feature branch.
+3. **Automated checks** run TypeScript, unit tests, the Next.js production build, Python compilation and Python tests.
+4. **Browser and API testing** runs the Playwright Manager UI/API suite. Task-specific API checks should cover task creation, execution and persistence.
+5. **Independent code review** evaluates the actual pull-request diff, API contracts, database migrations, JSX and regressions. AI-generated review text without diff evidence is not approval.
+6. **Fix and retest** sends failures back to implementation/feedback-fix and reruns all affected checks. A failed or missing required check blocks delivery.
+7. **Merge to main** is allowed only after required CI checks pass and an independent human/repository review approves the pull request. The AI Manager does not bypass GitHub branch protection or merge an unverified change.
+8. **AI Summary** reports the branch, pull request, changed files, check outcomes, review status, merge status and remaining blockers. It must not mark a change merged unless GitHub confirms the merge.
+
+The current persisted workflow includes Main Manager, Sub-Manager, Implementation, Testing, Independent Review, Feedback & Fix, Final Verification and AI Summary. Planning stages are not proof that code was implemented or tested. Evidence must come from actual GitHub commits, CI runs, test output and review records.
 
 ## Persistence setup
 
 Run `supabase/ai_manager.sql` in the Supabase SQL editor after `supabase/custom_auth.sql`. The migration creates owner-scoped task records, work items and append-only event history. The API uses the server-only service-role key and checks the existing application session before owner-scoped reads and task creation. Set a high-entropy `AI_MANAGER_WORKER_SECRET` server-side before enabling worker progress updates; the task update endpoint requires this secret as a bearer token and uses a constant-time comparison.
 
-## QA tools
+## Automated checks
+
+The GitHub Actions workflow `.github/workflows/ci.yml` runs on pull requests targeting `main` and pushes to `main`. It includes:
+
+- `npm run typecheck`
+- `npm run test:unit`
+- `npm run build`
+- `npm run test:e2e` with Playwright Chromium
+- `python -m compileall -q app tests` and `pytest -q` in `ai-service`
+
+A workflow being defined is not evidence that a particular commit passed. The pull request must show successful completed checks. The Playwright suite must be extended when task-specific task-creation, execution and persistence coverage is required; existing mocked UI tests do not replace live Supabase integration tests.
+
+## Repository protection required
+
+To make the merge gate enforceable, configure GitHub repository rules for `main`:
+
+- Require a pull request before merging.
+- Require at least one approval from someone other than the implementation author.
+- Require the `verify`, `manager-e2e` and `ai-service-tests` checks to pass.
+- Require branches to be up to date before merging.
+- Block force pushes and direct pushes to `main`.
+- Do not allow administrators or automation tokens to bypass these rules unless the owner intentionally approves an exception.
+
+The workflow file adds checks, but repository rules are a GitHub repository setting and cannot be enabled by a source-code commit alone. Verify the exact check names in the first pull-request run before selecting them as required checks.
+
+## QA tools and evidence
 
 - Playwright browser tests live in `tests/e2e/` and run with `npm run test:e2e`.
 - Import `postman/AI_HUB_Manager.postman_collection.json` into Postman. Configure `baseUrl`, `sessionCookie` (signed-in `sparktools_session` cookie) and `workerSecret` (`AI_MANAGER_WORKER_SECRET`). The collection exercises task creation, role work-item updates, required Playwright/Postman evidence, independent review and final verification.
 - A testing work item cannot be marked passed without both `playwright:` and `postman:` evidence references. Independent review must include a written result. Final verification cannot pass until required implementation, testing and review work items have passed.
-
-## Important current boundary
-
-This first implementation is the persisted task intake, role-assignment, progress and audit foundation. Creating a task creates the role work queue; it does **not** start independent LLM workers, run Playwright/Postman, modify code, or certify completion. Those capabilities require worker execution adapters, scoped tool credentials, a job runner and test environment integration. The UI explicitly avoids representing queued assignments as completed work. Do not mark a task complete without actual run evidence.
+- Never label tests as passed without actual command output or a completed CI run.
 
 ## Safety and acceptance
 
 - A reviewer must be independent from the implementation role.
-- Test results must include real command/run evidence.
-- Failed checks should return to feedback/fix and be retested.
+- Failed checks return to feedback/fix and must be retested.
 - Unresolved problems remain blocked and are reported honestly.
-- Never expose Supabase service-role credentials to the browser.
+- Never expose Supabase service-role or GitHub credentials to browser code.
 - Production deployment and financial actions require separate owner authorization.
 
 ## GitHub repository-write executor
 
-The Implementation stage requires a server-side `AI_MANAGER_GITHUB_TOKEN`. The token must be authorized to read repository contents and create branches, commits, and pull requests (Contents: Read and write; Pull requests: Read and write). Configure `AI_MANAGER_GITHUB_REPOSITORY=chhunly03/AI_HUB` and `AI_MANAGER_GITHUB_BRANCH=main` alongside it. For local development, put these values in `.env.local` and restart `npm run dev`. For a hosted app, add them to the hosting provider's server-side environment settings and redeploy. Never use a `NEXT_PUBLIC_` variable for the token.
+The Implementation stage requires a server-side `AI_MANAGER_GITHUB_TOKEN`. The token must be authorized to read repository contents and create branches, commits, and pull requests (Contents: Read and write; Pull requests: Read and write). Configure `AI_MANAGER_GITHUB_REPOSITORY=chhunly03/AI_HUB` and `AI_MANAGER_GITHUB_BRANCH=main` alongside it. For local development, put these values in `.env.local` and restart `npm run dev`. Never use a `NEXT_PUBLIC_` variable for the token.
 
-If the token is missing or lacks permissions, the Implementation work item remains blocked and the Manager UI displays the executor's actual error. After correcting the server configuration, use **Run next AI agent** to retry the implementation stage. The executor creates a branch and pull request; it does not push generated implementation changes directly to `main` or merge a pull request automatically.
+The executor creates a dedicated feature branch and pull request; it does not push generated implementation changes directly to `main` or merge automatically. A successful implementation commit is not considered verified until the CI checks and independent review are complete.
 
-## Gemini stage execution (initial adapter)
+## AI stage execution
 
-The task detail panel includes **Run next AI agent** and runs eight persisted stages, ending with the AI Summary Analyst. The summary is generated only after final verification and is stored in the task's `final_report` field. It calls the authenticated server route `POST /api/manager/tasks/{taskId}/execute`, which runs queued planning stages sequentially with the server-side `GEMINI_API_KEY` and stores each output in the corresponding work item's `result` field. The Main Manager and Sub-Manager produce plans; the Implementation Engineer produces a code/change proposal.
+The task detail panel includes **Run next AI agent** and runs eight persisted stages, ending with the AI Summary Analyst. The summary is generated after final verification and stored in the task's `final_report` field. The route `POST /api/manager/tasks/{taskId}/execute` runs the next queued stage and persists its output.
 
-This is an initial, request-driven execution adapter, not a continuously running background daemon. Keep the Manager page open while the action runs. The implementation stage intentionally stops the task as **blocked** after producing its proposal: the current app does not yet have a safe GitHub repository-write adapter to apply generated code to files. It must not claim files were changed. QA execution, independent review of actual diffs, automatic fix/retest, and final verification require repository access and a real test runner integration. The UI reports this boundary instead of fabricating completion.
+This is request-driven execution, not a continuously running background daemon. Keep the Manager page open while a stage runs. AI planning and review outputs are not substitutes for real source diffs, test runs, CI results or repository approvals. The Manager must report missing evidence and must not claim a merge unless GitHub confirms it.
 
-Required server environment: `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY`. Never expose these values to browser code.
+Required server environment: `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY`. The GitHub executor additionally needs `AI_MANAGER_GITHUB_TOKEN`, `AI_MANAGER_GITHUB_REPOSITORY` and `AI_MANAGER_GITHUB_BRANCH`. Never expose these values to browser code.
