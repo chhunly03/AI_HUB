@@ -254,7 +254,7 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
     }
     const modelRationale = typeof parsed?.setup?.rationale === 'string' ? parsed.setup.rationale.slice(0, 420) : '';
     const rationale = bias === 'wait'
-      ? (!technical ? 'No verified candle data is available. Wait for a valid market feed.' : technical.trend === 'mixed' ? 'EMA trend alignment is mixed. Wait for clearer confirmation before considering a direction.' : 'The AI setup did not align with the verified candle trend. Wait for confirmation.')
+      ? (providerResult.reviewStatus === 'disagreed' ? 'GPT and Gemini reached different directional conclusions. The system is withholding a directional setup and recommends WAIT until independent market evidence resolves the disagreement.' : !technical ? 'No verified candle data is available. Wait for a valid market feed.' : technical.trend === 'mixed' ? 'EMA trend alignment is mixed. Wait for clearer confirmation before considering a direction.' : 'The AI setup did not align with the verified candle trend. Wait for confirmation.')
       : modelRationale || 'Directional setup agrees with the verified EMA trend. Confirm price action and risk before acting.';
     const entry = latestCandle?.close ?? null;
     const distance = atr && Number.isFinite(atr) ? atr : null;
@@ -266,10 +266,13 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
       riskReward: bias !== 'wait' && distance ? 2 : null,
       rationale
     };
-    try { await saveGenerationForCurrentUser('trading-analysis', input, parsed.answer); }
+    const finalAnswer = providerResult.reviewStatus === 'disagreed' && reviewerBias
+      ? parsed.answer + `\n\n**Independent review:** GPT and Gemini disagree on direction (GPT: ${proposedBias.toUpperCase()}, Gemini: ${reviewerBias.toUpperCase()}). The setup is therefore set to WAIT until the market evidence becomes clearer.`
+      : parsed.answer;
+    try { await saveGenerationForCurrentUser('trading-analysis', input, finalAnswer); }
     catch (error) { console.error('Could not save trading analysis:', error); }
     return NextResponse.json({
-      answer: parsed.answer, flow: safeFlow, quote, technical, setup,
+      answer: finalAnswer, flow: safeFlow, quote, technical, setup,
       marketData: { symbol: symbol.toUpperCase(), market, timeframe, source: quote?.source || 'No public quote available' },
       modelPrediction,
       aiProvider: {
