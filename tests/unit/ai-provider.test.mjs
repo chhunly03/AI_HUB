@@ -49,6 +49,22 @@ describe('AI provider fallback', () => {
     assert.equal(result.estimatedCostUsd, (11 + 14) / 1_000_000);
   });
 
+  it('does not retry OpenAI when the account has no credits and immediately falls back', async () => {
+    process.env.OPENAI_API_KEY = 'test-openai-key';
+    let openAiCalls = 0;
+    globalThis.fetch = async url => {
+      if (String(url).includes('api.openai.com')) {
+        openAiCalls++;
+        return jsonResponse({ error: { message: 'You have no credits remaining. Add credits to continue.' } }, 429);
+      }
+      return geminiResponse('Gemini fallback after billing error');
+    };
+    const result = await generateForTask('code_generation', 'prompt', 'system');
+    assert.equal(openAiCalls, 1);
+    assert.equal(result.provider, 'gemini');
+    assert.equal(result.text, 'Gemini fallback after billing error');
+  });
+
   it('falls back to OpenAI after Gemini remains overloaded', async () => {
     let geminiCalls = 0;
     process.env.OPENAI_API_KEY = 'test-openai-key';
