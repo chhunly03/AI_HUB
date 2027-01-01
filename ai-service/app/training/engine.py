@@ -10,6 +10,10 @@ import uuid
 
 import joblib
 import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
 from sklearn.ensemble import ExtraTreesClassifier, HistGradientBoostingClassifier, RandomForestClassifier, VotingClassifier
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, confusion_matrix, f1_score, precision_recall_fscore_support
 
@@ -55,7 +59,6 @@ def _features(bars: list[dict[str, float]], i: int) -> list[float]:
     atr = float(np.mean(true_ranges[-14:])) if len(true_ranges) else 0.0
     atr_pct = atr / price
     trend_strength = (ema_fast-ema_slow) / max(atr, price*1e-8)
-    # A simple causal regime label: -1 bearish trend, 0 range/unclear, +1 bullish trend.
     regime = 1.0 if trend_strength > 0.8 else (-1.0 if trend_strength < -0.8 else 0.0)
 
     vol_std = float(np.std(volumes[-20:])) if len(volumes) > 1 else 0.0
@@ -113,8 +116,6 @@ def _backtest(
     fee_bps: float = 10.0,
     slippage_bps: float = 5.0,
 ) -> dict:
-    # Each signal represents an entry and exit. Charge both sides for fees
-    # and slippage; this is a simplified paper simulation, not execution.
     positions = predicted.astype(float)
     gross = positions * actual_returns
     round_trip_cost_bps = 2.0 * (fee_bps + slippage_bps)
@@ -133,7 +134,6 @@ def _backtest(
 
 
 def _approval_reasons(metrics: dict[str, Any], backtest: dict[str, Any]) -> list[str]:
-    """Conservative gate; compare like-for-like metrics and require positive net holdout results."""
     reasons = []
     balanced_baseline = float(metrics.get("balanced_accuracy_baseline", 1.0/3.0))
     if float(metrics.get("balanced_accuracy", 0.0)) <= max(0.38, balanced_baseline):
@@ -149,6 +149,54 @@ def _approval_reasons(metrics: dict[str, Any], backtest: dict[str, Any]) -> list
     return reasons
 
 
+def generate_feature_trending_graph(raw_candles: list[dict[str, Any]], symbol: str, output_path: str | Path = "models/feature_trending.png") -> str:
+    """Analyze global/market data, compute trending features, draw a line graph, save to disk, and return path."""
+    bars = _validate(raw_candles)
+    out_path = Path(output_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    times = [datetime.fromtimestamp(b["time"], tz=timezone.utc) for b in bars]
+    closes = np.asarray([b["close"] for b in bars], dtype=float)
+    
+    # Compute trend/feature indicators across the entire series for visualization
+    trend_strengths = []
+    volatility_indices = []
+    for i in range(len(bars)):
+        feats = _features(bars, i)
+        trend_strengths.append(feats[10]) # trend_strength index
+        volatility_indices.append(feats[5]) # volatility_10 index
+
+    fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(12, 10), sharex=True)
+    symbol_str = symbol.strip().upper()
+
+    # Plot 1: Price and Trend Strength
+    ax1.plot(times, closes, label="Close Price", color="#1f77b4", linewidth=1.5)
+    ax1.set_title(f"Global Market Analysis & Feature Trending: {symbol_str}")
+    ax1.set_ylabel("Price")
+    ax1.grid(True, linestyle="--", alpha=0.5)
+    ax1.legend(loc="upper left")
+
+    # Plot 2: Computed Feature - Trend Strength Index
+    ax2.plot(times, trend_strengths, label="Trend Strength Feature", color="#ff7f0e", linewidth=1.2)
+    ax2.axhline(0.8, color="green", linestyle=":", label="Bullish Threshold (+0.8)")
+    ax2.axhline(-0.8, color="red", linestyle=":", label="Bearish Threshold (-0.8)")
+    ax2.set_ylabel("Trend Strength")
+    ax2.grid(True, linestyle="--", alpha=0.5)
+    ax2.legend(loc="upper left")
+
+    # Plot 3: Computed Feature - Volatility Index
+    ax3.plot(times, volatility_indices, label="Volatility (10-period)", color="#2ca02c", linewidth=1.2)
+    ax3.set_ylabel("Volatility")
+    ax3.set_xlabel("Timestamp (UTC)")
+    ax3.grid(True, linestyle="--", alpha=0.5)
+    ax3.legend(loc="upper left")
+
+    plt.tight_layout()
+    plt.savefig(out_path, dpi=300)
+    plt.close(fig)
+    return str(out_path.resolve())
+
+
 def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timeframe: str) -> dict:
     if timeframe not in TIMEFRAME_SECONDS:
         raise ValueError("Unsupported training timeframe.")
@@ -156,6 +204,13 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
     if not symbol or len(symbol) > 30 or not symbol.replace("-","").isalnum():
         raise ValueError("Invalid crypto symbol.")
     bars = _validate(raw_candles)
+    
+    # Automatically generate and update feature trending graph on training run
+    try:
+        generate_feature_trending_graph(bars, symbol)
+    except Exception:
+        pass
+
     seconds = TIMEFRAME_SECONDS[timeframe]
     feature_start = 50
     results = []
@@ -171,10 +226,6 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         indices = list(range(feature_start, len(bars)-steps))
         x = np.asarray([_features(bars,i) for i in indices], dtype=np.float64)
         forward_returns = np.asarray([math.log(bars[i+steps]["close"]/bars[i]["close"]) for i in indices])
-        # Volatility-adaptive labels: each threshold uses only returns observed
-        # at or before that sample's decision candle. This avoids applying one
-        # fixed threshold to both quiet and highly volatile market regimes.
-        # Future returns are used only for the outcome label, never as features.
         adaptive_thresholds = []
         for i in indices:
             start = max(1, i - 49)
@@ -190,7 +241,6 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         y = np.where(forward_returns > adaptive_thresholds, 1,
                      np.where(forward_returns < -adaptive_thresholds, -1, 0)).astype(int)
         split = int(len(indices)*0.8)
-        # Purge training samples whose forward label overlaps the validation period.
         train_end = max(0, split-steps)
         x_train, y_train = x[:train_end], y[:train_end]
         x_test, y_test = x[split:], y[split:]
@@ -207,8 +257,6 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         precision,recall,_,_ = precision_recall_fscore_support(y_test,pred,labels=CLASSES,average="macro",zero_division=0)
         probabilities = model.predict_proba(x_test)
         class_index = {int(label): index for index, label in enumerate(model.classes_)}
-        # Align every probability vector to the complete bearish/neutral/bullish
-        # class set. A class absent from training receives probability zero.
         aligned_probabilities = np.zeros((len(y_test), len(CLASSES)), dtype=float)
         class_position = {label: index for index, label in enumerate(CLASSES)}
         for label, source_index in class_index.items():
@@ -219,7 +267,6 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
         multiclass_brier = float(np.mean(np.sum((aligned_probabilities - one_hot) ** 2, axis=1)))
         class_counts = [int(np.sum(y_test == label)) for label in CLASSES]
         majority_baseline = float(max(class_counts)/len(y_test))
-        # A constant classifier has balanced accuracy 1/number of target classes.
         balanced_baseline = float(1.0/len(np.unique(y_test)))
         matrix = confusion_matrix(y_test,pred,labels=CLASSES).tolist()
         backtest = _backtest(pred,test_returns)
@@ -257,7 +304,6 @@ def train_crypto_ensemble(raw_candles: list[dict[str, Any]], symbol: str, timefr
 def list_models() -> dict:
     path = _registry_dir() / "registry.json"
     registry = json.loads(path.read_text()) if path.exists() else {"models":[]}
-    # Derive eligibility for legacy records too; do not trust stale UI state.
     for model in registry.get("models", []):
         reasons = _approval_reasons(model.get("metrics", {}), model.get("backtest", {}))
         model["approval_eligible"] = not reasons
@@ -268,7 +314,6 @@ def list_models() -> dict:
 def predict_with_active_model(
     raw_candles: list[dict[str, Any]], symbol: str, timeframe: str, horizon: str
 ) -> dict:
-    """Return a prediction only when an explicitly approved compatible model exists."""
     if horizon not in HORIZONS:
         raise ValueError("Unsupported prediction horizon.")
     symbol = symbol.strip().upper()
@@ -302,8 +347,6 @@ def predict_with_active_model(
     model = artifact["model"]
     probabilities = model.predict_proba(features)[0]
     probs = {int(label):float(probabilities[index]) for index,label in enumerate(model.classes_)}
-    # A directional signal requires both a directional class and minimum model
-    # probability; otherwise explicitly return WAIT.
     predicted = int(model.predict(features)[0])
     confidence = probs.get(predicted, 0.0)
     bias = {-1:"sell",0:"wait",1:"buy"}.get(predicted,"wait")
