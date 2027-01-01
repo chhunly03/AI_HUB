@@ -78,7 +78,7 @@ function parseOutput(data: any) {
     .flatMap((step: any) => step.content || []).filter((item: any) => item?.type === 'text')
     .map((item: any) => item.text).join('\n').trim();
   if (!raw) return null;
-  const cleaned = raw.replace(/^\s*(?:json)?\s*/i, '').replace(/\s*\s*$/i, '').trim();
+  const cleaned = raw.replace(/^\s*\u0060{3}(?:json)?\s*/i, '').replace(/\s*\u0060{3}\s*$/i, '').trim();
   const candidates = [cleaned];
   const firstObject = cleaned.indexOf('{'), lastObject = cleaned.lastIndexOf('}');
   if (firstObject >= 0 && lastObject > firstObject) candidates.push(cleaned.slice(firstObject, lastObject + 1));
