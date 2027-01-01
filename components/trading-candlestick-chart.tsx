@@ -325,27 +325,34 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
     const previousTime = lastCandleTimeRef.current;
     const latest = candles[candles.length - 1];
     if (!hasSetDataRef.current || previousTime === null || latest.time < previousTime) {
-      // Always normalize history before setting the chart, then explicitly
-      // frame the latest 100 bars plus future space. This prevents a stale
-      // saved/zoomed viewport from leaving only one oversized candle visible.
+      // A provider history refresh can arrive behind the live stream. Replace
+      // candle data without resetting the user's zoom/pan when a viewport exists.
       const normalized = [...new Map(candles.map(c => [c.time, c])).values()].sort((a,b) => a.time-b.time);
+      const timeScale = chartRef.current.timeScale();
+      const previousRange = hasSetDataRef.current ? timeScale.getVisibleLogicalRange?.() : null;
       candleSeriesRef.current.setData(normalized.map(candleData));
       volumeSeriesRef.current?.setData(normalized.map(volumeData));
       hasSetDataRef.current = true;
       lastCandleTimeRef.current = normalized[normalized.length - 1]?.time ?? latest.time;
-      // Match the Binance mobile chart: roughly 45-55 recent bars fill
-      // the plot at readable candle widths, leaving room for the forecast.
-      // The complete history stays loaded and is reachable by zooming out.
-      chartRef.current.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9, minBarSpacing: 3 });
+      timeScale.applyOptions({ rightOffset: 7, barSpacing: 9, minBarSpacing: 3 });
       const activeChart = chartRef.current;
       requestAnimationFrame(() => {
         if (chartRef.current !== activeChart) return;
-        activeChart.timeScale().setVisibleLogicalRange({
-          from: Math.max(0, normalized.length - 90),
-          to: normalized.length + 8,
-        });
+        if (previousRange && Number.isFinite(previousRange.from) && Number.isFinite(previousRange.to)) {
+          activeChart.timeScale().setVisibleLogicalRange(previousRange);
+        } else {
+          activeChart.timeScale().setVisibleLogicalRange({
+            from: Math.max(0, normalized.length - 90),
+            to: normalized.length + 8,
+          });
+        }
       });
     } else {
+      // Keep a manually panned historical viewport fixed while new candles
+      // arrive. If the user is already at the live edge, let the chart follow.
+      const timeScale = chartRef.current.timeScale();
+      const visibleRange = timeScale.getVisibleLogicalRange?.();
+      const wasViewingHistory = visibleRange && visibleRange.to < candles.length - 2;
       const overlap = candles.find(c => c.time === previousTime);
       if (overlap) {
         candleSeriesRef.current.update(candleData(overlap));
@@ -355,6 +362,12 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         candleSeriesRef.current.update(candleData(c));
         volumeSeriesRef.current?.update(volumeData(c));
       });
+      if (wasViewingHistory && visibleRange) {
+        const activeChart = chartRef.current;
+        requestAnimationFrame(() => {
+          if (chartRef.current === activeChart) activeChart.timeScale().setVisibleLogicalRange(visibleRange);
+        });
+      }
     }
     lastCandleTimeRef.current = latest.time;
     volumeSeriesRef.current?.applyOptions({ visible: showVolume });
