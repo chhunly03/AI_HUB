@@ -35,6 +35,29 @@ jobs:
       - name: Build Next.js app
         run: npm run build
 
+  manager-e2e:
+    name: Manager browser and API tests (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Run Manager UI and API tests
+        run: npm run test:e2e
+        env:
+          CI: true
+          NEXT_PUBLIC_SUPABASE_URL: https://mock-supabase.test
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+
   ai-service-tests:
     name: Python AI-service tests
     runs-on: ubuntu-latest
