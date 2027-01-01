@@ -149,14 +149,24 @@ export async function executeImplementation(task: {
   await github(`/repos/${OWNER}/${REPO}/git/refs/heads/${encodeURIComponent(branch)}`, {
     method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false })
   });
-  const pull = await github<{ html_url: string; number: number }>(`/repos/${OWNER}/${REPO}/pulls`, {
-    method: 'POST',
-    body: JSON.stringify({
-      title: `AI Manager: ${task.title.slice(0, 180)}`,
-      head: branch,
-      base: branchBase,
-      body: `## AI Manager implementation\n\n${task.description || ''}\n\n### Changed files\n${changes.map(change => `- \`${change.path}\`: ${change.reason || 'Updated by AI Manager'}`).join('\n')}\n\n### Validation\nAutomated repository CI must pass before these changes are merged. This PR has not been merged automatically.\n`
-    })
-  });
-  return { branch, commitSha: commit.sha, pullRequestUrl: pull.html_url, pullRequestNumber: pull.number, files: changes.map(change => change.path) };
+  const branchUrl = `https://github.com/${OWNER}/${REPO}/tree/${encodeURIComponent(branch)}`;
+  try {
+    const pull = await github<{ html_url: string; number: number }>(`/repos/${OWNER}/${REPO}/pulls`, {
+      method: 'POST',
+      body: JSON.stringify({
+        title: `AI Manager: ${task.title.slice(0, 180)}`,
+        head: branch,
+        base: branchBase,
+        body: `## AI Manager implementation\n\n${task.description || ''}\n\n### Changed files\n${changes.map(change => `- \`${change.path}\`: ${change.reason || 'Updated by AI Manager'}`).join('\n')}\n\n### Validation\nAutomated CI must pass before merging.\n`
+      })
+    });
+    return { branch, branchUrl, commitSha: commit.sha, pullRequestUrl: pull.html_url, pullRequestNumber: pull.number, files: changes.map(change => change.path), pullRequestUnavailable: false };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Pull request creation failed.';
+    if (!/HTTP 403|denied pull-request creation|Resource not accessible by personal access token/i.test(message)) throw error;
+    // The source changes are already safely committed to the branch. Do not mark
+    // implementation as failed just because this token cannot open a PR.
+    console.warn('[AI Manager] changes committed; pull request permission unavailable', { branch, commitSha: commit.sha });
+    return { branch, branchUrl, commitSha: commit.sha, pullRequestUrl: null, pullRequestNumber: null, files: changes.map(change => change.path), pullRequestUnavailable: true };
+  }
 }
