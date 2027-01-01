@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 type TradeSetup = { bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
 type Zone = { id: string; kind: string; lower: number; upper: number; status: string; score: number; evidence?: string[]; touches?: number; timeframe?: string; origin_time?: number };
-type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null; forecast?: ForecastPayload | null; forecastLoading?: boolean; forecastError?: string };
+type Props = { market: string; symbol: string; timeframe: string; setup?: TradeSetup | null; forecast?: ForecastPayload | null; forecastLoading?: boolean; forecastError?: string; analysisLine?: { time: number; value: number }[] };
 type ApiPayload = { error?: string; candles?: Candle[]; source?: string; liveQuote?: { price: number; source: string; asOf: string } | null };
 type ForecastItem = { horizon: string; status: string; bias?: string; reference_price?: number; predicted_mid?: number; lower?: number; upper?: number; predicted_return_pct?: number; validation_samples?: number; directional_hit_rate?: number | null; validation_mae_return_pct?: number | null; target_at?: number; forecast_id?: string };
 type ForecastPathPoint = { step: number; time: number; predicted_mid: number; lower: number; upper: number; validation_samples: number };
@@ -40,7 +40,7 @@ function analyzerMarket(market: string, symbol: string) {
   return null;
 }
 
-export default function TradingCandlestickChart({ market, symbol, timeframe, setup = null, forecast = null, forecastLoading = false, forecastError = '' }: Props) {
+export default function TradingCandlestickChart({ market, symbol, timeframe, setup = null, forecast = null, forecastLoading = false, forecastError = '', analysisLine = [] }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<any>(null);
   const chartLibRef = useRef<any>(null);
@@ -468,6 +468,11 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         lineSeriesRef.current.push(trend);
       }
     }
+    if (analysisLine.length >= 2 && chartRef.current && chartLibRef.current?.LineSeries) {
+      const aiLine = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#38bdf8', lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false, title: 'AI ANALYSIS · VERIFIED CLOSES' });
+      aiLine.setData(analysisLine.filter(point => Number.isFinite(point.time) && Number.isFinite(point.value) && point.value > 0).map(point => ({ time: point.time as any, value: point.value })));
+      lineSeriesRef.current.push(aiLine);
+    }
     // Keep the chart clean: do not draw forecast midpoint or confidence-band
     // horizontal price lines. The dashed forward scenario path is the sole AI
     // prediction overlay; detailed ranges remain available in the forecast panel.
@@ -545,7 +550,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       }
     }
     drawings.forEach(drawing => addPriceLine(drawing.price, drawing.label, drawing.color, 0));
-  }, [candles, zones, zoneAnalysis, analystResult, setup, showFib, showAiOverlays, showTechnicalIndicators, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, forecastData]);
+  }, [candles, zones, zoneAnalysis, analystResult, setup, showFib, showAiOverlays, showTechnicalIndicators, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, forecastData, analysisLine]);
 
   useEffect(() => {
     const selectedMarket = analyzerMarket(market, symbol);
