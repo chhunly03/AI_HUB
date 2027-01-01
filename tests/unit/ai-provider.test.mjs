@@ -112,7 +112,7 @@ describe('AI provider fallback', () => {
     process.env.OPENAI_API_KEY = 'test-openai-key';
     assert.equal(preferredProviderForTask('code_generation'), 'openai');
     assert.equal(preferredProviderForTask('trading_analysis'), 'openai');
-    assert.equal(preferredProviderForTask('image_understanding'), 'gemini');
+    assert.equal(preferredProviderForTask('document_text'), 'gemini');
     const calls = [];
     globalThis.fetch = async url => {
       calls.push(String(url));
