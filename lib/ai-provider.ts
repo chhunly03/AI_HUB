@@ -1,11 +1,10 @@
-type ProviderName = 'gemini' | 'openai' | 'anthropic';
+type ProviderName = 'gemini' | 'groq';
 type Usage = { inputTokens: number; outputTokens: number };
 type ProviderResult = { text: string; provider: ProviderName; model: string; usage: Usage; latencyMs: number; estimatedCostUsd: number | null };
 type ProviderState = { requests: number; successes: number; failures: number; fallbacks: number; inputTokens: number; outputTokens: number; totalLatencyMs: number; lastFailureAt: string | null; lastError: string | null };
 const state: Record<ProviderName, ProviderState> = {
   gemini: { requests: 0, successes: 0, failures: 0, fallbacks: 0, inputTokens: 0, outputTokens: 0, totalLatencyMs: 0, lastFailureAt: null, lastError: null },
-  openai: { requests: 0, successes: 0, failures: 0, fallbacks: 0, inputTokens: 0, outputTokens: 0, totalLatencyMs: 0, lastFailureAt: null, lastError: null },
-  anthropic: { requests: 0, successes: 0, failures: 0, fallbacks: 0, inputTokens: 0, outputTokens: 0, totalLatencyMs: 0, lastFailureAt: null, lastError: null }
+  groq: { requests: 0, successes: 0, failures: 0, fallbacks: 0, inputTokens: 0, outputTokens: 0, totalLatencyMs: 0, lastFailureAt: null, lastError: null }
 };
 const DEFAULT_TIMEOUT_MS = 20000;
 const DEFAULT_RETRIES = 2;
@@ -15,17 +14,16 @@ const numberEnv = (name: string, fallback: number) => {
   return Number.isFinite(value) && value >= 0 ? value : fallback;
 };
 const configuredProviders = (order?: ProviderName[]): ProviderName[] => {
-  const requested = order || (process.env.AI_PROVIDER_ORDER || 'gemini,openai,anthropic').split(',').map(v => v.trim().toLowerCase());
-  return [...new Set(requested.filter((v): v is ProviderName => v === 'gemini' || v === 'openai' || v === 'anthropic'))]
-    .filter(provider => provider === 'gemini' ? Boolean(process.env.GEMINI_API_KEY) : provider === 'openai' ? Boolean(process.env.OPENAI_API_KEY) : Boolean(process.env.ANTHROPIC_API_KEY));
+  const requested = order || (process.env.AI_PROVIDER_ORDER || 'gemini,groq').split(',').map(v => v.trim().toLowerCase());
+  return [...new Set(requested.filter((v): v is ProviderName => v === 'gemini' || v === 'groq'))]
+    .filter(provider => provider === 'gemini' ? Boolean(process.env.GEMINI_API_KEY) : Boolean(process.env.GROQ_API_KEY));
 };
 const modelList = (provider: ProviderName): string[] => {
   if (provider === 'gemini') {
     const values = [process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash').split(',')];
     return [...new Set(values.map(v => v.trim().replace(/^models\//, '')).filter(Boolean))];
   }
-  if (provider === 'openai') return [(process.env.OPENAI_MODEL || 'gpt-4.1-mini').trim()];
-  return [(process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5').trim()];
+  return [(process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim()];
 };
 const retryable = (status: number, message: string) => {
   // Billing/quota exhaustion is not transient; retrying it wastes time before fallback.
@@ -40,14 +38,8 @@ const extractText = (provider: ProviderName, data: any): string => {
       .flatMap((step: any) => step.content || []).filter((item: any) => item?.type === 'text')
       .map((item: any) => item.text).join('\n').trim();
   }
-  if (provider === 'openai') {
-    if (typeof data?.output_text === 'string') return data.output_text.trim();
-    return (data?.output || []).flatMap((item: any) => item.content || [])
-      .filter((item: any) => item.type === 'output_text' && typeof item.text === 'string')
-      .map((item: any) => item.text).join('\n').trim();
-  }
-  return (data?.content || []).filter((item: any) => item.type === 'text' && typeof item.text === 'string')
-    .map((item: any) => item.text).join('\n').trim();
+  const message = data?.choices?.[0]?.message?.content;
+  return typeof message === 'string' ? message.trim() : '';
 };
 const extractUsage = (provider: ProviderName, data: any): Usage => {
   const usage = data?.usage || {};
@@ -72,14 +64,10 @@ async function requestProvider(provider: ProviderName, model: string, input: str
       url = 'https://generativelanguage.googleapis.com/v1beta/interactions';
       headers = { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY! };
       body = { model, input, system_instruction: instructions, generation_config: { max_output_tokens: maxOutputTokens }, store: false };
-    } else if (provider === 'openai') {
-      url = 'https://api.openai.com/v1/responses';
-      headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.OPENAI_API_KEY!}` };
-      body = { model, input, instructions, max_output_tokens: maxOutputTokens, store: false };
     } else {
-      url = 'https://api.anthropic.com/v1/messages';
-      headers = { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01' };
-      body = { model, max_tokens: maxOutputTokens, system: instructions, messages: [{ role: 'user', content: input }] };
+      url = 'https://api.groq.com/openai/v1/chat/completions';
+      headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY!}` };
+      body = { model, messages: [{ role: 'system', content: instructions }, { role: 'user', content: input }], max_tokens: maxOutputTokens, temperature: 0.2 };
     }
     const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), cache: 'no-store', signal: controller.signal });
     const data = await response.json().catch(() => ({}));
@@ -167,7 +155,7 @@ export function preferredProviderForTask(task: AITask): ProviderName {
     case 'code_generation':
     case 'structured_reasoning':
     default:
-      return 'openai';
+      return 'groq';
   }
 }
 
@@ -192,15 +180,14 @@ function extractTradingBias(text: string): 'long' | 'short' | 'wait' | null {
 export async function generateTradingAnalysis(input: string, instructions: string, maxOutputTokens = 2600): Promise<TradingAIResult> {
   const configured = configuredProviders();
   const primaryOrder: ProviderName[] = [
-    ...(configured.includes('openai') ? ['openai' as const] : []),
-    ...(configured.includes('gemini') ? ['gemini' as const] : []),
-    ...(configured.includes('anthropic') ? ['anthropic' as const] : [])
+    ...(configured.includes('groq') ? ['groq' as const] : []),
+    ...(configured.includes('gemini') ? ['gemini' as const] : [])
   ];
   const primary = await generateWithFallback(input, instructions, maxOutputTokens, primaryOrder.length ? primaryOrder : undefined);
   if (process.env.AI_DUAL_REVIEW_ENABLED !== 'true') {
     return { primary, reviewer: null, reviewStatus: 'disabled' };
   }
-  const reviewerAvailable = primary.provider === 'openai' && configured.includes('gemini');
+  const reviewerAvailable = primary.provider === 'groq' && configured.includes('gemini');
   if (!reviewerAvailable) return { primary, reviewer: null, reviewStatus: 'unavailable' };
 
   const reviewInput = `Independently review the following trading analysis using ONLY the market evidence supplied in the original request. Do not assume the first model is correct. Recompute the directional conclusion from the supplied completed OHLCV candles and indicators. Never invent market facts. Return ONLY JSON: {"bias":"long|short|wait","agrees":true|false,"issues":["..."],"reason":"..."}.
@@ -294,7 +281,7 @@ export function getAIProviderHealth() {
   const configured = configuredProviders();
   return {
     configuredProviders: configured,
-    providers: Object.fromEntries((['gemini', 'openai', 'anthropic'] as ProviderName[]).map(provider => {
+    providers: Object.fromEntries((['gemini', 'groq'] as ProviderName[]).map(provider => {
       const item = state[provider];
       return [provider, { configured: configured.includes(provider), ...item, averageLatencyMs: item.requests ? Math.round(item.totalLatencyMs / item.requests) : null }];
     })),
