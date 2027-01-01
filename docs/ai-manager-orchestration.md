@@ -36,6 +36,12 @@ This first implementation is the persisted task intake, role-assignment, progres
 - Never expose Supabase service-role credentials to the browser.
 - Production deployment and financial actions require separate owner authorization.
 
+## GitHub repository-write executor
+
+The Implementation stage requires a server-side `AI_MANAGER_GITHUB_TOKEN`. The token must be authorized to read repository contents and create branches, commits, and pull requests (Contents: Read and write; Pull requests: Read and write). Configure `AI_MANAGER_GITHUB_REPOSITORY=chhunly03/AI_HUB` and `AI_MANAGER_GITHUB_BRANCH=main` alongside it. For local development, put these values in `.env.local` and restart `npm run dev`. For a hosted app, add them to the hosting provider's server-side environment settings and redeploy. Never use a `NEXT_PUBLIC_` variable for the token.
+
+If the token is missing or lacks permissions, the Implementation work item remains blocked and the Manager UI displays the executor's actual error. After correcting the server configuration, use **Run next AI agent** to retry the implementation stage. The executor creates a branch and pull request; it does not push generated implementation changes directly to `main` or merge a pull request automatically.
+
 ## Gemini stage execution (initial adapter)
 
 The task detail panel includes **Run next AI agent**. It calls the authenticated server route `POST /api/manager/tasks/{taskId}/execute`, which runs queued planning stages sequentially with the server-side `GEMINI_API_KEY` and stores each output in the corresponding work item's `result` field. The Main Manager and Sub-Manager produce plans; the Implementation Engineer produces a code/change proposal.
