@@ -1,68 +1,104 @@
 type ProviderName = 'gemini' | 'groq';
 type Usage = { inputTokens: number; outputTokens: number };
-type ProviderResult = { text: string; provider: ProviderName; model: string; usage: Usage; latencyMs: number; estimatedCostUsd: number | null };
-type ProviderState = { requests: number; successes: number; failures: number; fallbacks: number; inputTokens: number; outputTokens: number; totalLatencyMs: number; lastFailureAt: string | null; lastError: string | null };
+type ProviderResult = {
+  text: string;
+  provider: ProviderName;
+  model: string;
+  usage: Usage;
+  latencyMs: number;
+  estimatedCostUsd: number | null;
+};
+type ProviderState = {
+  requests: number;
+  successes: number;
+  failures: number;
+  fallbacks: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalLatencyMs: number;
+  lastFailureAt: string | null;
+  lastError: string | null;
+};
+
 const state: Record<ProviderName, ProviderState> = {
   gemini: { requests: 0, successes: 0, failures: 0, fallbacks: 0, inputTokens: 0, outputTokens: 0, totalLatencyMs: 0, lastFailureAt: null, lastError: null },
   groq: { requests: 0, successes: 0, failures: 0, fallbacks: 0, inputTokens: 0, outputTokens: 0, totalLatencyMs: 0, lastFailureAt: null, lastError: null }
 };
+
 const DEFAULT_TIMEOUT_MS = 20000;
 const DEFAULT_RETRIES = 2;
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-const numberEnv = (name: string, fallback: number) => {
+
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+
+const numberEnv = (name: string, fallback: number): number => {
   const value = Number(process.env[name]);
   return Number.isFinite(value) && value >= 0 ? value : fallback;
 };
+
 const configuredProviders = (order?: ProviderName[]): ProviderName[] => {
   const requested = order || (process.env.AI_PROVIDER_ORDER || 'gemini,groq').split(',').map(v => v.trim().toLowerCase());
   return [...new Set(requested.filter((v): v is ProviderName => v === 'gemini' || v === 'groq'))]
-    .filter(provider => provider === 'gemini' ? Boolean(process.env.GEMINI_API_KEY) : Boolean(process.env.GROQ_API_KEY));
+    .filter(provider => (provider === 'gemini' ? Boolean(process.env.GEMINI_API_KEY) : Boolean(process.env.GROQ_API_KEY)));
 };
+
 const modelList = (provider: ProviderName): string[] => {
   if (provider === 'gemini') {
-    const values = [process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash').split(',')];
+    const values = [
+      process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+      ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash').split(',')
+    ];
     return [...new Set(values.map(v => v.trim().replace(/^models\//, '')).filter(Boolean))];
   }
   return [(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim()];
 };
-const retryable = (status: number, message: string) => {
-  // Billing/quota exhaustion is not transient; retrying it wastes time before fallback.
+
+const retryable = (status: number, message: string): boolean => {
   if (/no credits remaining|insufficient quota|quota exceeded|billing (?:hard )?limit|payment required|add credits|credit balance/i.test(message)) return false;
-  // TPM exhaustion will not clear during a short retry window. Fall back immediately
-  // instead of spending more tokens/time on repeated requests to the same Groq model.
   if (status === 429 && /tokens per minute|\bTPM\b|rate limit reached/i.test(message)) return false;
   return status === 429 || status === 503 || status === 500 || status === 502 || status === 504 ||
     /overload|high demand|temporarily unavailable|resource exhausted|capacity|rate.?limit/i.test(message);
 };
+
 const extractText = (provider: ProviderName, data: any): string => {
   if (provider === 'gemini') {
     if (typeof data?.output_text === 'string') return data.output_text.trim();
-    return (data?.steps || []).filter((step: any) => step?.type === 'model_output')
-      .flatMap((step: any) => step.content || []).filter((item: any) => item?.type === 'text')
-      .map((item: any) => item.text).join('\n').trim();
+    return (data?.steps || [])
+      .filter((step: any) => step?.type === 'model_output')
+      .flatMap((step: any) => step.content || [])
+      .filter((item: any) => item?.type === 'text')
+      .map((item: any) => item.text)
+      .join('\n')
+      .trim();
   }
   const message = data?.choices?.[0]?.message?.content;
   return typeof message === 'string' ? message.trim() : '';
 };
+
 const extractUsage = (provider: ProviderName, data: any): Usage => {
   const usage = data?.usage || {};
   return provider === 'anthropic'
     ? { inputTokens: Number(usage.input_tokens) || 0, outputTokens: Number(usage.output_tokens) || 0 }
     : { inputTokens: Number(usage.input_tokens ?? usage.prompt_tokens) || 0, outputTokens: Number(usage.output_tokens ?? usage.completion_tokens) || 0 };
 };
+
 const estimateCost = (provider: ProviderName, usage: Usage): number | null => {
   const prefix = provider.toUpperCase();
   const inputRate = process.env[`AI_COST_${prefix}_INPUT_PER_1M`];
   const outputRate = process.env[`AI_COST_${prefix}_OUTPUT_PER_1M`];
   if (inputRate === undefined || outputRate === undefined) return null;
-  return (usage.inputTokens * numberEnv(`AI_COST_${prefix}_INPUT_PER_1M`, 0) +
-    usage.outputTokens * numberEnv(`AI_COST_${prefix}_OUTPUT_PER_1M`, 0)) / 1_000_000;
+  return (
+    usage.inputTokens * numberEnv(`AI_COST_${prefix}_INPUT_PER_1M`, 0) +
+    usage.outputTokens * numberEnv(`AI_COST_${prefix}_OUTPUT_PER_1M`, 0)
+  ) / 1_000_000;
 };
+
 async function requestProvider(provider: ProviderName, model: string, input: string, instructions: string, maxOutputTokens: number, timeoutMs: number) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    let url: string, headers: Record<string, string>, body: unknown;
+    let url: string;
+    let headers: Record<string, string>;
+    let body: unknown;
     if (provider === 'gemini') {
       url = 'https://generativelanguage.googleapis.com/v1beta/interactions';
       headers = { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY! };
@@ -80,10 +116,15 @@ async function requestProvider(provider: ProviderName, model: string, input: str
     clearTimeout(timer);
   }
 }
+
 export class AIProvidersUnavailableError extends Error {
   status = 503;
-  constructor(message: string) { super(message); this.name = 'AIProvidersUnavailableError'; }
+  constructor(message: string) {
+    super(message);
+    this.name = 'AIProvidersUnavailableError';
+  }
 }
+
 export async function generateWithFallback(input: string, instructions: string, maxOutputTokens = 2048, providerOrder?: ProviderName[]): Promise<ProviderResult> {
   const providers = configuredProviders(providerOrder);
   if (!providers.length) throw new AIProvidersUnavailableError('AI service is unavailable: no provider API keys are configured.');
@@ -91,6 +132,7 @@ export async function generateWithFallback(input: string, instructions: string, 
   const retries = Math.min(4, Math.max(0, Math.floor(numberEnv('AI_PROVIDER_MAX_RETRIES', DEFAULT_RETRIES))));
   let lastMessage = 'All configured AI providers failed.';
   let previousProviderFailed = false;
+
   for (const provider of providers) {
     const models = modelList(provider);
     for (const model of models) {
@@ -116,7 +158,11 @@ export async function generateWithFallback(input: string, instructions: string, 
             break;
           }
           const text = extractText(provider, data);
-          if (!text) { lastMessage = `${provider} returned an empty response.`; state[provider].failures++; break; }
+          if (!text) {
+            lastMessage = `${provider} returned an empty response.`;
+            state[provider].failures++;
+            break;
+          }
           const usage = extractUsage(provider, data);
           state[provider].successes++;
           state[provider].inputTokens += usage.inputTokens;
@@ -170,14 +216,16 @@ export async function generateForTask(task: AITask, input: string, instructions:
 }
 
 function extractTradingBias(text: string): 'long' | 'short' | 'wait' | null {
-  const cleaned = text.replace(/\`\`\`(?:json)?/gi, '').replace(/\`\`\`/g, '').trim();
+  const cleaned = text.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
   try {
     const parsed = JSON.parse(cleaned);
     const bias = parsed?.setup?.bias ?? parsed?.bias;
     if (bias === 'long' || bias === 'short' || bias === 'wait') return bias;
-  } catch { /* Reviewer may explain its conclusion in prose. */ }
+  } catch {
+    // Reviewer may explain its conclusion in prose.
+  }
   const match = cleaned.match(/(?:final\s+)?(?:bias|verdict|decision)\s*[:=]\s*(long|short|wait)/i);
-  return match ? match[1].toLowerCase() as 'long' | 'short' | 'wait' : null;
+  return match ? (match[1].toLowerCase() as 'long' | 'short' | 'wait') : null;
 }
 
 export async function generateTradingAnalysis(input: string, instructions: string, maxOutputTokens = 2600): Promise<TradingAIResult> {
@@ -221,6 +269,7 @@ export async function generateGeminiContentWithFallback(contents: unknown, maxOu
   const retries = Math.min(4, Math.max(0, Math.floor(numberEnv('AI_PROVIDER_MAX_RETRIES', DEFAULT_RETRIES))));
   const timeoutMs = Math.min(60000, Math.max(1000, numberEnv('AI_PROVIDER_TIMEOUT_MS', 30000)));
   let lastMessage = 'Gemini document models are unavailable.';
+
   for (const model of models) {
     for (let attempt = 0; attempt <= retries; attempt++) {
       const started = Date.now();
@@ -251,8 +300,12 @@ export async function generateGeminiContentWithFallback(contents: unknown, maxOu
           }
           break;
         }
-        const text = (data?.candidates?.[0]?.content?.parts || []).map((part: any) => part?.text || '').join('\\n').trim();
-        if (!text) { lastMessage = 'Gemini returned no document text.'; state.gemini.failures++; break; }
+        const text = (data?.candidates?.[0]?.content?.parts || []).map((part: any) => part?.text || '').join('\n').trim();
+        if (!text) {
+          lastMessage = 'Gemini returned no document text.';
+          state.gemini.failures++;
+          break;
+        }
         const usage = { inputTokens: Number(data?.usageMetadata?.promptTokenCount) || 0, outputTokens: Number(data?.usageMetadata?.candidatesTokenCount) || 0 };
         state.gemini.successes++;
         state.gemini.inputTokens += usage.inputTokens;
@@ -288,11 +341,16 @@ export function getAIProviderHealth() {
       const item = state[provider];
       return [provider, { configured: configured.includes(provider), ...item, averageLatencyMs: item.requests ? Math.round(item.totalLatencyMs / item.requests) : null }];
     })),
-    policy: { timeoutMs: Math.min(60000, Math.max(1000, numberEnv('AI_PROVIDER_TIMEOUT_MS', DEFAULT_TIMEOUT_MS))), maxRetries: Math.min(4, Math.max(0, Math.floor(numberEnv('AI_PROVIDER_MAX_RETRIES', DEFAULT_RETRIES)))), backoff: 'exponential with jitter' }
+    policy: {
+      timeoutMs: Math.min(60000, Math.max(1000, numberEnv('AI_PROVIDER_TIMEOUT_MS', DEFAULT_TIMEOUT_MS))),
+      maxRetries: Math.min(4, Math.max(0, Math.floor(numberEnv('AI_PROVIDER_MAX_RETRIES', DEFAULT_RETRIES)))),
+      backoff: 'exponential with jitter'
+    }
   };
 }
 
 let healthCache: { checkedAtMs: number; value: ReturnType<typeof getAIProviderHealth> & { checkedAt: string; liveChecks: Record<string, unknown> } } | null = null;
+
 export async function checkAIProviderHealth() {
   if (healthCache && Date.now() - healthCache.checkedAtMs < 30000) return healthCache.value;
   const providers = configuredProviders();
@@ -303,7 +361,8 @@ export async function checkAIProviderHealth() {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      let url: string, headers: Record<string, string>;
+      let url: string;
+      let headers: Record<string, string>;
       if (provider === 'gemini') {
         url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1';
         headers = { 'x-goog-api-key': process.env.GEMINI_API_KEY! };

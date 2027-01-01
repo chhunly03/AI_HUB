@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 import asyncio
 import json
 import os
@@ -8,13 +8,13 @@ import uuid
 from aiokafka import AIOKafkaConsumer
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, ConfigDict
-from app.zones.engine import Candle, analyze_zones
-from app.forecast import generate_forecasts
+from pydantic import BaseModel, ConfigDict, Field
 from app.analyst.api import router as analyst_router
 from app.analyst.tracking import router as analyst_tracking_router
-from app.forecast_intelligence import router as forecast_intelligence_router
 from app.exchange_api import router as exchange_testnet_router
+from app.forecast import generate_forecasts
+from app.forecast_intelligence import router as forecast_intelligence_router
+from app.zones.engine import Candle, analyze_zones
 
 app = FastAPI(title="SparkTools Future Trade Zone Engine", version="0.1.0")
 app.include_router(analyst_router)
@@ -24,16 +24,15 @@ app.include_router(exchange_testnet_router)
 
 
 @app.on_event("startup")
-async def start_continuous_training():
+async def start_continuous_training() -> None:
     from app.training.scheduler import start_scheduler
     await start_scheduler()
 
 
 @app.on_event("shutdown")
-async def stop_continuous_training():
+async def stop_continuous_training() -> None:
     from app.training.scheduler import stop_scheduler
     await stop_scheduler()
-
 
 
 class CandleInput(BaseModel):
@@ -49,44 +48,92 @@ class CandleInput(BaseModel):
 class AnalysisRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(min_length=1, max_length=30)
-    timeframe: Literal["1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"]
+    timeframe: Literal[
+        "1s",
+        "1m",
+        "3m",
+        "5m",
+        "15m",
+        "30m",
+        "1h",
+        "2h",
+        "4h",
+        "6h",
+        "8h",
+        "12h",
+        "1d",
+        "3d",
+        "1w",
+        "1M",
+    ]
     candles: list[CandleInput] = Field(min_length=1, max_length=2000)
-    higher_timeframe_candles: list[CandleInput] = Field(default_factory=list, max_length=2000)
+    higher_timeframe_candles: list[CandleInput] = Field(
+        default_factory=list, max_length=2000
+    )
 
 
 class MultiTimeframeAnalysisRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(min_length=1, max_length=30)
-    candles_by_timeframe: dict[str, list[CandleInput]] = Field(min_length=1, max_length=5)
+    candles_by_timeframe: dict[str, list[CandleInput]] = Field(
+        min_length=1, max_length=5
+    )
 
 
-MTF_TIMEFRAME_SECONDS = {"5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
+MTF_TIMEFRAME_SECONDS = {
+    "5m": 300,
+    "15m": 900,
+    "1h": 3600,
+    "4h": 14400,
+    "1d": 86400,
+}
 
 
-def _align_completed_timeframes(candles_by_timeframe: dict, now_ts: int | None = None) -> tuple[dict[str, list[dict]], int]:
+def _align_completed_timeframes(
+    candles_by_timeframe: dict[str, list[Any]], now_ts: int | None = None
+) -> tuple[dict[str, list[dict[str, Any]]], int]:
     """Drop unfinished candles and align all supplied series to one shared close-time cutoff."""
-    now_ts = now_ts if now_ts is not None else int(datetime.now(timezone.utc).timestamp())
-    normalized: dict[str, list[dict]] = {}
+    current_now_ts = (
+        now_ts
+        if now_ts is not None
+        else int(datetime.now(timezone.utc).timestamp())
+    )
+    normalized: dict[str, list[dict[str, Any]]] = {}
     latest_close_times: list[int] = []
     for timeframe, rows in candles_by_timeframe.items():
         duration = MTF_TIMEFRAME_SECONDS.get(timeframe)
         if duration is None:
             raise ValueError(f"Unsupported timeframe: {timeframe}")
-        items = [row.model_dump() if hasattr(row, "model_dump") else dict(row) for row in rows]
+        items = [
+            row.model_dump() if hasattr(row, "model_dump") else dict(row)
+            for row in rows
+        ]
         items.sort(key=lambda item: int(item["time"]))
         timestamps = [int(item["time"]) for item in items]
         if len(timestamps) != len(set(timestamps)):
-            raise ValueError(f"{timeframe} contains duplicate candle timestamps.")
-        completed = [item for item in items if int(item["time"]) + duration <= now_ts]
+            raise ValueError(
+                f"{timeframe} contains duplicate candle timestamps."
+            )
+        completed = [
+            item
+            for item in items
+            if int(item["time"]) + duration <= current_now_ts
+        ]
         if not completed:
-            raise ValueError(f"No completed candles are available for {timeframe}.")
+            raise ValueError(
+                f"No completed candles are available for {timeframe}."
+            )
         normalized[timeframe] = completed
         latest_close_times.append(int(completed[-1]["time"]) + duration)
 
     common_cutoff = min(latest_close_times)
     aligned = {
-        timeframe: [item for item in rows
-                    if int(item["time"]) + MTF_TIMEFRAME_SECONDS[timeframe] <= common_cutoff]
+        timeframe: [
+            item
+            for item in rows
+            if int(item["time"]) + MTF_TIMEFRAME_SECONDS[timeframe]
+            <= common_cutoff
+        ]
         for timeframe, rows in normalized.items()
     }
     for timeframe, rows in aligned.items():
@@ -107,48 +154,66 @@ class BacktestRequest(BaseModel):
     risk_per_trade_pct: float = Field(default=1.0, ge=0.1, le=5.0)
     max_holding_bars: int = Field(default=48, ge=1, le=500)
 
+
 @app.get("/v1/knowledge/trading")
-def trading_knowledge():
+def trading_knowledge() -> dict[str, Any]:
     """Return the versioned trading-concepts reference used by the analyst."""
     from app.knowledge.trading import TRADING_KNOWLEDGE
     return TRADING_KNOWLEDGE
 
 
 @app.get("/health")
-def health():
-    return {"status": "ok", "service": "future-trade-zones", "at": datetime.now(timezone.utc).isoformat()}
+def health() -> dict[str, str]:
+    return {
+        "status": "ok",
+        "service": "future-trade-zones",
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 @app.post("/v1/zones/analyze")
-def analyze(request: AnalysisRequest):
+def analyze(request: AnalysisRequest) -> dict[str, Any]:
     try:
         candles = [Candle(**item.model_dump()) for item in request.candles]
-        higher = [Candle(**item.model_dump()) for item in request.higher_timeframe_candles]
-        return analyze_zones(candles, request.symbol.upper(), request.timeframe, higher)
+        higher = [
+            Candle(**item.model_dump())
+            for item in request.higher_timeframe_candles
+        ]
+        return analyze_zones(
+            candles, request.symbol.upper(), request.timeframe, higher
+        )
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/v1/zones/analyze-multi-timeframe")
-def analyze_multi_timeframe(request: MultiTimeframeAnalysisRequest):
+def analyze_multi_timeframe(
+    request: MultiTimeframeAnalysisRequest,
+) -> dict[str, Any]:
     """Analyze independently supplied closed-candle series; never synthesize missing timeframes."""
     allowed = ["5m", "15m", "1h", "4h", "1d"]
     unknown = set(request.candles_by_timeframe) - set(allowed)
     if unknown:
-        raise HTTPException(status_code=422, detail=f"Unsupported timeframes: {', '.join(sorted(unknown))}")
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported timeframes: {', '.join(sorted(unknown))}",
+        )
     try:
-        aligned_rows, common_cutoff = _align_completed_timeframes(request.candles_by_timeframe)
+        aligned_rows, common_cutoff = _align_completed_timeframes(
+            request.candles_by_timeframe
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    series = {
-        tf: [Candle(**item) for item in rows]
-        for tf, rows in aligned_rows.items()
-    }
+    series = {tf: [Candle(**item) for item in rows] for tf, rows in aligned_rows.items()}
     ordered = [tf for tf in allowed if tf in series]
     analyses = {}
     for index, tf in enumerate(ordered):
-        higher = series[ordered[index + 1]] if index + 1 < len(ordered) else []
-        analyses[tf] = analyze_zones(series[tf], request.symbol.upper(), tf, higher)
+        higher = (
+            series[ordered[index + 1]] if index + 1 < len(ordered) else []
+        )
+        analyses[tf] = analyze_zones(
+            series[tf], request.symbol.upper(), tf, higher
+        )
     votes = {}
     for tf, result in analyses.items():
         scenarios = result.get("scenarios") or {}
@@ -159,37 +224,59 @@ def analyze_multi_timeframe(request: MultiTimeframeAnalysisRequest):
         else:
             votes[tf] = "neutral"
 
-    # Require 1h structure, 4h/1d confirmation, and a 5m/15m trigger.
     one_hour = votes.get("1h", "neutral")
     higher_votes = [votes[tf] for tf in ("4h", "1d") if tf in votes]
     lower_votes = [votes[tf] for tf in ("5m", "15m") if tf in votes]
-    higher_agrees = one_hour in ("bullish", "bearish") and bool(higher_votes) and all(vote == one_hour for vote in higher_votes)
-    lower_agrees = one_hour in lower_votes and all(vote in (one_hour, "neutral") for vote in lower_votes)
+    higher_agrees = (
+        one_hour in ("bullish", "bearish")
+        and bool(higher_votes)
+        and all(vote == one_hour for vote in higher_votes)
+    )
+    lower_agrees = one_hour in lower_votes and all(
+        vote in (one_hour, "neutral") for vote in lower_votes
+    )
     decision = "WAIT"
     if higher_agrees and lower_agrees:
         decision = "BUY" if one_hour == "bullish" else "SELL"
     return {
         "symbol": request.symbol.upper(),
-        "data_as_of": datetime.fromtimestamp(common_cutoff, timezone.utc).isoformat(),
-        "alignment": "All supplied timeframes are filtered to the latest shared completed-candle close.",
+        "data_as_of": datetime.fromtimestamp(
+            common_cutoff, timezone.utc
+        ).isoformat(),
+        "alignment": (
+            "All supplied timeframes are filtered to the latest shared"
+            " completed-candle close."
+        ),
         "decision": decision,
-        "directional_bias": one_hour if one_hour in ("bullish", "bearish") else "neutral",
+        "directional_bias": (
+            one_hour if one_hour in ("bullish", "bearish") else "neutral"
+        ),
         "timeframe_votes": votes,
         "requirements": {
             "one_hour_structure": one_hour in ("bullish", "bearish"),
             "four_hour_or_daily_confirmation": higher_agrees,
             "five_or_fifteen_minute_trigger": lower_agrees,
-            "higher_timeframe_conflict": any(vote not in (one_hour, "neutral") for vote in higher_votes),
-            "lower_timeframe_conflict": any(vote not in (one_hour, "neutral") for vote in lower_votes),
+            "higher_timeframe_conflict": any(
+                vote not in (one_hour, "neutral") for vote in higher_votes
+            ),
+            "lower_timeframe_conflict": any(
+                vote not in (one_hour, "neutral") for vote in lower_votes
+            ),
         },
         "analyses": analyses,
-        "reason": "BUY/SELL requires aligned 1h structure, 4h or 1d confirmation, and a 5m or 15m trigger. Otherwise WAIT.",
-        "disclaimer": "Timeframe agreement is a confluence filter, not a probability or profit guarantee.",
+        "reason": (
+            "BUY/SELL requires aligned 1h structure, 4h or 1d confirmation, and"
+            " a 5m or 15m trigger. Otherwise WAIT."
+        ),
+        "disclaimer": (
+            "Timeframe agreement is a confluence filter, not a probability or"
+            " profit guarantee."
+        ),
     }
 
 
 @app.post("/v1/backtest/zones")
-def backtest_zones(request: BacktestRequest):
+def backtest_zones(request: BacktestRequest) -> dict[str, Any]:
     """Run a causal historical simulation with next-bar entries and trading costs."""
     try:
         from app.zones.backtest import run_walk_forward_backtest
@@ -206,19 +293,54 @@ def backtest_zones(request: BacktestRequest):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+
 class ForecastRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(min_length=1, max_length=30)
-    timeframe: Literal["1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"]
+    timeframe: Literal[
+        "1s",
+        "1m",
+        "3m",
+        "5m",
+        "15m",
+        "30m",
+        "1h",
+        "2h",
+        "4h",
+        "6h",
+        "8h",
+        "12h",
+        "1d",
+        "3d",
+        "1w",
+        "1M",
+    ]
     candles: list[CandleInput] = Field(min_length=350, max_length=2000)
 
 
 @app.get("/v1/forecast/performance")
 def forecast_performance_endpoint(
     symbol: str = Query(min_length=1, max_length=30),
-    timeframe: str = Query(default="5m")
-):
-    allowed = {"1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"}
+    timeframe: str = Query(default="5m"),
+) -> dict[str, Any]:
+    allowed = {
+        "1s",
+        "1m",
+        "3m",
+        "5m",
+        "15m",
+        "30m",
+        "1h",
+        "2h",
+        "4h",
+        "6h",
+        "8h",
+        "12h",
+        "1d",
+        "3d",
+        "1w",
+        "1M",
+    }
     if timeframe not in allowed:
         raise HTTPException(status_code=400, detail="Unsupported timeframe.")
     from app.forecast import forecast_performance
@@ -226,43 +348,94 @@ def forecast_performance_endpoint(
 
 
 @app.post("/v1/forecast")
-def forecast(request: ForecastRequest):
+def forecast(request: ForecastRequest) -> dict[str, Any]:
     try:
-        return generate_forecasts([item.model_dump() for item in request.candles], request.symbol.upper(), request.timeframe)
+        return generate_forecasts(
+            [item.model_dump() for item in request.candles],
+            request.symbol.upper(),
+            request.timeframe,
+        )
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/v1/market/stream")
-async def market_stream(symbol: str = Query(min_length=3, max_length=20), timeframe: str = Query(default="5m")):
+async def market_stream(
+    symbol: str = Query(min_length=3, max_length=20),
+    timeframe: str = Query(default="5m"),
+) -> StreamingResponse:
     normalized = symbol.strip().upper()
     if normalized == "BTCUSD":
         normalized = "BTCUSDT"
-    if not normalized.isalnum() or timeframe not in {"1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M"}:
-        raise HTTPException(status_code=400, detail="Unsupported market symbol or timeframe.")
+    if not normalized.isalnum() or timeframe not in {
+        "1s",
+        "1m",
+        "3m",
+        "5m",
+        "15m",
+        "30m",
+        "1h",
+        "2h",
+        "4h",
+        "6h",
+        "8h",
+        "12h",
+        "1d",
+        "3d",
+        "1w",
+        "1M",
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported market symbol or timeframe.",
+        )
     bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS")
     if not bootstrap:
-        raise HTTPException(status_code=503, detail="Kafka market stream is not configured.")
+        raise HTTPException(
+            status_code=503, detail="Kafka market stream is not configured."
+        )
+
     async def events():
         consumer = AIOKafkaConsumer(
-            "market.candles", bootstrap_servers=bootstrap,
+            "market.candles",
+            bootstrap_servers=bootstrap,
             group_id=f"sparktools-chart-{uuid.uuid4().hex}",
-            auto_offset_reset="latest", enable_auto_commit=False,
+            auto_offset_reset="latest",
+            enable_auto_commit=False,
             consumer_timeout_ms=15000,
         )
         try:
             await consumer.start()
-            yield "event: connected\ndata: " + json.dumps({"symbol": normalized, "timeframe": timeframe, "transport": "Kafka"}) + "\n\n"
+            yield (
+                "event: connected\ndata: "
+                + json.dumps(
+                    {
+                        "symbol": normalized,
+                        "timeframe": timeframe,
+                        "transport": "Kafka",
+                    }
+                )
+                + "\n\n"
+            )
             while True:
                 try:
-                    batches = await consumer.getmany(timeout_ms=1000, max_records=200)
+                    batches = await consumer.getmany(
+                        timeout_ms=1000, max_records=200
+                    )
                     for _, records in batches.items():
                         for record in records:
                             try:
                                 item = json.loads(record.value)
-                                if item.get("symbol") != normalized or item.get("timeframe") != timeframe:
+                                if (
+                                    item.get("symbol") != normalized
+                                    or item.get("timeframe") != timeframe
+                                ):
                                     continue
-                                yield "event: candle\ndata: " + json.dumps(item, separators=(",", ":")) + "\n\n"
+                                yield (
+                                    "event: candle\ndata: "
+                                    + json.dumps(item, separators=(",", ":"))
+                                    + "\n\n"
+                                )
                             except (ValueError, TypeError):
                                 continue
                     if not batches:
@@ -271,25 +444,36 @@ async def market_stream(symbol: str = Query(min_length=3, max_length=20), timefr
                     raise
         finally:
             await consumer.stop()
-    return StreamingResponse(events(), media_type="text/event-stream", headers={
-        "Cache-Control": "no-cache, no-transform",
-        "Connection": "keep-alive",
-        "X-Accel-Buffering": "no",
-    })
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 class TrainingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(min_length=3, max_length=30)
-    timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"]
+    timeframe: Literal[
+        "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"
+    ]
     candles: list[CandleInput] = Field(min_length=500, max_length=50000)
 
 
 @app.post("/v1/training/train")
-def train(request: TrainingRequest):
+def train(request: TrainingRequest) -> dict[str, Any]:
     try:
         from app.training.engine import train_crypto_ensemble
-        return train_crypto_ensemble([item.model_dump() for item in request.candles], request.symbol, request.timeframe)
+        return train_crypto_ensemble(
+            [item.model_dump() for item in request.candles],
+            request.symbol,
+            request.timeframe,
+        )
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -297,37 +481,48 @@ def train(request: TrainingRequest):
 class HistoricalTrainingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(min_length=3, max_length=30)
-    timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"]
+    timeframe: Literal[
+        "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"
+    ]
     limit: int = Field(default=1000, ge=500, le=1000)
 
 
 @app.post("/v1/training/train-historical")
-def train_historical(request: HistoricalTrainingRequest):
+def train_historical(request: HistoricalTrainingRequest) -> dict[str, Any]:
     """Fetch genuine historical OHLCV through configured provider failover, then train."""
     try:
         from app.training.engine import train_crypto_ensemble
         from app.training.scheduler import _fetch_historical_with_source
-        candles, source = _fetch_historical_with_source(request.symbol.upper(), request.timeframe, request.limit)
-        result = train_crypto_ensemble(candles, request.symbol, request.timeframe)
+        candles, source = _fetch_historical_with_source(
+            request.symbol.upper(), request.timeframe, request.limit
+        )
+        result = train_crypto_ensemble(
+            candles, request.symbol, request.timeframe
+        )
         result["data_source"] = source
         result["candles_used"] = len(candles)
         return result
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Historical market data unavailable: {str(exc)[:700]}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"Historical market data unavailable: {str(exc)[:700]}",
+        ) from exc
 
 
 class DirectionPredictionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(min_length=3, max_length=30)
-    timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"]
+    timeframe: Literal[
+        "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d"
+    ]
     horizon: Literal["15m", "1h", "4h", "24h"]
     candles: list[CandleInput] = Field(min_length=50, max_length=500)
 
 
 @app.post("/v1/training/predict")
-def training_predict(request: DirectionPredictionRequest):
+def training_predict(request: DirectionPredictionRequest) -> dict[str, Any]:
     try:
         from app.training.engine import predict_with_active_model
         return predict_with_active_model(
@@ -341,12 +536,10 @@ def training_predict(request: DirectionPredictionRequest):
 
 
 @app.get("/v1/training/models")
-def training_models():
+def training_models() -> dict[str, Any]:
     from app.training.engine import list_models
     from app.training.scheduler import scheduler_status
     return {**list_models(), "scheduler": scheduler_status()}
-
-
 
 
 class PaperTradingEvaluateRequest(BaseModel):
@@ -364,9 +557,16 @@ class PaperTradingEvaluateRequest(BaseModel):
 def _authorize_paper_api(x_paper_trading_key: str | None) -> None:
     expected = os.getenv("PAPER_TRADING_API_KEY", "")
     if not expected:
-        raise HTTPException(status_code=503, detail="Paper trading service authentication is not configured.")
-    if not x_paper_trading_key or not secrets.compare_digest(x_paper_trading_key, expected):
-        raise HTTPException(status_code=401, detail="Unauthorized paper trading service request.")
+        raise HTTPException(
+            status_code=503,
+            detail="Paper trading service authentication is not configured.",
+        )
+    if not x_paper_trading_key or not secrets.compare_digest(
+        x_paper_trading_key, expected
+    ):
+        raise HTTPException(
+            status_code=401, detail="Unauthorized paper trading service request."
+        )
 
 
 @app.get("/v1/paper-trading")
@@ -374,7 +574,7 @@ def paper_trading_state(
     account_id: str = Query(min_length=1, max_length=128),
     limit: int = Query(default=100, ge=1, le=500),
     x_paper_trading_key: str | None = Header(default=None),
-):
+) -> dict[str, Any]:
     _authorize_paper_api(x_paper_trading_key)
     from app.training.paper_trading import get_paper_state
     return get_paper_state(account_id, limit=limit)
@@ -384,33 +584,54 @@ def paper_trading_state(
 def paper_trading_evaluate(
     request: PaperTradingEvaluateRequest,
     x_paper_trading_key: str | None = Header(default=None),
-):
+) -> dict[str, Any]:
     _authorize_paper_api(x_paper_trading_key)
-    from app.training.paper_trading import TIMEFRAME_SECONDS, evaluate_paper_signal
+    from app.training.paper_trading import evaluate_paper_signal
     required = {"5m", "15m", "1h", "4h", "1d"}
     if set(request.candles_by_timeframe) != required:
-        raise HTTPException(status_code=422, detail="All five timeframes (5m, 15m, 1h, 4h, 1d) are required.")
-    if any(len(rows) > 500 for rows in request.candles_by_timeframe.values()):
-        raise HTTPException(status_code=422, detail="At most 500 candles per timeframe are accepted.")
+        raise HTTPException(
+            status_code=422,
+            detail="All five timeframes (5m, 15m, 1h, 4h, 1d) are required.",
+        )
+    if any(
+        len(rows) > 500 for rows in request.candles_by_timeframe.values()
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="At most 500 candles per timeframe are accepted.",
+        )
     try:
-        completed_by_tf, common_cutoff = _align_completed_timeframes(request.candles_by_timeframe)
+        completed_by_tf, _ = _align_completed_timeframes(
+            request.candles_by_timeframe
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if len(completed_by_tf[request.timeframe]) < 50:
-        raise HTTPException(status_code=422, detail="At least 50 completed candles are required for the selected model timeframe.")
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "At least 50 completed candles are required for the selected"
+                " model timeframe."
+            ),
+        )
     try:
         return evaluate_paper_signal(
-            completed_by_tf[request.timeframe], request.symbol, request.timeframe, request.horizon,
-            account_id=request.account_id, candles_by_timeframe=completed_by_tf,
+            completed_by_tf[request.timeframe],
+            request.symbol,
+            request.timeframe,
+            request.horizon,
+            account_id=request.account_id,
+            candles_by_timeframe=completed_by_tf,
             risk_per_trade_pct=request.risk_per_trade_pct,
-            fee_bps=request.fee_bps, slippage_bps=request.slippage_bps,
+            fee_bps=request.fee_bps,
+            slippage_bps=request.slippage_bps,
         )
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/v1/training/approve/{model_id}")
-def training_approve(model_id: str):
+def training_approve(model_id: str) -> dict[str, Any]:
     try:
         from app.training.engine import approve_model
         return approve_model(model_id)
