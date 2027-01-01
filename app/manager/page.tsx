@@ -38,14 +38,40 @@ function githubFileUrl(path: string) {
   return `https://github.com/chhunly03/AI_HUB/blob/main/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-function summarizeAgentResult(result: string) {
-  const normalized = result
+type AgentResponsePart = { type: 'text' | 'code'; value: string; language?: string };
+
+function cleanAgentText(value: string) {
+  return value
     .replace(/\r/g, '')
-    .replace(/^\s*```(?:\w+)?\s*/i, '')
-    .replace(/\s*```\s*$/, '')
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*]\s+/gm, '• ')
+    .replace(/^\s*\*\*(.*?)\*\*\s*$/gm, '$1')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
-  const firstParagraph = normalized.split(/\n\s*\n/)[0] || normalized;
-  return firstParagraph.length > 520 ? `${firstParagraph.slice(0, 517).trimEnd()}…` : firstParagraph;
+}
+
+function parseAgentResponse(result: string): AgentResponsePart[] {
+  const parts: AgentResponsePart[] = [];
+  const pattern = /```([\w#+.-]*)\s*\n([\s\S]*?)```/g;
+  let cursor = 0;
+  for (const match of result.replace(/\r/g, '').matchAll(pattern)) {
+    const index = match.index ?? 0;
+    const text = cleanAgentText(result.slice(cursor, index));
+    if (text) parts.push({ type: 'text', value: text });
+    parts.push({ type: 'code', language: match[1] || 'code', value: match[2].trimEnd() });
+    cursor = index + match[0].length;
+  }
+  const tail = cleanAgentText(result.slice(cursor).replace(/^```\s*$/, ''));
+  if (tail) parts.push({ type: 'text', value: tail });
+  return parts.length ? parts : [{ type: 'text', value: cleanAgentText(result) }];
+}
+
+function summarizeAgentResult(result: string) {
+  const first = parseAgentResponse(result).find(part => part.type === 'text')?.value
+    || 'Code output available below.';
+  return first.length > 420 ? `${first.slice(0, 417).trimEnd()}…` : first;
 }
 
 function taskProgress(task: Task) {
@@ -86,6 +112,11 @@ export default function ManagerPage() {
     finally { setLoading(false); setRefreshing(false); }
   },[]);
   useEffect(() => { void load(); },[load]);
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(''), 5500);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
 
   async function removeTask(taskId: string, taskTitle: string) {
     if (!window.confirm('Remove task "' + taskTitle + '"? This permanently deletes its workflow, results and audit history.')) return;
@@ -114,7 +145,7 @@ export default function ManagerPage() {
         if (data.blocked) { setNotice(data.message || 'Agent workflow is blocked pending a required integration.'); break; }
         if (data.stage === 'verification') {
           setNotice('AI Manager completed the workflow. Review the final verification and recorded evidence below.');
-          window.alert('AI Manager finished this task. The final verification and recorded evidence are ready to review.');
+          setNotice('AI Manager completed the task. Final verification and evidence are ready to review.');
           break;
         }
       }
@@ -193,7 +224,7 @@ export default function ManagerPage() {
         <div className="manager-form-row"><label>Priority<select value={priority} onChange={e=>setPriority(e.target.value)}><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></label><label>Acceptance criteria <small>(one per line)</small><textarea value={criteria} onChange={e=>setCriteria(e.target.value)} rows={3} placeholder={'Feature works as requested\nTests pass\nNo existing feature regresses'}/></label></div>
         <button disabled={saving}>{saving?<span className="manager-button-loading"><i/>Assigning task…</span>:'Assign to Main AI Manager →'}</button>
       </form>
-      {error&&<p className="manager-error" role="alert">{error}</p>}{notice&&<p className="manager-notice" role="status">{notice}</p>}
+      {error&&<p className="manager-error" role="alert">{error}</p>}
     </section>
     <section className="manager-panel">
       <div className="manager-section-head"><div><h2>API endpoint tests</h2><p>Run authenticated smoke tests against the five Manager endpoints listed below.</p></div><button className="manager-refresh" onClick={()=>void runApiTests()} disabled={apiTesting}>{apiTesting?<span className="manager-button-loading"><i/>Running tests…</span>:'Run all tests'}</button></div>
@@ -215,7 +246,7 @@ export default function ManagerPage() {
       {tasks.length===0?<div className="manager-empty">No tasks yet. Assign your first task above.</div>:<div className="manager-task-list">{tasks.map(task=>{const progress=taskProgress(task);return <article className="manager-task" key={task.id}>
         <button className="manager-task-head" onClick={()=>setExpanded(expanded===task.id?'':task.id)} aria-expanded={expanded===task.id}><span><b>{task.title}</b><small>{new Date(task.created_at).toLocaleString()} · {task.priority} priority</small><small className="manager-task-summary">{progress.done}/{progress.total} stages completed · {progress.active ? `${progress.active.assigned_agent} is working` : progress.blocked ? 'Blocked — attention needed' : 'No active agent reported'}</small></span><span className={'manager-status '+task.status}>{stageLabel[task.current_stage]||task.status.replace('_',' ')}</span></button>
         <div className="manager-task-actions"><button className="manager-delete-task" onClick={()=>void removeTask(task.id,task.title)} disabled={deletingTask===task.id || executingTask===task.id} aria-label={'Remove task '+task.title}>{deletingTask===task.id?'Removing…':'Remove task'}</button></div>
-        {expanded===task.id&&<div className="manager-task-body"><div className="manager-progress-summary"><div><b>Workflow progress</b><strong>{progress.percent}%</strong></div><div className="manager-progress-track"><span style={{width:`${progress.percent}%`}}/></div><small>{progress.done} of {progress.total} workflow stages completed · Current stage: {stageLabel[task.current_stage]||task.current_stage}</small><div className="manager-execute-actions"><button className="manager-run-agent" onClick={()=>void runNextAgent(task.id)} disabled={executingTask===task.id || task.status==='completed'}>{executingTask===task.id?'Running Gemini agent…':'Run next AI agent →'}</button><small>Runs the next AI agent using configured providers with automatic fallback.</small></div>{executingTask===task.id&&<div className="manager-agent-skeleton" aria-live="polite"><div className="manager-skeleton manager-skeleton-agent-line"/><div className="manager-skeleton manager-skeleton-agent-line short"/><div className="manager-skeleton manager-skeleton-agent-card"/><small>Gemini agent is processing this task. Results will appear here when the stage returns.</small></div>}{progress.active&&<p className="manager-active-agent"><span className="manager-live-dot"/>Current agent: <b>{progress.active.assigned_agent}</b></p>}{progress.blocked&&<div className="manager-blocked-note"><b>Blocked at {labels[progress.blocked.role_key]||progress.blocked.title}:</b><p>{progress.blocked.result||'This stage needs attention.'}</p>{progress.blocked.role_key==='implementation'&&(/HTTP 403|denied branch creation|Resource not accessible by personal access token/i.test(progress.blocked.result||'')?<div className="manager-github-help"><b>GitHub permission is missing</b><p>The AI providers are responding. GitHub has denied one of the repository write operations. Check the exact API path in the error above:</p><ol><li>Open GitHub → Settings → Developer settings → Fine-grained tokens.</li><li>Open the token used by <code>AI_MANAGER_GITHUB_TOKEN</code>.</li><li>Give it access to <code>chhunly03/AI_HUB</code>.</li><li>Set <b>Contents: Read and write</b>, <b>Pull requests: Read and write</b>, and <b>Metadata: Read-only</b>.</li><li>Save the token in <code>.env.local</code> (server-side only), then restart Next.js.</li></ol><p>If the error path ends in <code>/pulls</code>, branch creation already succeeded; only pull-request creation was denied. If it ends in <code>/git/refs</code>, branch creation was denied. Check organization SSO and token-approval policies too. Never paste the token into chat or use a <code>NEXT_PUBLIC_</code> variable.</p></div>:/AI_MANAGER_GITHUB_TOKEN|GitHub executor:/.test(progress.blocked.result||'')?<p>Check the server-side GitHub token and repository access. Keep the token in <code>.env.local</code>, never in a <code>NEXT_PUBLIC_</code> variable, then restart Next.js.</p>:<p>The implementation response could not be parsed or was incomplete. Update the application to the latest main commit, restart the server, then click Run next AI agent to retry. No incomplete source was committed.</p>)}</div>}</div><p>{task.description||'No additional description.'}</p><h3 className="manager-workflow-heading">Agent workflow <small>Follow each handoff from top to bottom</small></h3><div className="manager-progress">{task.ai_manager_work_items.map((item,index)=><div className={`manager-work ${item.status}`} key={item.id}><span className="manager-dot"><span>{index+1}</span></span><div><div className="manager-work-title"><b>{labels[item.role_key]||item.title}</b><span className={`manager-work-status ${item.status}`}>{statusLabel[item.status]||item.status}</span></div><small>{item.assigned_agent} · attempt {item.attempt}</small><p>{item.instructions}</p>{item.result&&<div className="manager-agent-response"><p>{summarizeAgentResult(item.result)}</p><details><summary>View full agent response</summary><pre>{item.result}</pre></details></div>}{item.evidence?.length? <small>Evidence: {item.evidence.join(' · ')}</small>:null}</div></div>)}</div>
+        {expanded===task.id&&<div className="manager-task-body"><div className="manager-progress-summary"><div><b>Workflow progress</b><strong>{progress.percent}%</strong></div><div className="manager-progress-track"><span style={{width:`${progress.percent}%`}}/></div><small>{progress.done} of {progress.total} workflow stages completed · Current stage: {stageLabel[task.current_stage]||task.current_stage}</small><div className="manager-execute-actions"><button className="manager-run-agent" onClick={()=>void runNextAgent(task.id)} disabled={executingTask===task.id || task.status==='completed'}>{executingTask===task.id?'Running Gemini agent…':'Run next AI agent →'}</button><small>Runs the next AI agent using configured providers with automatic fallback.</small></div>{executingTask===task.id&&<div className="manager-agent-skeleton" aria-live="polite"><div className="manager-skeleton manager-skeleton-agent-line"/><div className="manager-skeleton manager-skeleton-agent-line short"/><div className="manager-skeleton manager-skeleton-agent-card"/><small>Gemini agent is processing this task. Results will appear here when the stage returns.</small></div>}{progress.active&&<p className="manager-active-agent"><span className="manager-live-dot"/>Current agent: <b>{progress.active.assigned_agent}</b></p>}{progress.blocked&&<div className="manager-blocked-note"><b>Blocked at {labels[progress.blocked.role_key]||progress.blocked.title}:</b><p>{progress.blocked.result||'This stage needs attention.'}</p>{progress.blocked.role_key==='implementation'&&(/HTTP 403|denied branch creation|Resource not accessible by personal access token/i.test(progress.blocked.result||'')?<div className="manager-github-help"><b>GitHub permission is missing</b><p>The AI providers are responding. GitHub has denied one of the repository write operations. Check the exact API path in the error above:</p><ol><li>Open GitHub → Settings → Developer settings → Fine-grained tokens.</li><li>Open the token used by <code>AI_MANAGER_GITHUB_TOKEN</code>.</li><li>Give it access to <code>chhunly03/AI_HUB</code>.</li><li>Set <b>Contents: Read and write</b>, <b>Pull requests: Read and write</b>, and <b>Metadata: Read-only</b>.</li><li>Save the token in <code>.env.local</code> (server-side only), then restart Next.js.</li></ol><p>If the error path ends in <code>/pulls</code>, branch creation already succeeded; only pull-request creation was denied. If it ends in <code>/git/refs</code>, branch creation was denied. Check organization SSO and token-approval policies too. Never paste the token into chat or use a <code>NEXT_PUBLIC_</code> variable.</p></div>:/AI_MANAGER_GITHUB_TOKEN|GitHub executor:/.test(progress.blocked.result||'')?<p>Check the server-side GitHub token and repository access. Keep the token in <code>.env.local</code>, never in a <code>NEXT_PUBLIC_</code> variable, then restart Next.js.</p>:<p>The implementation response could not be parsed or was incomplete. Update the application to the latest main commit, restart the server, then click Run next AI agent to retry. No incomplete source was committed.</p>)}</div>}</div><p>{task.description||'No additional description.'}</p><h3 className="manager-workflow-heading">Agent workflow <small>Follow each handoff from top to bottom</small></h3><div className="manager-progress">{task.ai_manager_work_items.map((item,index)=><div className={`manager-work ${item.status}`} key={item.id}><span className="manager-dot"><span>{index+1}</span></span><div><div className="manager-work-title"><b>{labels[item.role_key]||item.title}</b><span className={`manager-work-status ${item.status}`}>{statusLabel[item.status]||item.status}</span></div><small>{item.assigned_agent} · attempt {item.attempt}</small><p>{item.instructions}</p>{item.result&&<div className="manager-agent-response"><p>{summarizeAgentResult(item.result)}</p><details><summary>View formatted response and code</summary><div className="manager-agent-formatted">{parseAgentResponse(item.result).map((part,partIndex)=>part.type==='code'?<div className="manager-code-block" key={partIndex}><div className="manager-code-head"><span>{part.language}</span><button type="button" onClick={()=>void navigator.clipboard?.writeText(part.value)}>Copy code</button></div><pre><code>{part.value}</code></pre></div>:<p className="manager-agent-text" key={partIndex}>{part.value}</p>)}</div></details></div>}{item.evidence?.length? <small>Evidence: {item.evidence.join(' · ')}</small>:null}</div></div>)}</div>
         <section className="manager-deliverables"><div className="manager-deliverables-head"><div><h3>Implementation results</h3><p>Files, code/report output, test evidence and GitHub references submitted by the agents.</p></div><span>{evidenceGroups(task.ai_manager_work_items).files.length} file references</span></div>
           {task.final_report&&<div className="manager-final-report"><b>Main Manager final report</b><pre>{task.final_report}</pre></div>}
           {task.acceptance_criteria?.length?<div className="manager-criteria"><b>Acceptance criteria</b>{task.acceptance_criteria.map((criterion,index)=><p key={index}><span>•</span>{criterion}</p>)}</div>:null}
@@ -230,5 +261,6 @@ export default function ManagerPage() {
       </article>;})}</div>}
     </section>
     <section className="manager-note"><b>Execution and safety</b><p>This command center records task ownership, role assignments, progress, evidence and review history. It does not pretend that an LLM worker, Playwright run, Postman collection or code change has executed merely because a work item exists. Agent execution and test-runner integrations must be connected before tasks can be autonomously carried through to completion. Production deployment and financial actions always require separate owner approval.</p></section>
+    {notice&&<div className="manager-toast" role="status" aria-live="polite"><span className="manager-toast-icon">✓</span><span>{notice}</span><button type="button" onClick={()=>setNotice('')} aria-label="Dismiss notification">×</button></div>}
   </main>;
 }
