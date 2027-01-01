@@ -153,15 +153,11 @@ export async function generateWithFallback(input: string, instructions: string, 
   throw new AIProvidersUnavailableError(`All configured AI providers are unavailable. No analysis was generated. Last provider error: ${lastMessage.slice(0, 220)}`);
 }
 
-export type AITask = 'trading_analysis' | 'code_generation' | 'structured_reasoning' | 'document_text' | 'image_understanding' | 'video_understanding' | 'audio_understanding' | 'google_grounded_research';
+export type AITask = 'trading_analysis' | 'code_generation' | 'structured_reasoning' | 'document_text';
 export type TradingAIResult = { primary: ProviderResult; reviewer: ProviderResult | null; reviewStatus: 'agreed' | 'disagreed' | 'unavailable' | 'disabled' };
 
 export function preferredProviderForTask(task: AITask): ProviderName {
   switch (task) {
-    case 'image_understanding':
-    case 'video_understanding':
-    case 'audio_understanding':
-    case 'google_grounded_research':
     case 'document_text':
       return 'gemini';
     case 'trading_analysis':
