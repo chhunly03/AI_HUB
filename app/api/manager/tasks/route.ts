@@ -94,7 +94,14 @@ const PIPELINE = [
     title: 'Main Manager — final independent verification',
     assigned_agent: 'Main AI Manager',
     instructions:
-      'Verify acceptance criteria and evidence, confirm required tests pass, and write the final user-facing report. Report unresolved blockers honestly.',
+      'Verify acceptance criteria and evidence, confirm required tests pass, and report unresolved blockers honestly. Do not write the final summary yet.',
+  },
+  {
+    role_key: 'ai_summary',
+    title: 'AI Summary — final owner report',
+    assigned_agent: 'AI Summary Analyst',
+    instructions:
+      'Summarize the complete workflow using recorded agent results, statuses and evidence. Clearly separate completed work, verified tests, unverified claims, blockers and next actions.',
   },
 ] as const;
 
