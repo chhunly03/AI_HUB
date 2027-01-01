@@ -8,7 +8,8 @@ const workItems = [
   ['testing','Testing Staff — verify frontend and backend','QA Engineer (Playwright + Postman)','passed'],
   ['review','Review Staff — independent quality review','Independent Code Reviewer','passed'],
   ['feedback_fix','Feedback and Fix Staff — defect correction loop','Defect Triage and Fix Engineer','skipped'],
-  ['verification','Main Manager — final independent verification','Main AI Manager','queued']
+  ['verification','Main Manager — final independent verification','Main AI Manager','queued'],
+  ['ai_summary','AI Summary — final owner report','AI Summary Analyst','queued']
 ].map(([role_key,title,assigned_agent,status],index)=>({
   id: 'work-'+index, role_key, title, assigned_agent, status,
   instructions: 'Complete the assigned stage and attach evidence.', attempt: 1
@@ -53,6 +54,7 @@ test('Manager Command Center assigns and displays the specialist workflow', asyn
   await expect(page.getByText('Independent Review')).toBeVisible();
   await expect(page.getByText('Feedback & Fix')).toBeVisible();
   await expect(page.getByText('Final Verification')).toBeVisible();
+  await expect(page.getByText('AI Summary')).toBeVisible();
 });
 
 test('API smoke test endpoint responds correctly with status ok', async ({ request }) => {
