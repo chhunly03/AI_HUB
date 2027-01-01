@@ -201,7 +201,7 @@ export async function generateTradingAnalysis(input: string, instructions: strin
   if (process.env.AI_DUAL_REVIEW_ENABLED !== 'true') {
     return { primary, reviewer: null, reviewStatus: 'disabled' };
   }
-  const reviewerAvailable = configured.includes('gemini') && configured.includes('openai');
+  const reviewerAvailable = primary.provider === 'openai' && configured.includes('gemini');
   if (!reviewerAvailable) return { primary, reviewer: null, reviewStatus: 'unavailable' };
 
   const reviewInput = `Independently review the following trading analysis using ONLY the market evidence supplied in the original request. Do not assume the first model is correct. Recompute the directional conclusion from the supplied completed OHLCV candles and indicators. Never invent market facts. Return ONLY JSON: {"bias":"long|short|wait","agrees":true|false,"issues":["..."],"reason":"..."}.
