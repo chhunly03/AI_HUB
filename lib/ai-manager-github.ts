@@ -65,11 +65,11 @@ export async function executeImplementation(task: {
   await github<{ full_name: string }>(`/repos/${OWNER}/${REPO}`);
   const ref = await github<{ object: { sha: string } }>(`/repos/${OWNER}/${REPO}/git/ref/heads/${encodeURIComponent(branchBase)}`);
   const parent = await github<{ sha: string; tree: { sha: string } }>(`/repos/${OWNER}/${REPO}/git/commits/${ref.object.sha}`);
-  const tree = await github<{ tree: Array<{ path: string; type: string }>; truncated?: boolean }>(`/repos/${OWNER}/${REPO}/git/trees/${parent.tree.sha}?recursive=1`);
-  const availablePaths = tree.tree.filter(entry => entry.type === 'blob' && allowedPath(entry.path)).map(entry => entry.path);
+  const repositoryTree = await github<{ tree: Array<{ path: string; type: string }>; truncated?: boolean }>(`/repos/${OWNER}/${REPO}/git/trees/${parent.tree.sha}?recursive=1`);
+  const availablePaths = repositoryTree.tree.filter(entry => entry.type === 'blob' && allowedPath(entry.path)).map(entry => entry.path);
   if (!availablePaths.length) throw new Error('GitHub executor: no supported source files were found in the selected repository branch.');
   const pathPlan = await generateForTask('code_generation',
-    `${request}\\n\\nEXISTING SOURCE FILE PATHS (choose only exact paths from this list):\\n${availablePaths.slice(0, 500).join('\\n')}`,
+    `${request}\n\nEXISTING SOURCE FILE PATHS (choose only exact paths from this list):\n${availablePaths.slice(0, 500).join('\n')}`,
     'You are a senior engineer. Return ONLY JSON: {"paths":["relative/path.ext"]}. Select 1-8 exact existing paths from the supplied list that must be inspected and changed for this task. Do not invent paths. Do not include generated files, secrets, lockfiles, .env files, or files outside the supplied list.', 1200);
   const planned = parseJson<{ paths: string[] }>(pathPlan.text);
   const available = new Set(availablePaths);
