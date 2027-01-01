@@ -28,7 +28,8 @@ async function github<T>(path: string, init: RequestInit = {}): Promise<T> {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = (data as { message?: string })?.message || `GitHub API request failed (${response.status}).`;
-    throw new Error(`GitHub executor: ${message}`);
+    const method = init.method || 'GET';
+    throw new Error(`GitHub executor: ${message} (HTTP ${response.status}; ${method} ${path}). Check repository name, base branch, token access, and requested file path.`);
   }
   return data as T;
 }
@@ -60,11 +61,20 @@ export async function executeImplementation(task: {
     context ? `Prior agent outputs:\n${context}` : ''
   ].filter(Boolean).join('\n\n');
 
-  const pathPlan = await generateForTask('code_generation', request,
-    'You are a senior engineer. Return ONLY JSON: {"paths":["relative/path.ext"]}. Select 1-8 existing source or test files that must be inspected and changed for this task. Do not include generated files, secrets, lockfiles, .env files, or files outside app/, components/, lib/, ai-service/app/, ai-service/tests/, tests/, scripts/.', 1200);
+  // Validate repository and branch access first, then give the model only real tracked paths.
+  await github<{ full_name: string }>(`/repos/${OWNER}/${REPO}`);
+  const ref = await github<{ object: { sha: string } }>(`/repos/${OWNER}/${REPO}/git/ref/heads/${encodeURIComponent(branchBase)}`);
+  const parent = await github<{ sha: string; tree: { sha: string } }>(`/repos/${OWNER}/${REPO}/git/commits/${ref.object.sha}`);
+  const tree = await github<{ tree: Array<{ path: string; type: string }>; truncated?: boolean }>(`/repos/${OWNER}/${REPO}/git/trees/${parent.tree.sha}?recursive=1`);
+  const availablePaths = tree.tree.filter(entry => entry.type === 'blob' && allowedPath(entry.path)).map(entry => entry.path);
+  if (!availablePaths.length) throw new Error('GitHub executor: no supported source files were found in the selected repository branch.');
+  const pathPlan = await generateForTask('code_generation',
+    `${request}\\n\\nEXISTING SOURCE FILE PATHS (choose only exact paths from this list):\\n${availablePaths.slice(0, 500).join('\\n')}`,
+    'You are a senior engineer. Return ONLY JSON: {"paths":["relative/path.ext"]}. Select 1-8 exact existing paths from the supplied list that must be inspected and changed for this task. Do not invent paths. Do not include generated files, secrets, lockfiles, .env files, or files outside the supplied list.', 1200);
   const planned = parseJson<{ paths: string[] }>(pathPlan.text);
-  const paths = [...new Set((planned.paths || []).filter(allowedPath))].slice(0, 8);
-  if (!paths.length) throw new Error('Implementation agent did not identify any allowed repository source files to inspect.');
+  const available = new Set(availablePaths);
+  const paths = [...new Set((planned.paths || []).filter(path => allowedPath(path) && available.has(path)))].slice(0, 8);
+  if (!paths.length) throw new Error('Implementation agent did not select any exact existing source paths from the repository tree. No repository files were written.');
 
   const sourceFiles = await Promise.all(paths.map(async path => {
     const file = await github<{ content?: string; encoding?: string; type?: string }>(`/repos/${OWNER}/${REPO}/contents/${encodeURIComponent(path).replace(/%2F/g, '/') }?ref=${encodeURIComponent(branchBase)}`);
@@ -82,8 +92,6 @@ export async function executeImplementation(task: {
   if (!changes.length) throw new Error(parsed.reason || 'Implementation agent returned no valid file changes. No repository files were written.');
   if (changes.length > 8 || changes.some(change => change.content.length > 100000)) throw new Error('Generated changes exceed the safe execution limits.');
 
-  const ref = await github<{ object: { sha: string } }>(`/repos/${OWNER}/${REPO}/git/ref/heads/${encodeURIComponent(branchBase)}`);
-  const parent = await github<{ sha: string; tree: { sha: string } }>(`/repos/${OWNER}/${REPO}/git/commits/${ref.object.sha}`);
   const branch = `ai-manager/${Date.now()}-${task.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`;
   await github(`/repos/${OWNER}/${REPO}/git/refs`, {
     method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: parent.sha })
