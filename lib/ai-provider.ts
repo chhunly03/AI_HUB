@@ -27,9 +27,12 @@ const modelList = (provider: ProviderName): string[] => {
   if (provider === 'openai') return [(process.env.OPENAI_MODEL || 'gpt-4.1-mini').trim()];
   return [(process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5').trim()];
 };
-const retryable = (status: number, message: string) =>
-  status === 429 || status === 503 || status === 500 || status === 502 || status === 504 ||
-  /overload|high demand|temporarily unavailable|resource exhausted|capacity|rate.?limit/i.test(message);
+const retryable = (status: number, message: string) => {
+  // Billing/quota exhaustion is not transient; retrying it wastes time before fallback.
+  if (/no credits remaining|insufficient quota|quota exceeded|billing (?:hard )?limit|payment required|add credits|credit balance/i.test(message)) return false;
+  return status === 429 || status === 503 || status === 500 || status === 502 || status === 504 ||
+    /overload|high demand|temporarily unavailable|resource exhausted|capacity|rate.?limit/i.test(message);
+};
 const extractText = (provider: ProviderName, data: any): string => {
   if (provider === 'gemini') {
     if (typeof data?.output_text === 'string') return data.output_text.trim();
