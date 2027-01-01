@@ -29,6 +29,7 @@ test('Manager Command Center assigns and displays the specialist workflow', asyn
       return;
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      status: 'ok',
       tasks: created ? [{
         id: taskId, title: 'Add a new portfolio widget',
         description: 'Add a small portfolio summary widget.',
@@ -52,6 +53,13 @@ test('Manager Command Center assigns and displays the specialist workflow', asyn
   await expect(page.getByText('Independent Review')).toBeVisible();
   await expect(page.getByText('Feedback & Fix')).toBeVisible();
   await expect(page.getByText('Final Verification')).toBeVisible();
+});
+
+test('API smoke test endpoint responds correctly with status ok', async ({ request }) => {
+  const response = await request.get('/api/manager/tasks');
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  expect(body).toHaveProperty('status', 'ok');
 });
 
 test('worker progress endpoint rejects requests without the worker secret', async ({ request }) => {

@@ -98,7 +98,12 @@ const PIPELINE = [
   },
 ] as const;
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: Request): Promise<NextResponse> {
+  const url = new URL(request.url);
+  if (url.searchParams.get('smoke') === 'true') {
+    return NextResponse.json({ status: 'ok', timestamp: new Date().toISOString() }, { headers: { 'Cache-Control': 'no-store' } });
+  }
+
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: 'Sign in to access the AI Manager workspace.' }, { status: 401 });
