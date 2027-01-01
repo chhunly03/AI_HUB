@@ -42,6 +42,14 @@ The `/trading` workspace provides a ChatGPT-style multi-turn conversation. It su
 
 The analyst is educational only. It does not connect to brokers, execute trades or guarantee returns. The `/trading/accuracy` dashboard records distinct AI Analyst decisions and evaluates matured 15m, 1h, 4h and 24h outcomes against subsequent chart candles. See [AI Analyst intelligence documentation](docs/ai-analyst-intelligence.md) for evaluation rules and limitations.
 
+### Dual-provider GPT and Gemini routing
+
+AI text requests can use task-based routing rather than relying only on a fixed provider order. Trading analysis and code/reasoning tasks prefer OpenAI; image, video, audio, document-text and Google-grounded tasks prefer Gemini. If the preferred provider is unavailable, the configured provider fallback order is used.
+
+For trading analysis, GPT is the primary analyst when its key is configured. When both GPT and Gemini are configured and `AI_DUAL_REVIEW_ENABLED=true`, Gemini independently reviews the same verified market evidence. A directional disagreement forces the displayed setup to WAIT; a missing review never fabricates a second opinion and does not block the primary answer. Provider identity and review status are returned as response metadata. This is a disagreement check, not a guarantee of correctness.
+
+The existing `OPENAI_API_KEY`, `OPENAI_MODEL`, `GEMINI_API_KEY` and `GEMINI_MODEL` variables are reused; no duplicate keys are needed. Optional routing setting: `AI_DUAL_REVIEW_ENABLED=true`. Keep both API keys server-side and never commit real secrets. Each provider bills API usage separately.
+
 ## Future Trade Zones (Module 21)
 
 A first implementation slice is available at `/future-trade-zones`. It uses a separate FastAPI analysis engine (`ai-service/`), the existing public candle adapter, and the `supabase/future_trade_zones.sql` migration. Set `FUTURE_ZONES_AI_URL` to the private FastAPI service URL. See [Module 21 documentation](docs/future-trade-zones.md) for setup, current coverage and remaining integration work. This is analysis-only; it does not execute trades.
