@@ -11,7 +11,8 @@ The Manager workspace is available at `/manager` for signed-in users.
 5. QA Staff verifies frontend workflows with Playwright and backend APIs with Postman.
 6. Independent Review checks requirements, security, regressions and evidence.
 7. Feedback & Fix Staff addresses findings and requests another test/review cycle.
-8. Main AI Manager performs final verification and reports the result to the owner.
+8. Main AI Manager performs final verification against acceptance criteria and recorded evidence.
+9. AI Summary Analyst reads all stage results and evidence, then writes the owner-facing final report to `final_report`.
 
 ## Persistence setup
 
@@ -44,7 +45,7 @@ If the token is missing or lacks permissions, the Implementation work item remai
 
 ## Gemini stage execution (initial adapter)
 
-The task detail panel includes **Run next AI agent**. It calls the authenticated server route `POST /api/manager/tasks/{taskId}/execute`, which runs queued planning stages sequentially with the server-side `GEMINI_API_KEY` and stores each output in the corresponding work item's `result` field. The Main Manager and Sub-Manager produce plans; the Implementation Engineer produces a code/change proposal.
+The task detail panel includes **Run next AI agent** and runs eight persisted stages, ending with the AI Summary Analyst. The summary is generated only after final verification and is stored in the task's `final_report` field. It calls the authenticated server route `POST /api/manager/tasks/{taskId}/execute`, which runs queued planning stages sequentially with the server-side `GEMINI_API_KEY` and stores each output in the corresponding work item's `result` field. The Main Manager and Sub-Manager produce plans; the Implementation Engineer produces a code/change proposal.
 
 This is an initial, request-driven execution adapter, not a continuously running background daemon. Keep the Manager page open while the action runs. The implementation stage intentionally stops the task as **blocked** after producing its proposal: the current app does not yet have a safe GitHub repository-write adapter to apply generated code to files. It must not claim files were changed. QA execution, independent review of actual diffs, automatic fix/retest, and final verification require repository access and a real test runner integration. The UI reports this boundary instead of fabricating completion.
 
