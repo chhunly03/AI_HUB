@@ -16,9 +16,9 @@ concurrency:
 
 jobs:
   verify:
-    name: TypeScript and production build
+    name: TypeScript, unit tests and production build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -38,7 +38,7 @@ jobs:
   ai-service-tests:
     name: Python AI-service tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -46,14 +46,24 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ai-service/requirements.txt
       - name: Install AI service dependencies
-        run: pip install -r requirements.txt
+        run: python -m pip install -r requirements.txt
         working-directory: ai-service
       - name: Compile Python source
         run: python -m compileall -q app tests
         working-directory: ai-service
-      - name: Run AI service tests
-        run: pytest -q
+      - name: Run Python tests with machine-readable report
+        run: pytest -q --junitxml=pytest-results.xml
         working-directory: ai-service
         env:
           PYTHONPATH: .
+      - name: Upload Python test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-service-pytest-report
+          path: ai-service/pytest-results.xml
+          if-no-files-found: ignore
+          retention-days: 14
