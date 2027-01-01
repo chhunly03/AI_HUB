@@ -1,0 +1,118 @@
+import { generateForTask } from '@/lib/ai-provider';
+
+const OWNER = (process.env.AI_MANAGER_GITHUB_REPOSITORY || 'chhunly03/AI_HUB').split('/')[0];
+const REPO = (process.env.AI_MANAGER_GITHUB_REPOSITORY || 'chhunly03/AI_HUB').split('/')[1];
+const API = 'https://api.github.com';
+
+type Change = { path: string; content: string; reason?: string };
+
+function token() {
+  const value = process.env.AI_MANAGER_GITHUB_TOKEN?.trim();
+  if (!value) throw new Error('AI_MANAGER_GITHUB_TOKEN is not configured on the Next.js server. Add it to .env.local and restart the server.');
+  if (!OWNER || !REPO) throw new Error('AI_MANAGER_GITHUB_REPOSITORY must use owner/repository format.');
+  return value;
+}
+
+async function github<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(API + path, {
+    ...init,
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${token()}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/json',
+      ...(init.headers || {})
+    },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(25000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = (data as { message?: string })?.message || `GitHub API request failed (${response.status}).`;
+    throw new Error(`GitHub executor: ${message}`);
+  }
+  return data as T;
+}
+
+function parseJson<T>(text: string): T {
+  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('Implementation agent did not return the required JSON change format.');
+  return JSON.parse(cleaned.slice(start, end + 1)) as T;
+}
+
+function allowedPath(path: string) {
+  if (!path || path.startsWith('/') || path.includes('..') || path.includes('\\') || path.includes('\0')) return false;
+  return /^(app|components|lib|ai-service\/app|ai-service\/tests|tests|scripts)\/[A-Za-z0-9_./@-]+\.(ts|tsx|js|jsx|py|mjs|css|json)$/.test(path);
+}
+
+export async function executeImplementation(task: {
+  title: string; description: string | null; acceptance_criteria: string[] | null;
+}, prior: Array<{ role_key: string; result: string | null }>) {
+  const repo = process.env.AI_MANAGER_GITHUB_REPOSITORY || 'chhunly03/AI_HUB';
+  const branchBase = (process.env.AI_MANAGER_GITHUB_BRANCH || 'main').trim();
+  const context = prior.map(item => `## ${item.role_key}\n${item.result || 'No result'}`).join('\n\n');
+  const request = [
+    `Repository: ${repo}`,
+    `Task: ${task.title}`,
+    `Description: ${task.description || '(not provided)'}`,
+    `Acceptance criteria: ${task.acceptance_criteria?.join('; ') || '(not specified)'}`,
+    context ? `Prior agent outputs:\n${context}` : ''
+  ].filter(Boolean).join('\n\n');
+
+  const pathPlan = await generateForTask('code_generation', request,
+    'You are a senior engineer. Return ONLY JSON: {"paths":["relative/path.ext"]}. Select 1-8 existing source or test files that must be inspected and changed for this task. Do not include generated files, secrets, lockfiles, .env files, or files outside app/, components/, lib/, ai-service/app/, ai-service/tests/, tests/, scripts/.', 1200);
+  const planned = parseJson<{ paths: string[] }>(pathPlan.text);
+  const paths = [...new Set((planned.paths || []).filter(allowedPath))].slice(0, 8);
+  if (!paths.length) throw new Error('Implementation agent did not identify any allowed repository source files to inspect.');
+
+  const sourceFiles = await Promise.all(paths.map(async path => {
+    const file = await github<{ content?: string; encoding?: string; type?: string }>(`/repos/${OWNER}/${REPO}/contents/${encodeURIComponent(path).replace(/%2F/g, '/') }?ref=${encodeURIComponent(branchBase)}`);
+    if (file.type !== 'file' || file.encoding !== 'base64' || !file.content) throw new Error(`Could not read source file: ${path}`);
+    return { path, content: Buffer.from(file.content.replace(/\n/g, ''), 'base64').toString('utf8') };
+  }));
+
+  const implementation = await generateForTask('code_generation',
+    `${request}\n\nCURRENT SOURCE FILES (authoritative; preserve unrelated behavior):\n${sourceFiles.map(file => `--- FILE: ${file.path} ---\n${file.content}`).join('\n\n')}`,
+    'Implement the requested task against the supplied current source. Return ONLY JSON with shape {"changes":[{"path":"same relative path","content":"COMPLETE replacement file content","reason":"brief"}]}. Change only supplied files. Include complete file contents, not diffs or snippets. Preserve existing behavior and imports unless the task requires a change. Never invent test results. If the requested change cannot safely be implemented from supplied files, return {"changes":[]} and explain in a separate "reason" field.',
+    7000
+  );
+  const parsed = parseJson<{ changes: Change[]; reason?: string }>(implementation.text);
+  const changes = (parsed.changes || []).filter(change => allowedPath(change.path) && typeof change.content === 'string' && sourceFiles.some(file => file.path === change.path));
+  if (!changes.length) throw new Error(parsed.reason || 'Implementation agent returned no valid file changes. No repository files were written.');
+  if (changes.length > 8 || changes.some(change => change.content.length > 100000)) throw new Error('Generated changes exceed the safe execution limits.');
+
+  const ref = await github<{ object: { sha: string } }>(`/repos/${OWNER}/${REPO}/git/ref/heads/${encodeURIComponent(branchBase)}`);
+  const parent = await github<{ sha: string; tree: { sha: string } }>(`/repos/${OWNER}/${REPO}/git/commits/${ref.object.sha}`);
+  const branch = `ai-manager/${Date.now()}-${task.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`;
+  await github(`/repos/${OWNER}/${REPO}/git/refs`, {
+    method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: parent.sha })
+  });
+
+  const blobs = await Promise.all(changes.map(async change => {
+    const blob = await github<{ sha: string }>(`/repos/${OWNER}/${REPO}/git/blobs`, {
+      method: 'POST', body: JSON.stringify({ content: change.content, encoding: 'utf-8' })
+    });
+    return { path: change.path, mode: '100644', type: 'blob', sha: blob.sha };
+  }));
+  const tree = await github<{ sha: string }>(`/repos/${OWNER}/${REPO}/git/trees`, {
+    method: 'POST', body: JSON.stringify({ base_tree: parent.tree.sha, tree: blobs })
+  });
+  const commit = await github<{ sha: string }>(`/repos/${OWNER}/${REPO}/git/commits`, {
+    method: 'POST', body: JSON.stringify({ message: `ai-manager: ${task.title.slice(0, 60)}`, tree: tree.sha, parents: [parent.sha] })
+  });
+  await github(`/repos/${OWNER}/${REPO}/git/refs/heads/${encodeURIComponent(branch)}`, {
+    method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false })
+  });
+  const pull = await github<{ html_url: string; number: number }>(`/repos/${OWNER}/${REPO}/pulls`, {
+    method: 'POST',
+    body: JSON.stringify({
+      title: `AI Manager: ${task.title.slice(0, 180)}`,
+      head: branch,
+      base: branchBase,
+      body: `## AI Manager implementation\n\n${task.description || ''}\n\n### Changed files\n${changes.map(change => `- \`${change.path}\`: ${change.reason || 'Updated by AI Manager'}`).join('\n')}\n\n### Validation\nAutomated repository CI must pass before these changes are merged. This PR has not been merged automatically.\n`
+    })
+  });
+  return { branch, commitSha: commit.sha, pullRequestUrl: pull.html_url, pullRequestNumber: pull.number, files: changes.map(change => change.path) };
+}
