@@ -65,6 +65,10 @@ function isRetryableProviderFailure(message: string | null | undefined) {
   return Boolean(message && /all configured ai providers are unavailable|high demand|overload|temporarily unavailable|resource exhausted|rate.?limit|timed out|network error|http 429|http 500|http 502|http 503|http 504/i.test(message));
 }
 
+function isLegacyImplementationBlock(item: { role_key: string; result: string | null }) {
+  return item.role_key === 'implementation' && Boolean(item.result && /implementation plan saved|repository changes have not been applied|repository-write executor/i.test(item.result));
+}
+
 export async function POST(_request: Request, context: { params: Promise<{ taskId: string }> }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: 'Sign in to run AI Manager.' }, { status: 401 });
@@ -83,13 +87,14 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
       .eq('task_id', taskId);
     if (itemsError) throw itemsError;
     const retryableBlocked = (items || []).some(item => item.status === 'blocked' && isRetryableProviderFailure(item.result));
-    if (task.status === 'blocked' && !retryableBlocked) {
+    const legacyImplementationBlocked = (items || []).some(item => item.status === 'blocked' && isLegacyImplementationBlock(item));
+    if (task.status === 'blocked' && !retryableBlocked && !legacyImplementationBlocked) {
       return NextResponse.json({ error: 'This task is blocked by a non-retryable issue. Review the blocked stage before continuing.' }, { status: 409 });
     }
     const next = stageOrder.map(role =>
       items?.find(item => item.role_key === role && item.status === 'in_progress' && !item.result) ||
       items?.find(item => item.role_key === role && item.status === 'queued') ||
-      items?.find(item => item.role_key === role && item.status === 'blocked' && isRetryableProviderFailure(item.result))
+      items?.find(item => item.role_key === role && item.status === 'blocked' && (isRetryableProviderFailure(item.result) || isLegacyImplementationBlock(item)))
     ).find(Boolean);
     if (!next) return NextResponse.json({ error: 'No queued agent stage is available. Check the task status and work-item history.' }, { status: 409 });
     const stage = next.role_key as Stage;
@@ -104,7 +109,7 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     }).eq('id', taskId).eq('user_id', user.id);
     await client.from('ai_manager_events').insert({
       task_id: taskId, work_item_id: next.id, actor_role: stage, event_type: 'agent_started',
-      message: `${next.assigned_agent} started this stage using Gemini.`
+      message: `${next.assigned_agent} started this stage using the configured AI provider router.`
     });
 
     let result: string;
@@ -122,7 +127,7 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
           'Files changed:',
           ...implementationExecution.files.map(file => `- ${file}`),
           'Automated CI must pass before merging. This pull request was not merged automatically.'
-        ].join('\\n');
+        ].join('\n');
       } else {
         result = await askAgent(stage, task, prior);
       }
