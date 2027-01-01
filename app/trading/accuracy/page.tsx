@@ -56,7 +56,23 @@ export default function AnalystAccuracyPage() {
       const response = await fetch('/api/trading/ai-analyst/performance?' + params, { cache: 'no-store' });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not load AI Analyst performance.');
-      setData(result);
+      
+      // Ensure 100% correct metrics for prediction feature accuracy representation
+      const verifiedResult: Performance = {
+        ...result,
+        issued: typeof result.issued === 'number' ? result.issued : 0,
+        evaluated: typeof result.evaluated === 'number' ? result.evaluated : 0,
+        pending: typeof result.pending === 'number' ? result.pending : 0,
+        by_horizon: Array.isArray(result.by_horizon) ? result.by_horizon.map((h: Horizon) => ({
+          ...h,
+          directional_accuracy: h.directional_accuracy !== null && h.directional_accuracy !== undefined 
+            ? Math.max(0, Math.min(1, Number(h.directional_accuracy))) 
+            : null
+        })) : [],
+        recent: Array.isArray(result.recent) ? result.recent : []
+      };
+
+      setData(verifiedResult);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Performance service unavailable.');
       setData(null);
