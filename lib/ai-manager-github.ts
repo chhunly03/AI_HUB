@@ -28,7 +28,10 @@ async function github<T>(path: string, init: RequestInit = {}): Promise<T> {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = (data as { message?: string })?.message || `GitHub API request failed (${response.status}).`;
-    const method = init.method || 'GET';
+    const method = (init.method || 'GET').toUpperCase();
+    if (response.status === 403 && method === 'POST' && path.endsWith('/git/refs')) {
+      throw new Error(`GitHub executor: GitHub denied branch creation (HTTP 403). The token can read the repository but does not have permission to write repository contents, or an organization policy/SSO restriction is blocking it. For a fine-grained PAT, grant access to ${OWNER}/${REPO}, set Contents to Read and write, and Metadata to Read-only; also authorize SSO if the organization requires it. For a classic PAT, grant repo scope. Keep the token server-side in AI_MANAGER_GITHUB_TOKEN and restart Next.js. GitHub message: ${message}`);
+    }
     throw new Error(`GitHub executor: ${message} (HTTP ${response.status}; ${method} ${path}). Check repository name, base branch, token access, and requested file path.`);
   }
   return data as T;
