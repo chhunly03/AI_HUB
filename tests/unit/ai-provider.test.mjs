@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateWithFallback, AIProvidersUnavailableError, checkAIProviderHealth } from '../../lib/ai-provider.ts';
+import { generateWithFallback, generateForTask, generateTradingAnalysis, preferredProviderForTask, AIProvidersUnavailableError, checkAIProviderHealth } from '../../lib/ai-provider.ts';
 
 const envKeys = [
   'AI_PROVIDER_ORDER','AI_PROVIDER_TIMEOUT_MS','AI_PROVIDER_MAX_RETRIES','AI_PROVIDER_BACKOFF_BASE_MS',
   'GEMINI_API_KEY','GEMINI_MODEL','GEMINI_FALLBACK_MODELS','OPENAI_API_KEY','OPENAI_MODEL',
-  'ANTHROPIC_API_KEY','ANTHROPIC_MODEL','AI_COST_GEMINI_INPUT_PER_1M','AI_COST_GEMINI_OUTPUT_PER_1M'
+  'ANTHROPIC_API_KEY','ANTHROPIC_MODEL','AI_DUAL_REVIEW_ENABLED','AI_COST_GEMINI_INPUT_PER_1M','AI_COST_GEMINI_OUTPUT_PER_1M'
 ];
 let savedEnv = {};
 let originalFetch;
@@ -105,6 +105,38 @@ describe('AI provider fallback', () => {
       generateWithFallback('market prompt', 'trading rules'),
       error => error instanceof AIProvidersUnavailableError && /No analysis was generated/.test(error.message)
     );
+  });
+
+
+  it('routes coding and trading reasoning to GPT before Gemini when both are configured', async () => {
+    process.env.OPENAI_API_KEY = 'test-openai-key';
+    assert.equal(preferredProviderForTask('code_generation'), 'openai');
+    assert.equal(preferredProviderForTask('trading_analysis'), 'openai');
+    assert.equal(preferredProviderForTask('image_understanding'), 'gemini');
+    const calls = [];
+    globalThis.fetch = async url => {
+      calls.push(String(url));
+      if (String(url).includes('api.openai.com')) return jsonResponse({ output_text: 'GPT result', usage: {} });
+      return geminiResponse('Gemini result');
+    };
+    const result = await generateForTask('code_generation', 'prompt', 'system');
+    assert.equal(result.provider, 'openai');
+    assert.ok(calls[0].includes('api.openai.com'));
+  });
+
+  it('runs an independent Gemini trading review and flags directional disagreement', async () => {
+    process.env.OPENAI_API_KEY = 'test-openai-key';
+    process.env.AI_DUAL_REVIEW_ENABLED = 'true';
+    globalThis.fetch = async url => {
+      if (String(url).includes('api.openai.com')) {
+        return jsonResponse({ output_text: JSON.stringify({ answer: 'GPT analysis', setup: { bias: 'long' } }), usage: {} });
+      }
+      return jsonResponse({ output_text: JSON.stringify({ bias: 'short', agrees: false, issues: ['Opposing evidence'], reason: 'Independent review' }), usage: {} });
+    };
+    const result = await generateTradingAnalysis('verified candle data', 'trading analyst', 500);
+    assert.equal(result.primary.provider, 'openai');
+    assert.equal(result.reviewer.provider, 'gemini');
+    assert.equal(result.reviewStatus, 'disagreed');
   });
 
   it('reports live provider health without returning credentials', async () => {
