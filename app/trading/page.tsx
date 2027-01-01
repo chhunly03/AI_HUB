@@ -1,4 +1,3 @@
-```tsx
 'use client';
 
 import Link from 'next/link';
@@ -12,12 +11,13 @@ type FlowSignal = 'bullish' | 'bearish' | 'neutral' | 'caution';
 type FlowStep = { stage: string; title: string; detail: string; signal: FlowSignal };
 type MarketQuote = { symbol: string; name?: string; price: number; currency: string; changePercent?: number; high?: number; low?: number; volume?: number; asOf?: string; source: string };
 type TradeSetup = { market: Market; symbol: string; timeframe: string; bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
-type Message = { id: string; role: Role; content: string; createdAt: string; flow?: FlowStep[]; quote?: MarketQuote | null; setup?: TradeSetup; chartData?: { timestamps: string[]; values: number[] } };
+type Message = { id: string; role: Role; content: string; createdAt: string; flow?: FlowStep[]; quote?: MarketQuote | null; setup?: TradeSetup };
 type Conversation = { id: string; title: string; messages: Message[]; updatedAt: string };
 type ForecastItem = { horizon: string; status: string; bias?: 'bullish' | 'bearish' | 'neutral'; predicted_mid?: number; lower?: number; upper?: number; validation_samples?: number; directional_hit_rate?: number | null; message?: string };
 type ForecastPathPoint = { step: number; time: number; predicted_mid: number; lower: number; upper: number; validation_samples: number };
 type ForecastResult = { status?: string; candle_source?: string; candle_count?: number; forecast_path?: ForecastPathPoint[]; path_note?: string; forecasts?: ForecastItem[]; forecast_accuracy_note?: string; message?: string; error?: string };
 type ForecastPerformance = { symbol: string; timeframe: string; issued: number; evaluated: number; by_horizon: { horizon: string; evaluated: number; mae_fraction: number | null; directional_accuracy: number | null }[]; recent: { horizon: string; issued_at: number; target_at: number; reference_price: number; predicted_mid: number | null; outcome_price: number | null; absolute_error_fraction: number | null; direction_correct: boolean | null }[]; note: string };
+
 
 const marketOptions: { id: Market; label: string; placeholder: string; examples: string[] }[] = [
   { id: 'crypto', label: '₿ Crypto', placeholder: 'BTCUSDT', examples: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] },
@@ -37,54 +37,6 @@ const starters = [
 
 function makeConversation(): Conversation {
   return { id: crypto.randomUUID(), title: 'New conversation', messages: [], updatedAt: new Date().toISOString() };
-}
-
-function TradingLineGraph({ timestamps, values }: { timestamps: string[]; values: number[] }) {
-  if (!timestamps?.length || !values?.length || timestamps.length !== values.length) {
-    return null;
-  }
-
-  const minVal = Math.min(...values);
-  const maxVal = Math.max(...values);
-  const range = maxVal - minVal || 1;
-  const height = 180;
-  const width = 500;
-  const padding = 20;
-
-  const points = values.map((val, idx) => {
-    const x = padding + (idx / (values.length - 1 || 1)) * (width - padding * 2);
-    const y = height - padding - ((val - minVal) / range) * (height - padding * 2);
-    return `${x},${y}`;
-  }).join(' ');
-
-  return (
-    <div className="trading-line-graph-container" style={{ margin: '12px 0', background: 'rgba(0,0,0,0.2)', padding: '12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', opacity: 0.7, marginBottom: '8px' }}>
-        <span>Min: {minVal.toLocaleString(undefined, { maximumFractionDigits: 4 })}</span>
-        <span>✦ AI Trading Line Graph</span>
-        <span>Max: {maxVal.toLocaleString(undefined, { maximumFractionDigits: 4 })}</span>
-      </div>
-      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto', overflow: 'visible' }}>
-        <polyline
-          fill="none"
-          stroke="#38ef7d"
-          strokeWidth="2.5"
-          points={points}
-        />
-        {values.map((val, idx) => {
-          const x = padding + (idx / (values.length - 1 || 1)) * (width - padding * 2);
-          const y = height - padding - ((val - minVal) / range) * (height - padding * 2);
-          return (
-            <circle key={idx} cx={x} cy={y} r="3.5" fill="#11998e" stroke="#fff" strokeWidth="1.5" />
-          );
-        })}
-      </svg>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', opacity: 0.5, marginTop: '4px' }}>
-        <span>{timestamps[0] ? new Date(timestamps[0]).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
-        <span>{timestamps[timestamps.length - 1] ? new Date(timestamps[timestamps.length - 1]).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span>
-      </div>
-    </div>
-  );
 }
 
 export default function TradingAnalystPage() {
@@ -167,8 +119,7 @@ export default function TradingAnalystPage() {
             id: crypto.randomUUID(), role: 'assistant',
             content: typeof data.answer === 'string' ? data.answer : 'Analysis returned no explanation.',
             createdAt: new Date().toISOString(), flow: data.flow,
-            quote: data.quote || null, setup: data.setup || undefined,
-            chartData: data.chartData || data.chart_data || undefined
+            quote: data.quote || null, setup: data.setup || undefined
           });
           setAutomaticAnalysisError('');
         }
@@ -289,19 +240,9 @@ export default function TradingAnalystPage() {
         throw new Error('AI API returned an invalid response. Please try again.');
       }
       if (!response.ok) throw new Error(data.error || 'Could not reach the AI analyst.');
-      
-      let parsedChartData = data.chartData || data.chart_data;
-      if (!parsedChartData && forecastResult?.forecast_path && forecastResult.forecast_path.length > 0) {
-        parsedChartData = {
-          timestamps: forecastResult.forecast_path.map(p => new Date(p.time * 1000).toISOString()),
-          values: forecastResult.forecast_path.map(p => p.predicted_mid)
-        };
-      }
-
       const assistantMessage: Message = {
         id: crypto.randomUUID(), role: 'assistant', content: data.answer,
-        createdAt: new Date().toISOString(), flow: data.flow, quote: data.quote || null, setup: data.setup || undefined,
-        chartData: parsedChartData
+        createdAt: new Date().toISOString(), flow: data.flow, quote: data.quote || null, setup: data.setup || undefined
       };
       const completed = { ...updated, messages: [...updated.messages, assistantMessage], updatedAt: new Date().toISOString() };
       updateConversation(completed);
@@ -361,7 +302,7 @@ export default function TradingAnalystPage() {
             <div className="trading-auto-analysis-heading"><div><p className="eyebrow">✦ AUTOMATIC AI MARKET ANALYSIS</p><strong>{symbol.toUpperCase()} · {timeframe.toUpperCase()}</strong></div><span className={automaticAnalysisLoading ? 'loading' : automaticAnalysis?.setup?.bias || 'wait'}>{automaticAnalysisLoading ? 'ANALYZING' : automaticAnalysis?.setup?.bias ? automaticAnalysis.setup.bias.toUpperCase() : automaticAnalysisError ? 'UNAVAILABLE' : 'WAIT'}</span></div>
             {automaticAnalysisLoading && <p>Checking fresh candles, trend, momentum and risk conditions…</p>}
             {automaticAnalysisError && <p className="trading-auto-analysis-error">{automaticAnalysisError}</p>}
-            {automaticAnalysis && <><pre>{automaticAnalysis.content}</pre>{automaticAnalysis.chartData && <TradingLineGraph timestamps={automaticAnalysis.chartData.timestamps} values={automaticAnalysis.chartData.values} />}{automaticAnalysis.setup && <small>Entry: {automaticAnalysis.setup.entry === null ? '—' : automaticAnalysis.setup.entry} · Stop: {automaticAnalysis.setup.stopLoss === null ? '—' : automaticAnalysis.setup.stopLoss} · Target: {automaticAnalysis.setup.takeProfit === null ? '—' : automaticAnalysis.setup.takeProfit}</small>}</>}
+            {automaticAnalysis && <><pre>{automaticAnalysis.content}</pre>{automaticAnalysis.setup && <small>Entry: {automaticAnalysis.setup.entry === null ? '—' : automaticAnalysis.setup.entry} · Stop: {automaticAnalysis.setup.stopLoss === null ? '—' : automaticAnalysis.setup.stopLoss} · Target: {automaticAnalysis.setup.takeProfit === null ? '—' : automaticAnalysis.setup.takeProfit}</small>}</>}
           </section>
 
           {!messages.length && <div className="trading-chat-welcome"><span>✦</span><h2>What would you like to understand?</h2><p>Ask about a symbol, market move, trading setup or risk. The analyst checks an available public quote and keeps your previous messages in context.</p><div className="trading-prompt-grid">{starters.map(item => <button key={item} onClick={() => void sendMessage(item)}>{item}</button>)}</div></div>}
@@ -372,8 +313,71 @@ export default function TradingAnalystPage() {
               {message.quote && <div className="trading-quote-strip"><b>{message.quote.symbol}</b><strong>{message.quote.currency} {message.quote.price.toLocaleString(undefined, { maximumFractionDigits: 6 })}</strong><span className={message.quote.changePercent === undefined ? '' : message.quote.changePercent >= 0 ? 'positive' : 'negative'}>{message.quote.changePercent === undefined ? 'Change n/a' : (message.quote.changePercent > 0 ? '+' : '') + message.quote.changePercent.toFixed(2) + '%'}</span><small>Source: {message.quote.source} · {message.quote.asOf ? new Date(message.quote.asOf).toLocaleString() : 'time unavailable'}</small></div>}
               {message.flow?.length ? <section className="trading-flow" aria-label="Trading decision flow"><div className="trading-flow-heading"><div><p className="eyebrow">VISUAL DECISION MAP</p><h3>Analysis flow</h3></div><span>Context-based · not a signal</span></div><div className="trading-flow-steps">{message.flow.map((step, index) => <div className="trading-flow-item" key={step.stage + index}><div className={'trading-flow-node ' + step.signal}><span className="trading-flow-index">{index + 1}</span><b>{step.title}</b><small>{step.detail}</small><em>{step.signal}</em></div>{index < message.flow!.length - 1 && <span className="trading-flow-arrow">→</span>}</div>)}</div></section> : null}
               <pre>{message.content}</pre>
-              {message.chartData && <TradingLineGraph timestamps={message.chartData.timestamps} values={message.chartData.values} />}
               {message.role === 'assistant' && <button className="trading-copy" onClick={() => void navigator.clipboard.writeText(message.content)}>Copy response</button>}
             </div>
           </article>)}
-          {busy && <div className="trading-thinking"><span className="
+          {busy && <div className="trading-thinking"><span className="trading-thinking-dot"/> Checking market context and preparing a reply…</div>}
+          <div ref={bottomRef}/>
+        </div>
+        {error && <p className="dashboard-error trading-chat-error" role="alert">{error}</p>}
+        <form className="trading-composer" onSubmit={e => { e.preventDefault(); void sendMessage(); }}>
+          <textarea value={question} onChange={e => setQuestion(e.target.value)} maxLength={5000} rows={3} placeholder={'Message your analyst about ' + symbol + '…'} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendMessage(); } }} />
+          <div><small>Enter to send · Shift + Enter for a new line · Never share broker passwords or API secrets.</small><button type="submit" disabled={busy || !question.trim() || !symbol.trim()}>{busy ? 'Thinking…' : 'Send message ↑'}</button></div>
+        </form>
+          </section>
+          <div className="trading-chart-column">
+            <section className="trading-forecast-desk panel-surface" aria-live="polite">
+              <div className="trading-forecast-top">
+                <div><p className="eyebrow">✦ PREDICTIVE MARKET INTELLIGENCE</p><h2>{symbol.toUpperCase()} · {timeframe.toUpperCase()}</h2><small>{forecastResult?.candle_source || 'Waiting for verified market feed'}{forecastResult?.candle_count ? ' · ' + forecastResult.candle_count + ' candles' : ''}</small></div>
+                <span className={forecastLoading ? 'loading' : forecastResult?.status === 'READY' ? 'ready' : 'wait'}>{forecastLoading ? 'MODELING' : forecastResult?.status || (forecastError ? 'UNAVAILABLE' : 'WAIT')}</span>
+              </div>
+              {forecastLoading && <p className="trading-forecast-note">Evaluating historical OHLCV patterns and chronological validation…</p>}
+              {forecastError && <p className="trading-auto-analysis-error">{forecastError}</p>}
+              {forecastResult?.message && <p className="trading-forecast-note">{forecastResult.message}</p>}
+              {forecastResult?.forecasts?.length ? <div className="trading-forecast-grid">
+                {forecastResult.forecasts.map(item => <article key={item.horizon} className="trading-forecast-card">
+                  <div><b>{item.horizon}</b><span className={item.bias || 'wait'}>{item.status === 'READY' ? item.bias?.toUpperCase() : item.status.replaceAll('_',' ')}</span></div>
+                  {item.status === 'READY' ? <>
+                    <strong>{Number(item.lower).toLocaleString(undefined,{maximumFractionDigits:6})} – {Number(item.upper).toLocaleString(undefined,{maximumFractionDigits:6})}</strong>
+                    <small>Model midpoint {Number(item.predicted_mid).toLocaleString(undefined,{maximumFractionDigits:6})}</small>
+                    <small>Walk-forward samples: {item.validation_samples ?? '—'}</small>
+                    <small>Directional hit rate: {typeof item.directional_hit_rate === 'number' ? (item.directional_hit_rate*100).toFixed(1)+'%' : 'Not established'}</small>
+                  </> : <small>{item.message || 'Not enough validated history for this horizon.'}</small>}
+                </article>)}
+              </div> : null}
+              {forecastResult?.forecast_accuracy_note && <p className="trading-forecast-note">{forecastResult.forecast_accuracy_note}</p>}
+              <section className="forecast-performance-panel" aria-live="polite">
+                <div className="trading-forecast-top">
+                  <div><p className="eyebrow">FORECAST PERFORMANCE LEDGER</p><h3>Measured results · {timeframe.toUpperCase()}</h3></div>
+                  <span>{forecastPerformance ? forecastPerformance.evaluated + ' evaluated' : 'Collecting outcomes'}</span>
+                </div>
+                {performanceError && <p className="trading-forecast-note">{performanceError}</p>}
+                {forecastPerformance && <>
+                  <div className="forecast-performance-summary">
+                    <div><b>{forecastPerformance.issued}</b><small>Forecasts issued</small></div>
+                    <div><b>{forecastPerformance.evaluated}</b><small>Outcomes measured</small></div>
+                    <div><b>{forecastPerformance.issued - forecastPerformance.evaluated}</b><small>Awaiting outcome</small></div>
+                  </div>
+                  {forecastPerformance.by_horizon.length > 0 ? <div className="forecast-performance-table">
+                    <div className="forecast-performance-row heading"><span>Horizon</span><span>Evaluated</span><span>Direction hit rate</span><span>MAE</span></div>
+                    {forecastPerformance.by_horizon.map(item => <div className="forecast-performance-row" key={item.horizon}>
+                      <b>{item.horizon}</b><span>{item.evaluated}</span>
+                      <span>{item.directional_accuracy === null ? '—' : (item.directional_accuracy * 100).toFixed(1) + '%'}</span>
+                      <span>{item.mae_fraction === null ? '—' : (item.mae_fraction * 100).toFixed(3) + '%'}</span>
+                    </div>)}
+                  </div> : <p className="trading-forecast-note">No forecast outcomes have matured yet. The ledger will score predictions after their target candles arrive.</p>}
+                  <p className="trading-forecast-note">{forecastPerformance.note}</p>
+                </>}
+              </section>
+
+              <p className="trading-forecast-disclaimer">Statistical scenarios, not guaranteed outcomes. No calibrated probability is claimed. Forecasts are withheld when source or history is insufficient.</p>
+            </section>
+
+            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} setup={automaticAnalysis?.setup || latestSetup} forecast={forecastResult} forecastLoading={forecastLoading} forecastError={forecastError} />
+          </div>
+        </div>
+      </section>
+    </section>
+    <footer className="wrap footer"><span>✦ sparktools.ai</span><span>Verify quotes independently before making financial decisions.</span></footer>
+  </main>;
+}
