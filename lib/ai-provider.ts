@@ -304,12 +304,9 @@ export async function checkAIProviderHealth() {
       if (provider === 'gemini') {
         url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1';
         headers = { 'x-goog-api-key': process.env.GEMINI_API_KEY! };
-      } else if (provider === 'openai') {
-        url = 'https://api.openai.com/v1/models';
-        headers = { Authorization: `Bearer ${process.env.OPENAI_API_KEY!}` };
       } else {
-        url = 'https://api.anthropic.com/v1/models?limit=1';
-        headers = { 'x-api-key': process.env.ANTHROPIC_API_KEY!, 'anthropic-version': '2023-06-01' };
+        url = 'https://api.groq.com/openai/v1/models';
+        headers = { Authorization: `Bearer ${process.env.GROQ_API_KEY!}` };
       }
       const response = await fetch(url, { method: 'GET', headers, cache: 'no-store', signal: controller.signal });
       const latencyMs = Date.now() - started;
