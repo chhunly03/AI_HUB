@@ -1302,3 +1302,8 @@ html:not([data-theme="dark"]) .trading-page .trading-position-toolbar b {
   .trading-page .trading-flow-steps { grid-template-columns: 1fr; }
   .trading-page .trading-composer > div { align-items: flex-end; }
 }
+
+
+/* Keep analyst replies readable instead of displaying raw provider JSON/code formatting. */
+.trading-chat-answer { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.trading-chat-answer pre, .trading-chat-answer code { white-space: pre-wrap; overflow-wrap: anywhere; }
