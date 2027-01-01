@@ -133,16 +133,16 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     }
 
     const isImplementation = stage === 'implementation';
-    const nextStatus = 'passed';
+    const nextStatus = isImplementation ? 'blocked' : 'passed';
     const message = isImplementation
-      ? 'Implementation plan generated and saved. Applying repository changes still requires the configured repository execution adapter.'
+      ? 'Implementation plan saved. Repository changes have not been applied because this AI Manager runtime does not yet have a repository-write executor.'
       : `${next.assigned_agent} completed its AI analysis. This is an AI-generated planning result, not a test or code-change claim.`;
     await client.from('ai_manager_work_items').update({
       status: nextStatus, result, evidence: [], completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
     }).eq('id', next.id);
     await client.from('ai_manager_tasks').update({
-      status: 'in_progress',
-      current_stage: stage === 'main_manager' ? 'planning' : 'execution',
+      status: isImplementation ? 'blocked' : 'in_progress',
+      current_stage: isImplementation ? 'blocked' : stage === 'main_manager' ? 'planning' : 'execution',
       updated_at: new Date().toISOString()
     }).eq('id', taskId);
     await client.from('ai_manager_events').insert({
@@ -151,9 +151,9 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
       message
     });
     return NextResponse.json({
-      ok: true, stage, status: nextStatus, blocked: false,
+      ok: true, stage, status: nextStatus, blocked: isImplementation,
       message, result,
-      next_action: isImplementation ? 'Review the implementation plan and continue to QA/review. Repository edits require the separate execution adapter.' : 'Run the next agent stage.'
+      next_action: isImplementation ? 'Enable the scoped repository execution adapter before applying code changes.' : 'Run the next agent stage.'
     });
   } catch (error) {
     console.error('[AI Manager execution]', error);
