@@ -385,6 +385,28 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
 
 
 
+  const overlayRevision = JSON.stringify({
+    candleCount: candles.length,
+    lastCandle: candles[candles.length - 1] || null,
+    zoneCount: zones.length,
+    zones,
+    zoneAnalysis,
+    analystResult,
+    setup,
+    showFib,
+    showAiOverlays,
+    showTechnicalIndicators,
+    drawings,
+    simulatedSide,
+    simulatedEntry,
+    simulatedTakeProfit,
+    simulatedStopLoss,
+    forecastData,
+    analysisLine,
+    analysisLevels,
+    timeframe,
+  });
+
   const addPriceLine = useCallback((price: number, title: string, color: string, lineStyle = 2) => {
     if (!candleSeriesRef.current || !Number.isFinite(price)) return;
     const line = candleSeriesRef.current.createPriceLine({ price, color, lineWidth: 1, lineStyle, axisLabelVisible: true, title });
@@ -560,7 +582,7 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
       }
     }
     drawings.forEach(drawing => addPriceLine(drawing.price, drawing.label, drawing.color, 0));
-  }, [candles, zones, zoneAnalysis, analystResult, setup, showFib, showAiOverlays, showTechnicalIndicators, drawings, addPriceLine, simulatedSide, simulatedEntry, simulatedTakeProfit, simulatedStopLoss, forecastData, analysisLine, analysisLevels]);
+  }, [overlayRevision]);
 
   useEffect(() => {
     const selectedMarket = analyzerMarket(market, symbol);
