@@ -58,6 +58,20 @@ The `/training` dashboard supports historical crypto ensemble training, chronolo
 
 A local Kafka KRaft pipeline streams Binance kline updates through market.candles into the trading chart using Server-Sent Events, with a direct Binance fallback when Kafka is offline. See docs/kafka-market-stream.md. Set FUTURE_ZONES_AI_URL=http://localhost:8000 in .env.local, then run docker compose up -d --build kafka market-stream ai-service and npm run dev. The bundled single-node broker is for local development, not production.
 
+## Start all local services with one command
+
+Requirements: Node.js 22+, npm dependencies installed, and Docker Desktop (or a Docker Engine with the Compose plugin) running.
+
+1. Copy `.env.example` to `.env.local` and configure the required Gemini and Supabase values for the features you use.
+2. Install frontend dependencies once with `npm install`.
+3. From the repository root, run:
+
+```bash
+npm run dev:all
+```
+
+This command builds and starts the Kafka broker, Binance market-stream worker and FastAPI AI service using Docker Compose, then starts the Next.js development server on the host. Open http://localhost:3000. The host-side Next.js process receives `FUTURE_ZONES_AI_URL=http://localhost:8000` by default. Press Ctrl+C to stop the web server and shut down the Compose services; named data/model volumes are preserved. To run only the web app, continue using `npm run dev`.
+
 ## Development and checks
 
 - Node.js 22 or newer.
