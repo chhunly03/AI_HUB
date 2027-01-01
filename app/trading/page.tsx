@@ -152,7 +152,11 @@ export default function TradingAnalystPage() {
       .catch(error => { if (!controller.signal.aborted) setForecastError(error instanceof Error ? error.message : 'Forecast request failed.'); })
       .finally(() => { if (!controller.signal.aborted) setForecastLoading(false); });
     void loadForecast();
-    const refreshMs = timeframe === '1s' ? 15_000 : timeframe === '1m' ? 30_000 : timeframe === '3m' ? 60_000 : timeframe === '5m' ? 120_000 : 5 * 60 * 1000;
+    // Refresh the future scenario often enough to follow the selected market,
+    // while avoiding a heavy model request on every websocket candle tick.
+    const refreshMs = timeframe === '1s' ? 15_000 : timeframe === '1m' ? 30_000 :
+      timeframe === '3m' || timeframe === '5m' || timeframe === '15m' ? 60_000 :
+      timeframe === '30m' || timeframe === '1h' ? 2 * 60 * 1000 : 5 * 60 * 1000;
     const timer = window.setInterval(() => { if (!controller.signal.aborted) void loadForecast(); }, refreshMs);
     return () => { window.clearInterval(timer); controller.abort(); };
   }, [historyReady, market, symbol, timeframe]);
