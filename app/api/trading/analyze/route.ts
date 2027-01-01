@@ -76,10 +76,26 @@ function parseOutput(data: any) {
   let raw = typeof data?.output_text === 'string' ? data.output_text.trim() : '';
   if (!raw) raw = (data?.steps || []).filter((step: any) => step?.type === 'model_output')
     .flatMap((step: any) => step.content || []).filter((item: any) => item?.type === 'text')
-    .map((item: any) => item.text).join('\n').trim();
+    .map((item: any) => item.text).join('\\n').trim();
   if (!raw) return null;
-  try { return JSON.parse(raw.replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\s*\`\`\`$/, '').trim()); }
-  catch { return { answer: raw, flow: [] }; }
+  const cleaned = raw.replace(/^\\s*```(?:json)?\\s*/i, '').replace(/\\s*```\\s*$/i, '').trim();
+  const candidates = [cleaned];
+  const firstObject = cleaned.indexOf('{'), lastObject = cleaned.lastIndexOf('}');
+  if (firstObject >= 0 && lastObject > firstObject) candidates.push(cleaned.slice(firstObject, lastObject + 1));
+  for (const candidate of candidates) {
+    try {
+      const value = JSON.parse(candidate);
+      if (value && typeof value === 'object') {
+        if (typeof value.answer === 'string') {
+          let answer = value.answer.trim().replace(/^\\s*```(?:json|markdown|text)?\\s*/i, '').replace(/\\s*```\\s*$/i, '').trim();
+          try { const nested = JSON.parse(answer); if (nested && typeof nested.answer === 'string') answer = nested.answer.trim(); } catch { /* Ordinary prose. */ }
+          return { ...value, answer };
+        }
+        return value;
+      }
+    } catch { /* Try the next candidate. */ }
+  }
+  return { answer: cleaned, flow: [] };
 }
 
 const fallbackFlow = [
