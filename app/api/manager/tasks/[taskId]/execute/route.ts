@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getCurrentUser } from '@/lib/server-auth';
+import { generateForTask } from '@/lib/ai-provider';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,10 +41,7 @@ const stagePrompts: Record<Stage, string> = {
   verification: 'You are the Main AI Manager final verifier for the existing AI_HUB repository. Check supplied evidence against acceptance criteria. If actual repository changes and required test evidence are missing, report BLOCKED and explain the exact missing capability.'
 };
 
-async function askGemini(stage: Stage, task: { title: string; description: string; acceptance_criteria: string[] }, prior: Array<{ role_key: string; result: string | null }>) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error('GEMINI_API_KEY is missing. Add it to the server environment and restart Next.js.');
-  const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
+async function askAgent(stage: Stage, task: { title: string; description: string; acceptance_criteria: string[] }, prior: Array<{ role_key: string; result: string | null }>) {
   const context = prior.map(item => `## ${item.role_key}\n${item.result || 'No result'}`).join('\n\n');
   const input = [
     `PROJECT CONTEXT:\n${projectContext}`,
@@ -52,32 +50,18 @@ async function askGemini(stage: Stage, task: { title: string; description: strin
     `ACCEPTANCE CRITERIA: ${task.acceptance_criteria?.join('; ') || '(not specified)'}`,
     context ? `PRIOR AGENT OUTPUTS:\n${context}` : ''
   ].filter(Boolean).join('\n\n');
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify({
-      model,
-      input,
-      system_instruction: stagePrompts[stage],
-      generation_config: { max_output_tokens: stage === 'implementation' ? 3500 : 2200 },
-      store: false
-    }),
-    signal: AbortSignal.timeout(50000),
-    cache: 'no-store'
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data?.error?.message || `Gemini request failed (${response.status}).`);
-  let result = typeof data?.output_text === 'string' ? data.output_text.trim() : '';
-  if (!result) {
-    const chunks: string[] = [];
-    for (const step of data?.steps ?? []) {
-      if (step?.type !== 'model_output') continue;
-      for (const item of step?.content ?? []) if (item?.type === 'text' && typeof item.text === 'string') chunks.push(item.text);
-    }
-    result = chunks.join('\n').trim();
-  }
-  if (!result) throw new Error('Gemini returned an empty response.');
-  return result.slice(0, 12000);
+  const generated = await generateForTask(
+    stage === 'implementation' || stage === 'feedback_fix' ? 'code_generation' : 'structured_reasoning',
+    input,
+    stagePrompts[stage],
+    stage === 'implementation' ? 3500 : 2200
+  );
+  return generated.text.slice(0, 12000);
+}
+
+
+function isRetryableProviderFailure(message: string | null | undefined) {
+  return Boolean(message && /all configured ai providers are unavailable|high demand|overload|temporarily unavailable|resource exhausted|rate.?limit|timed out|network error|http 429|http 500|http 502|http 503|http 504/i.test(message));
 }
 
 export async function POST(_request: Request, context: { params: Promise<{ taskId: string }> }) {
@@ -90,14 +74,22 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
       .select('id,user_id,title,description,acceptance_criteria,status')
       .eq('id', taskId).eq('user_id', user.id).single();
     if (taskError || !task) return NextResponse.json({ error: 'Task not found.' }, { status: 404 });
-    if (['completed','cancelled','blocked'].includes(task.status)) {
-      return NextResponse.json({ error: `This task is ${task.status}. Review the result or create a new task before continuing.` }, { status: 409 });
+    if (['completed','cancelled'].includes(task.status)) {
+      return NextResponse.json({ error: `This task is ${task.status}. Create a new task before continuing.` }, { status: 409 });
     }
     const { data: items, error: itemsError } = await client.from('ai_manager_work_items')
       .select('id,role_key,status,assigned_agent,attempt,result,evidence')
       .eq('task_id', taskId);
     if (itemsError) throw itemsError;
-    const next = stageOrder.map(role => items?.find(item => item.role_key === role && item.status === 'in_progress' && !item.result) || items?.find(item => item.role_key === role && item.status === 'queued')).find(Boolean);
+    const retryableBlocked = (items || []).some(item => item.status === 'blocked' && isRetryableProviderFailure(item.result));
+    if (task.status === 'blocked' && !retryableBlocked) {
+      return NextResponse.json({ error: 'This task is blocked by a non-retryable issue. Review the blocked stage before continuing.' }, { status: 409 });
+    }
+    const next = stageOrder.map(role =>
+      items?.find(item => item.role_key === role && item.status === 'in_progress' && !item.result) ||
+      items?.find(item => item.role_key === role && item.status === 'queued') ||
+      items?.find(item => item.role_key === role && item.status === 'blocked' && isRetryableProviderFailure(item.result))
+    ).find(Boolean);
     if (!next) return NextResponse.json({ error: 'No queued agent stage is available. Check the task status and work-item history.' }, { status: 409 });
     const stage = next.role_key as Stage;
     const { data: claimed, error: claimError } = await client.from('ai_manager_work_items')
@@ -118,13 +110,26 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     try {
       const prior = (items || []).filter(item => item.status === 'passed' || item.role_key === 'main_manager' && stage !== 'main_manager')
         .map(item => ({ role_key: item.role_key, result: item.result }));
-      result = await askGemini(stage, task, prior);
+      result = await askAgent(stage, task, prior);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'AI agent execution failed.';
-      await client.from('ai_manager_work_items').update({ status: 'blocked', result: message, updated_at: new Date().toISOString() }).eq('id', next.id);
-      await client.from('ai_manager_tasks').update({ status: 'blocked', current_stage: 'blocked', updated_at: new Date().toISOString() }).eq('id', taskId);
-      await client.from('ai_manager_events').insert({ task_id: taskId, work_item_id: next.id, actor_role: stage, event_type: 'agent_blocked', message });
-      return NextResponse.json({ error: message, stage }, { status: 503 });
+      const canRetry = isRetryableProviderFailure(message);
+      await client.from('ai_manager_work_items').update({
+        status: canRetry ? 'queued' : 'blocked',
+        result: canRetry ? null : message,
+        updated_at: new Date().toISOString()
+      }).eq('id', next.id);
+      await client.from('ai_manager_tasks').update({
+        status: canRetry ? 'in_progress' : 'blocked',
+        current_stage: canRetry ? (stage === 'main_manager' ? 'planning' : 'execution') : 'blocked',
+        updated_at: new Date().toISOString()
+      }).eq('id', taskId);
+      await client.from('ai_manager_events').insert({
+        task_id: taskId, work_item_id: next.id, actor_role: stage,
+        event_type: canRetry ? 'agent_retryable_failure' : 'agent_blocked',
+        message: canRetry ? `Temporary AI provider failure; stage returned to the queue for retry. ${message}` : message
+      });
+      return NextResponse.json({ error: message, stage, retryable: canRetry }, { status: 503 });
     }
 
     const isImplementation = stage === 'implementation';
@@ -148,7 +153,7 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     return NextResponse.json({
       ok: true, stage, status: nextStatus, blocked: isImplementation,
       message, result,
-      next_action: isImplementation ? 'Enable a scoped GitHub write integration for the AI Manager, then rerun implementation with branch-only commits and test evidence.' : 'Run the next agent stage.'
+      next_action: isImplementation ? 'Enable the scoped repository execution adapter before applying code changes.' : 'Run the next agent stage.'
     });
   } catch (error) {
     console.error('[AI Manager execution]', error);
