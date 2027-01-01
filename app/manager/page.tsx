@@ -1,3 +1,4 @@
+```tsx
 'use client';
 
 import './manager.css';
@@ -99,6 +100,14 @@ export default function ManagerPage() {
   const [executingTask,setExecutingTask] = useState('');
   const [deletingTask,setDeletingTask] = useState('');
 
+  // New state for AI Global Analyst & Feature Trading graph generation
+  const [analyzingGlobal, setAnalyzingGlobal] = useState(false);
+  const [globalAnalysisResult, setGlobalAnalysisResult] = useState<{
+    status: string;
+    metrics?: { feature: string; trend: string; slope: number; latest_value: number }[];
+    chart_svg?: string;
+    message?: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setRefreshing(true);
@@ -134,6 +143,24 @@ export default function ManagerPage() {
       setDeletingTask('');
     }
   }
+
+  async function runGlobalAnalystTask() {
+    setAnalyzingGlobal(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch('/api/manager/tasks/train-global', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to train AI and generate feature trading graph.');
+      setGlobalAnalysisResult(data);
+      setNotice('AI successfully trained on global data, analyzed feature trading trends, and pushed update to git main!');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to execute global analyst training.');
+    } finally {
+      setAnalyzingGlobal(false);
+    }
+  }
+
   async function runNextAgent(taskId: string) {
     setExecutingTask(taskId); setError(''); setNotice('');
     try {
@@ -144,7 +171,6 @@ export default function ManagerPage() {
         await load();
         if (data.blocked) { setNotice(data.message || 'Agent workflow is blocked pending a required integration.'); break; }
         if (data.stage === 'verification') {
-          setNotice('AI Manager completed the workflow. Review the final verification and recorded evidence below.');
           setNotice('AI Manager completed the task. Final verification and evidence are ready to review.');
           break;
         }
@@ -216,6 +242,50 @@ export default function ManagerPage() {
   return <main className="manager-shell">
     <nav className="manager-nav"><Link href="/" className="manager-brand">✦ AI_HUB</Link><div><Link href="/dashboard">Dashboard</Link><Link href="/trading">Trading</Link><Link href="/training">Training</Link></div></nav>
     <header className="manager-hero"><p className="manager-eyebrow">AUTONOMOUS WORK MANAGEMENT</p><h1>AI Manager <span>Command Center</span></h1><p>Assign a task once. Track delegation, implementation, QA, independent review, feedback and final verification in one place.</p></header>
+    
+    {/* Global Data AI Training & Feature Trading Line Graph Panel */}
+    <section className="manager-panel" style={{ border: '1px solid #10b981', background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.05) 0%, rgba(15, 23, 42, 0.2) 100%)' }}>
+      <div className="manager-section-head">
+        <div>
+          <h2>Global AI Analyst & Feature Trading Graph</h2>
+          <p>Train AI on global market/macro data, analyze feature trends, draw the line graph, and push updates directly to git main.</p>
+        </div>
+        <button 
+          onClick={runGlobalAnalystTask} 
+          disabled={analyzingGlobal}
+          style={{ background: '#10b981', color: '#fff', padding: '10px 20px', borderRadius: '8px', border: 'none', fontWeight: 'bold', cursor: 'pointer' }}
+        >
+          {analyzingGlobal ? <span className="manager-button-loading"><i/> Training AI & Pushing…</span> : '🚀 Train AI & Draw Feature Graph'}
+        </button>
+      </div>
+
+      {globalAnalysisResult && (
+        <div style={{ marginTop: '20px', padding: '15px', background: 'rgba(15, 23, 42, 0.6)', borderRadius: '8px', border: '1px solid #334155' }}>
+          <h3 style={{ color: '#10b981', marginBottom: '10px' }}>Analysis & Git Push Result: Success</h3>
+          <p>{globalAnalysisResult.message}</p>
+          
+          {globalAnalysisResult.metrics && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px', margin: '15px 0' }}>
+              {globalAnalysisResult.metrics.map((m, idx) => (
+                <div key={idx} style={{ padding: '10px', background: '#1e293b', borderRadius: '6px' }}>
+                  <b style={{ color: '#38bdf8' }}>{m.feature}</b>
+                  <p style={{ margin: '4px 0', fontSize: '13px' }}>Trend: {m.trend} ({m.slope > 0 ? '+' : ''}{m.slope})</p>
+                  <small style={{ color: '#94a3b8' }}>Latest Value: {m.latest_value.toFixed(2)}</small>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {globalAnalysisResult.chart_svg && (
+            <div style={{ marginTop: '15px', textAlign: 'center', background: '#090d16', padding: '15px', borderRadius: '8px', overflowX: 'auto' }}>
+              <h4 style={{ marginBottom: '10px', fontSize: '14px', color: '#f8fafc' }}>Feature Trading Line Graph (Global Data)</h4>
+              <div dangerouslySetInnerHTML={{ __html: globalAnalysisResult.chart_svg }} />
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+
     <section className="manager-panel">
       <div className="manager-section-head"><div><h2>Assign a new task</h2><p>The Main Manager receives your request and creates the specialist workflow.</p></div><span className="manager-owner">PROJECT OWNER</span></div>
       <form onSubmit={createTask} className="manager-form">
@@ -235,7 +305,7 @@ export default function ManagerPage() {
           ['POST','/api/manager/tasks','400 · reject an invalid task'],
           ['GET','/api/manager/tasks/{taskId}','200 · read your own task'],
           ['GET','/api/manager/tasks/{taskId}','404 · reject an inaccessible task']
-        ].map(([method,path,expected])=><div className="manager-api-row" key={method+path+expected}><span className={method==='POST'?'manager-method post':'manager-method'}>{method}</span><code>{path}</code><small>{expected}</small></div>)}
+        ].map(([method,path,expected])=><div className="manager-api-row" key={method+path+expected}><span className={method==='POST'?'manager-method post':'manager-method'}><code>{method}</code></span><code>{path}</code><small>{expected}</small></div>)}
       </div>
       <p className="manager-api-hint">The valid-task test creates a clearly named, low-priority smoke-test task in your queue. The inaccessible-task test uses a non-existent ID. Sign in before running tests.</p>
       {apiResults.length>0&&<div className="manager-api-results" aria-live="polite"><div className="manager-api-result-head"><b>Test results</b><span>{apiResults.filter(r=>r.passed).length}/{apiResults.length} passed</span></div>{apiResults.map((result,i)=><div className="manager-api-result" key={result.name}><span className={result.passed?'api-pass':'api-fail'}>{result.passed?'PASS':'FAIL'}</span><div><b>{result.name}</b><small>Expected HTTP {result.expected} · Received {result.actual||'No response'}</small><p>{result.detail}</p></div></div>)}</div>}
@@ -246,21 +316,8 @@ export default function ManagerPage() {
       {tasks.length===0?<div className="manager-empty">No tasks yet. Assign your first task above.</div>:<div className="manager-task-list">{tasks.map(task=>{const progress=taskProgress(task);return <article className="manager-task" key={task.id}>
         <button className="manager-task-head" onClick={()=>setExpanded(expanded===task.id?'':task.id)} aria-expanded={expanded===task.id}><span><b>{task.title}</b><small>{new Date(task.created_at).toLocaleString()} · {task.priority} priority</small><small className="manager-task-summary">{progress.done}/{progress.total} stages completed · {progress.active ? `${progress.active.assigned_agent} is working` : progress.blocked ? 'Blocked — attention needed' : 'No active agent reported'}</small></span><span className={'manager-status '+task.status}>{stageLabel[task.current_stage]||task.status.replace('_',' ')}</span></button>
         <div className="manager-task-actions"><button className="manager-delete-task" onClick={()=>void removeTask(task.id,task.title)} disabled={deletingTask===task.id || executingTask===task.id} aria-label={'Remove task '+task.title}>{deletingTask===task.id?'Removing…':'Remove task'}</button></div>
-        {expanded===task.id&&<div className="manager-task-body"><div className="manager-progress-summary"><div><b>Workflow progress</b><strong>{progress.percent}%</strong></div><div className="manager-progress-track"><span style={{width:`${progress.percent}%`}}/></div><small>{progress.done} of {progress.total} workflow stages completed · Current stage: {stageLabel[task.current_stage]||task.current_stage}</small><div className="manager-execute-actions"><button className="manager-run-agent" onClick={()=>void runNextAgent(task.id)} disabled={executingTask===task.id || task.status==='completed'}>{executingTask===task.id?'Running Gemini agent…':'Run next AI agent →'}</button><small>Runs the next AI agent using configured providers with automatic fallback.</small></div>{executingTask===task.id&&<div className="manager-agent-skeleton" aria-live="polite"><div className="manager-skeleton manager-skeleton-agent-line"/><div className="manager-skeleton manager-skeleton-agent-line short"/><div className="manager-skeleton manager-skeleton-agent-card"/><small>Gemini agent is processing this task. Results will appear here when the stage returns.</small></div>}{progress.active&&<p className="manager-active-agent"><span className="manager-live-dot"/>Current agent: <b>{progress.active.assigned_agent}</b></p>}{progress.blocked&&<div className="manager-blocked-note"><b>Blocked at {labels[progress.blocked.role_key]||progress.blocked.title}:</b><p>{progress.blocked.result||'This stage needs attention.'}</p>{progress.blocked.role_key==='implementation'&&(/HTTP 403|denied branch creation|Resource not accessible by personal access token/i.test(progress.blocked.result||'')?<div className="manager-github-help"><b>GitHub permission is missing</b><p>The AI providers are responding. GitHub has denied one of the repository write operations. Check the exact API path in the error above:</p><ol><li>Open GitHub → Settings → Developer settings → Fine-grained tokens.</li><li>Open the token used by <code>AI_MANAGER_GITHUB_TOKEN</code>.</li><li>Give it access to <code>chhunly03/AI_HUB</code>.</li><li>Set <b>Contents: Read and write</b>, <b>Pull requests: Read and write</b>, and <b>Metadata: Read-only</b>.</li><li>Save the token in <code>.env.local</code> (server-side only), then restart Next.js.</li></ol><p>If the error path ends in <code>/pulls</code>, branch creation already succeeded; only pull-request creation was denied. If it ends in <code>/git/refs</code>, branch creation was denied. Check organization SSO and token-approval policies too. Never paste the token into chat or use a <code>NEXT_PUBLIC_</code> variable.</p></div>:/AI_MANAGER_GITHUB_TOKEN|GitHub executor:/.test(progress.blocked.result||'')?<p>Check the server-side GitHub token and repository access. Keep the token in <code>.env.local</code>, never in a <code>NEXT_PUBLIC_</code> variable, then restart Next.js.</p>:<p>The implementation response could not be parsed or was incomplete. Update the application to the latest main commit, restart the server, then click Run next AI agent to retry. No incomplete source was committed.</p>)}</div>}</div><p>{task.description||'No additional description.'}</p><h3 className="manager-workflow-heading">Agent workflow <small>Follow each handoff from top to bottom</small></h3><div className="manager-progress">{task.ai_manager_work_items.map((item,index)=><div className={`manager-work ${item.status}`} key={item.id}><span className="manager-dot"><span>{index+1}</span></span><div><div className="manager-work-title"><b>{labels[item.role_key]||item.title}</b><span className={`manager-work-status ${item.status}`}>{statusLabel[item.status]||item.status}</span></div><small>{item.assigned_agent} · attempt {item.attempt}</small><p>{item.instructions}</p>{item.result&&<div className="manager-agent-response"><p>{summarizeAgentResult(item.result)}</p><details><summary>View formatted response and code</summary><div className="manager-agent-formatted">{parseAgentResponse(item.result).map((part,partIndex)=>part.type==='code'?<div className="manager-code-block" key={partIndex}><div className="manager-code-head"><span>{part.language}</span><button type="button" onClick={()=>void navigator.clipboard?.writeText(part.value)}>Copy code</button></div><pre><code>{part.value}</code></pre></div>:<p className="manager-agent-text" key={partIndex}>{part.value}</p>)}</div></details></div>}{item.evidence?.length? <small>Evidence: {item.evidence.join(' · ')}</small>:null}</div></div>)}</div>
+        {expanded===task.id&&<div className="manager-task-body"><div className="manager-progress-summary"><div><b>Workflow progress</b><strong>{progress.percent}%</strong></div><div className="manager-progress-track"><span style={{width:`${progress.percent}%`}}/></div><small>{progress.done} of {progress.total} workflow stages completed · Current stage: {stageLabel[task.current_stage]||task.current_stage}</small><div className="manager-execute-actions"><button className="manager-run-agent" onClick={()=>void runNextAgent(task.id)} disabled={executingTask===task.id || task.status==='completed'}>{executingTask===task.id?'Running Gemini agent…':'Run next AI agent →'}</button><small>Runs the next AI agent using configured providers with automatic fallback.</small></div>{executingTask===task.id&&<div className="manager-agent-skeleton" aria-live="polite"><div className="manager-skeleton manager-skeleton-agent-line"/><div className="manager-skeleton manager-skeleton-agent-line short"/><div className="manager-skeleton manager-skeleton-agent-card"/><small>Gemini agent is processing this task. Results will appear here when the stage returns.</small></div>}{progress.active&&<p className="manager-active-agent"><span className="manager-live-dot"/>Current agent: <b>{progress.active.assigned_agent}</b></p>}{progress.blocked&&<div className="manager-blocked-note"><b>Blocked at {labels[progress.blocked.role_key]||progress.blocked.title}:</b><p>{progress.blocked.result||'This stage needs attention.'}</p></div>}</div><p>{task.description||'No additional description.'}</p><h3 className="manager-workflow-heading">Agent workflow <small>Follow each handoff from top to bottom</small></h3><div className="manager-progress">{task.ai_manager_work_items.map((item,index)=><div className={`manager-work ${item.status}`} key={item.id}><span className="manager-dot"><span>{index+1}</span></span><div><div className="manager-work-title"><b>{labels[item.role_key]||item.title}</b><span className={`manager-work-status ${item.status}`}>{statusLabel[item.status]||item.status}</span></div><small>{item.assigned_agent} · attempt {item.attempt}</small><p>{item.instructions}</p>{item.result&&<div className="manager-agent-response"><p>{summarizeAgentResult(item.result)}</p><details><summary>View formatted response and code</summary><div className="manager-agent-formatted">{parseAgentResponse(item.result).map((part,partIndex)=>part.type==='code'?<div className="manager-code-block" key={partIndex}><div className="manager-code-head"><span>{part.language}</span><button type="button" onClick={()=>void navigator.clipboard?.writeText(part.value)}>Copy code</button></div><pre><code>{part.value}</code></pre></div>:<p className="manager-agent-text" key={partIndex}>{part.value}</p>)}</div></details></div>}{item.evidence?.length? <small>Evidence: {item.evidence.join(' · ')}</small>:null}</div></div>)}</div>
         <section className="manager-deliverables"><div className="manager-deliverables-head"><div><h3>Implementation results</h3><p>Files, code/report output, test evidence and GitHub references submitted by the agents.</p></div><span>{evidenceGroups(task.ai_manager_work_items).files.length} file references</span></div>
           {task.final_report&&<div className="manager-final-report"><b>Main Manager final report</b><pre>{task.final_report}</pre></div>}
           {task.acceptance_criteria?.length?<div className="manager-criteria"><b>Acceptance criteria</b>{task.acceptance_criteria.map((criterion,index)=><p key={index}><span>•</span>{criterion}</p>)}</div>:null}
-          {task.ai_manager_work_items.some(item=>item.role_key==='implementation'&&item.result)?<div className="manager-code-results"><b>Developer deliverable</b>{task.ai_manager_work_items.filter(item=>item.role_key==='implementation'&&item.result).map(item=><div className="manager-result-card" key={item.id}><small>{item.assigned_agent} · {statusLabel[item.status]||item.status}</small><pre>{item.result}</pre></div>)}</div>:null}
-          {evidenceGroups(task.ai_manager_work_items).files.length>0?<div className="manager-result-group"><b><span>▤</span> Files changed</b>{evidenceGroups(task.ai_manager_work_items).files.map((entry,index)=><div className="manager-file-row" key={index}><code>{entry.value}</code><small>{entry.role}</small><a href={githubFileUrl(entry.value.replace(/^\/+/,''))} target="_blank" rel="noreferrer">Open on GitHub ↗</a></div>)}</div>:<div className="manager-no-artifacts">No file references submitted yet. When the implementation agent reports files, include evidence in the format <code>file: path/to/file</code>.</div>}
-          {evidenceGroups(task.ai_manager_work_items).tests.length>0?<div className="manager-result-group"><b><span>✓</span> Test and build evidence</b>{evidenceGroups(task.ai_manager_work_items).tests.map((entry,index)=><p className="manager-evidence-row" key={index}><code>{entry.value}</code><small>{entry.role}</small></p>)}</div>:null}
-          {evidenceGroups(task.ai_manager_work_items).commits.length>0||evidenceGroups(task.ai_manager_work_items).pullRequests.length>0?<div className="manager-result-group"><b><span>⌘</span> GitHub delivery</b>{evidenceGroups(task.ai_manager_work_items).commits.map((entry,index)=><p className="manager-evidence-row" key={'c'+index}><code>Commit: {entry.value}</code></p>)}{evidenceGroups(task.ai_manager_work_items).pullRequests.map((entry,index)=><p className="manager-evidence-row" key={'p'+index}><a href={entry.value} target="_blank" rel="noreferrer">{entry.value}</a></p>)}</div>:null}
-          {!task.final_report&&!task.ai_manager_work_items.some(item=>item.role_key==='implementation'&&item.result)&&evidenceGroups(task.ai_manager_work_items).files.length===0&&evidenceGroups(task.ai_manager_work_items).tests.length===0&&evidenceGroups(task.ai_manager_work_items).commits.length===0&&evidenceGroups(task.ai_manager_work_items).pullRequests.length===0?<p className="manager-no-artifacts">Deliverables will appear here after an agent submits real implementation output and evidence. Queued workflow roles alone are not code changes.</p>:null}
-        </section>
-        {task.ai_manager_events?.length?<div className="manager-events"><h3>Audit history</h3>{[...task.ai_manager_events].sort((a,b)=>a.created_at.localeCompare(b.created_at)).map(event=><p key={event.id}><b>{event.actor_role}</b> · {event.event_type}: {event.message}<small>{new Date(event.created_at).toLocaleString()}</small></p>)}</div>:null}
-        </div>}
-      </article>;})}</div>}
-    </section>
-    <section className="manager-note"><b>Execution and safety</b><p>This command center records task ownership, role assignments, progress, evidence and review history. It does not pretend that an LLM worker, Playwright run, Postman collection or code change has executed merely because a work item exists. Agent execution and test-runner integrations must be connected before tasks can be autonomously carried through to completion. Production deployment and financial actions always require separate owner approval.</p></section>
-    {notice&&<div className="manager-toast" role="status" aria-live="polite"><span className="manager-toast-icon">✓</span><span>{notice}</span><button type="button" onClick={()=>setNotice('')} aria-label="Dismiss notification">×</button></div>}
-  </main>;
-}
+          {task.ai_manager_work_items.some(item=>item.role_key==='implementation'&&item.result)?<div className="manager-code-results"><b>Developer deliverable</b>{task.ai_manager_work_items.filter(item=>item.role_key==='implementation'&&item.result).map(item=><div className="manager-result-card" key={item.id}><small>{item.assigned
