@@ -14,8 +14,8 @@ const numberEnv = (name: string, fallback: number) => {
   const value = Number(process.env[name]);
   return Number.isFinite(value) && value >= 0 ? value : fallback;
 };
-const configuredProviders = (): ProviderName[] => {
-  const requested = (process.env.AI_PROVIDER_ORDER || 'gemini,openai,anthropic').split(',').map(v => v.trim().toLowerCase());
+const configuredProviders = (order?: ProviderName[]): ProviderName[] => {
+  const requested = order || (process.env.AI_PROVIDER_ORDER || 'gemini,openai,anthropic').split(',').map(v => v.trim().toLowerCase());
   return [...new Set(requested.filter((v): v is ProviderName => v === 'gemini' || v === 'openai' || v === 'anthropic'))]
     .filter(provider => provider === 'gemini' ? Boolean(process.env.GEMINI_API_KEY) : provider === 'openai' ? Boolean(process.env.OPENAI_API_KEY) : Boolean(process.env.ANTHROPIC_API_KEY));
 };
@@ -90,8 +90,8 @@ export class AIProvidersUnavailableError extends Error {
   status = 503;
   constructor(message: string) { super(message); this.name = 'AIProvidersUnavailableError'; }
 }
-export async function generateWithFallback(input: string, instructions: string, maxOutputTokens = 2048): Promise<ProviderResult> {
-  const providers = configuredProviders();
+export async function generateWithFallback(input: string, instructions: string, maxOutputTokens = 2048, providerOrder?: ProviderName[]): Promise<ProviderResult> {
+  const providers = configuredProviders(providerOrder);
   if (!providers.length) throw new AIProvidersUnavailableError('AI service is unavailable: no provider API keys are configured.');
   const timeoutMs = Math.min(60000, Math.max(1000, numberEnv('AI_PROVIDER_TIMEOUT_MS', DEFAULT_TIMEOUT_MS)));
   const retries = Math.min(4, Math.max(0, Math.floor(numberEnv('AI_PROVIDER_MAX_RETRIES', DEFAULT_RETRIES))));
@@ -152,6 +152,73 @@ export async function generateWithFallback(input: string, instructions: string, 
   }
   throw new AIProvidersUnavailableError(`All configured AI providers are unavailable. No analysis was generated. Last provider error: ${lastMessage.slice(0, 220)}`);
 }
+
+export type AITask = 'trading_analysis' | 'code_generation' | 'structured_reasoning' | 'document_text';
+export type TradingAIResult = { primary: ProviderResult; reviewer: ProviderResult | null; reviewStatus: 'agreed' | 'disagreed' | 'unavailable' | 'disabled' };
+
+export function preferredProviderForTask(task: AITask): ProviderName {
+  switch (task) {
+    case 'document_text':
+      return 'gemini';
+    case 'trading_analysis':
+    case 'code_generation':
+    case 'structured_reasoning':
+    default:
+      return 'openai';
+  }
+}
+
+export async function generateForTask(task: AITask, input: string, instructions: string, maxOutputTokens = 2048): Promise<ProviderResult> {
+  const preferred = preferredProviderForTask(task);
+  const configured = configuredProviders();
+  const order: ProviderName[] = [preferred, ...configured.filter(provider => provider !== preferred)];
+  return generateWithFallback(input, instructions, maxOutputTokens, order);
+}
+
+function extractTradingBias(text: string): 'long' | 'short' | 'wait' | null {
+  const cleaned = text.replace(/\`\`\`(?:json)?/gi, '').replace(/\`\`\`/g, '').trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    const bias = parsed?.setup?.bias ?? parsed?.bias;
+    if (bias === 'long' || bias === 'short' || bias === 'wait') return bias;
+  } catch { /* Reviewer may explain its conclusion in prose. */ }
+  const match = cleaned.match(/(?:final\s+)?(?:bias|verdict|decision)\s*[:=]\s*(long|short|wait)/i);
+  return match ? match[1].toLowerCase() as 'long' | 'short' | 'wait' : null;
+}
+
+export async function generateTradingAnalysis(input: string, instructions: string, maxOutputTokens = 2600): Promise<TradingAIResult> {
+  const configured = configuredProviders();
+  const primaryOrder: ProviderName[] = [
+    ...(configured.includes('openai') ? ['openai' as const] : []),
+    ...(configured.includes('gemini') ? ['gemini' as const] : []),
+    ...(configured.includes('anthropic') ? ['anthropic' as const] : [])
+  ];
+  const primary = await generateWithFallback(input, instructions, maxOutputTokens, primaryOrder.length ? primaryOrder : undefined);
+  if (process.env.AI_DUAL_REVIEW_ENABLED !== 'true') {
+    return { primary, reviewer: null, reviewStatus: 'disabled' };
+  }
+  const reviewerAvailable = primary.provider === 'openai' && configured.includes('gemini');
+  if (!reviewerAvailable) return { primary, reviewer: null, reviewStatus: 'unavailable' };
+
+  const reviewInput = `Independently review the following trading analysis using ONLY the market evidence supplied in the original request. Do not assume the first model is correct. Recompute the directional conclusion from the supplied completed OHLCV candles and indicators. Never invent market facts. Return ONLY JSON: {"bias":"long|short|wait","agrees":true|false,"issues":["..."],"reason":"..."}.
+
+Original analysis:
+${primary.text}
+
+Original market evidence and request:
+${input}`;
+  try {
+    const reviewer = await generateWithFallback(reviewInput, 'You are an independent risk-focused trading analysis reviewer. Be conservative. If data is missing, contradictory, or insufficient, return wait. Do not provide fabricated prices or probabilities.', 900, ['gemini']);
+    const primaryBias = extractTradingBias(primary.text);
+    const reviewerBias = extractTradingBias(reviewer.text);
+    const reviewStatus = primaryBias && reviewerBias ? (primaryBias === reviewerBias ? 'agreed' : 'disagreed') : 'unavailable';
+    return { primary, reviewer, reviewStatus };
+  } catch (error) {
+    console.warn('[ai-provider] independent Gemini trading review unavailable; preserving primary result', error instanceof Error ? error.message : 'unknown error');
+    return { primary, reviewer: null, reviewStatus: 'unavailable' };
+  }
+}
+
 export async function generateGeminiContentWithFallback(contents: unknown, maxOutputTokens = 4096, preferredModel?: string) {
   if (!process.env.GEMINI_API_KEY) throw new AIProvidersUnavailableError('Gemini is not configured for this document format.');
   const models = [...new Set([
