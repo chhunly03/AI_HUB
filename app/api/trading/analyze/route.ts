@@ -72,6 +72,41 @@ async function fetchQuote(market: Market, rawSymbol: string): Promise<Quote | nu
   }
 }
 
+function cleanAssistantAnswer(input: string): string {
+  let answer = input
+    .replace(/^\s*\u0060{3}\s*(?:json|markdown|text)?\s*/i, '')
+    .replace(/\s*\u0060{3}\s*$/i, '')
+    .replace(/^\s*(?:json|response|answer)\s*[:\-]\s*/i, '')
+    .trim();
+
+  // Some providers put the complete structured response inside the answer field.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const parsed = JSON.parse(answer);
+      if (parsed && typeof parsed.answer === 'string') {
+        answer = parsed.answer.trim();
+        continue;
+      }
+    } catch { /* Continue with conservative regex cleanup below. */ }
+
+    const answerField = answer.match(/["']answer["']\s*:\s*("(?:\\.|[^"\\])*")/i);
+    if (answerField?.[1]) {
+      try {
+        answer = JSON.parse(answerField[1]).trim();
+        continue;
+      } catch { /* Keep the original text if the JSON string is malformed. */ }
+    }
+    break;
+  }
+
+  return answer
+    .replace(/^\s*\u0060{3}\s*(?:json|markdown|text)?\s*/i, '')
+    .replace(/\s*\u0060{3}\s*$/i, '')
+    .replace(/^\s*["']answer["']\s*:\s*/i, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function parseOutput(data: any) {
   let raw = typeof data?.output_text === 'string' ? data.output_text.trim() : '';
   if (!raw) raw = (data?.steps || []).filter((step: any) => step?.type === 'model_output')
@@ -87,15 +122,13 @@ function parseOutput(data: any) {
       const value = JSON.parse(candidate);
       if (value && typeof value === 'object') {
         if (typeof value.answer === 'string') {
-          let answer = value.answer.trim();
-          try { const nested = JSON.parse(answer); if (nested && typeof nested.answer === 'string') answer = nested.answer.trim(); } catch { /* Ordinary prose. */ }
-          return { ...value, answer };
+          return { ...value, answer: cleanAssistantAnswer(value.answer) };
         }
         return value;
       }
     } catch { /* Try the next candidate. */ }
   }
-  return { answer: cleaned, flow: [] };
+  return { answer: cleanAssistantAnswer(cleaned), flow: [] };
 }
 
 const fallbackFlow = [
@@ -282,9 +315,9 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
       riskReward: bias !== 'wait' && distance ? 2 : null,
       rationale
     };
-    const finalAnswer = providerResult.reviewStatus === 'disagreed' && reviewerBias
+    const finalAnswer = cleanAssistantAnswer(providerResult.reviewStatus === 'disagreed' && reviewerBias
       ? parsed.answer + `\n\n**Independent review:** GPT and Gemini disagree on direction (GPT: ${proposedBias.toUpperCase()}, Gemini: ${reviewerBias.toUpperCase()}). The setup is therefore set to WAIT until the market evidence becomes clearer.`
-      : parsed.answer;
+      : parsed.answer);
     try { await saveGenerationForCurrentUser('trading-analysis', input, finalAnswer); }
     catch (error) { console.error('Could not save trading analysis:', error); }
     return NextResponse.json({
