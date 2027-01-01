@@ -22,7 +22,7 @@ function db() {
   });
 }
 
-const stageOrder = ['main_manager','sub_manager','implementation','testing','review','feedback_fix','verification'] as const;
+const stageOrder = ['main_manager','sub_manager','implementation','testing','review','feedback_fix','verification','ai_summary'] as const;
 type Stage = typeof stageOrder[number];
 
 const projectContext = `REPOSITORY: chhunly03/AI_HUB (existing project; do not describe it as an unspecified or missing repository).
@@ -39,11 +39,12 @@ const stagePrompts: Record<Stage, string> = {
   testing: 'You are the QA Engineer for the existing AI_HUB repository. Use its actual stack and commands from context. Create a task-specific test plan. Unless test tools were actually executed and output is supplied, label tests NOT RUN and never report them as passed.',
   review: 'You are an independent code reviewer for the existing AI_HUB repository. Review only supplied implementation and test evidence. If actual diffs or test output are absent, say approval is pending and list the precise missing evidence.',
   feedback_fix: 'You are the defect-fix coordinator for the existing AI_HUB repository. Convert supplied review findings into an ordered, project-specific correction checklist. Do not claim code was changed.',
-  verification: 'You are the Main AI Manager final verifier for the existing AI_HUB repository. Check supplied evidence against acceptance criteria. If actual repository changes and required test evidence are missing, report BLOCKED and explain the exact missing capability.'
+  verification: 'You are the Main AI Manager final verifier for the existing AI_HUB repository. Check supplied evidence against acceptance criteria. If actual repository changes and required test evidence are missing, report BLOCKED and explain the exact missing capability.',
+  ai_summary: 'You are the AI Summary Analyst reporting to the project owner. Produce a concise, readable final report with: request and scope; work completed by stage; exact files/commits/PRs only when present in evidence; tests actually run and their recorded outcomes; tests not run; review findings; unresolved blockers and risks; acceptance-criteria status; and recommended next action. Treat agent plans as plans, not completed implementation. Never infer success from a passed AI-planning stage. Explicitly say when evidence is missing. Do not claim deployment or merge unless evidence proves it.'
 };
 
-async function askAgent(stage: Stage, task: { title: string; description: string; acceptance_criteria: string[] }, prior: Array<{ role_key: string; result: string | null }>) {
-  const context = prior.map(item => `## ${item.role_key}\n${item.result || 'No result'}`).join('\n\n');
+async function askAgent(stage: Stage, task: { title: string; description: string; acceptance_criteria: string[] }, prior: Array<{ role_key: string; status?: string; result: string | null; evidence?: string[] }>) {
+  const context = prior.map(item => `## ${item.role_key} (${item.status || 'unknown status'})\n${item.result || 'No result'}\nEvidence: ${(item.evidence || []).join('; ') || 'none recorded'}`).join('\n\n');
   const input = [
     `PROJECT CONTEXT:\n${projectContext}`,
     `TASK: ${task.title}`,
@@ -105,7 +106,7 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     if (claimError) throw claimError;
     if (!claimed) return NextResponse.json({ error: 'Another worker has already claimed this stage. Refresh and try again.' }, { status: 409 });
     await client.from('ai_manager_tasks').update({
-      status: 'in_progress', current_stage: stage === 'main_manager' ? 'planning' : stage === 'review' ? 'independent_review' : stage === 'feedback_fix' ? 'feedback_and_fix' : 'execution',
+      status: 'in_progress', current_stage: stage === 'main_manager' ? 'planning' : stage === 'review' ? 'independent_review' : stage === 'feedback_fix' ? 'feedback_and_fix' : stage === 'verification' ? 'final_verification' : stage === 'ai_summary' ? 'ai_summary' : 'execution',
       updated_at: new Date().toISOString()
     }).eq('id', taskId).eq('user_id', user.id);
     await client.from('ai_manager_events').insert({
@@ -117,7 +118,7 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     let implementationExecution: Awaited<ReturnType<typeof executeImplementation>> | null = null;
     try {
       const prior = (items || []).filter(item => item.status === 'passed' || item.role_key === 'main_manager' && stage !== 'main_manager')
-        .map(item => ({ role_key: item.role_key, result: item.result }));
+        .map(item => ({ role_key: item.role_key, status: item.status, result: item.result, evidence: item.evidence || [] }));
       if (stage === 'implementation') {
         implementationExecution = await executeImplementation(task, prior);
         result = [
@@ -158,26 +159,29 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
 
     const isImplementation = stage === 'implementation';
     const nextStatus = 'passed';
-    const message = isImplementation
-      ? 'Implementation changes were committed to a dedicated GitHub branch and a pull request was created. Automated CI must pass before merging.'
-      : `${next.assigned_agent} completed its AI analysis. This is an AI-generated planning result, not a test or code-change claim.`;
+    const message = stage === 'ai_summary'
+      ? 'AI Summary Analyst generated the final owner-facing report from recorded workflow results and evidence.'
+      : isImplementation
+        ? 'Implementation changes were committed to a dedicated GitHub branch and a pull request was created. Automated CI must pass before merging.'
+        : `${next.assigned_agent} completed its AI analysis. This is an AI-generated planning result, not a test or code-change claim.`;
     await client.from('ai_manager_work_items').update({
       status: nextStatus, result, evidence: implementationExecution ? [implementationExecution.branchUrl, ...(implementationExecution.pullRequestUrl ? [implementationExecution.pullRequestUrl] : []), ...implementationExecution.files] : [], completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
     }).eq('id', next.id);
     await client.from('ai_manager_tasks').update({
-      status: 'in_progress',
-      current_stage: stage === 'main_manager' ? 'planning' : 'execution',
+      status: stage === 'ai_summary' ? 'completed' : 'in_progress',
+      current_stage: stage === 'ai_summary' ? 'complete' : stage === 'main_manager' ? 'planning' : stage === 'verification' ? 'final_verification' : 'execution',
+      ...(stage === 'ai_summary' ? { final_report: result } : {}),
       updated_at: new Date().toISOString()
     }).eq('id', taskId);
     await client.from('ai_manager_events').insert({
       task_id: taskId, work_item_id: next.id, actor_role: stage,
-      event_type: isImplementation ? 'implementation_proposal_ready' : 'agent_completed',
+      event_type: stage === 'ai_summary' ? 'final_summary_created' : isImplementation ? 'implementation_proposal_ready' : 'agent_completed',
       message
     });
     return NextResponse.json({
       ok: true, stage, status: nextStatus, blocked: false,
       message, result, implementation: implementationExecution,
-      next_action: isImplementation ? 'Review the generated pull request and wait for repository CI before merging.' : 'Run the next agent stage.'
+      next_action: stage === 'ai_summary' ? 'Review the final AI summary and its evidence.' : isImplementation ? 'Review the generated pull request and wait for repository CI before merging.' : 'Run the next agent stage.'
     });
   } catch (error) {
     console.error('[AI Manager execution]', error);
