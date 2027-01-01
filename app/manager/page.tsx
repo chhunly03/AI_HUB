@@ -9,7 +9,7 @@ type WorkItem = { id: string; role_key: string; title: string; status: string; a
 type Task = { id: string; title: string; description: string; priority: string; status: string; current_stage: string; created_at: string; final_report?: string | null; acceptance_criteria?: string[]; ai_manager_work_items: WorkItem[]; ai_manager_events?: { id: string; actor_role: string; event_type: string; message: string; created_at: string }[] };
 const labels: Record<string,string> = { main_manager:'Main AI Manager', sub_manager:'Sub-Manager', implementation:'Implementation', testing:'Testing · Playwright / Postman', review:'Independent Review', feedback_fix:'Feedback & Fix', verification:'Final Verification', ai_summary:'AI Summary' };
 const statusLabel: Record<string,string> = { queued:'Waiting', in_progress:'Working now', passed:'Completed', changes_requested:'Needs changes', blocked:'Blocked', skipped:'Skipped' };
-const stageLabel: Record<string,string> = { intake:'Task received', planning:'Planning', execution:'Agents working', independent_review:'Independent review', feedback_and_fix:'Fixing feedback', complete:'Completed', blocked:'Blocked', ai_summary:'AI Summary' };
+const stageLabel: Record<string,string> = { intake:'Task received', planning:'Planning', execution:'Agents working', independent_review:'Independent review', feedback_and_fix:'Fixing feedback', complete:'Completed', blocked:'Blocked', final_verification:'Final Verification', ai_summary:'AI Summary' };
 function evidenceGroups(items: WorkItem[]) {
   const all = items.flatMap(item =>
     (item.evidence || []).map(value => ({
