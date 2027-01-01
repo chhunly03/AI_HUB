@@ -44,7 +44,7 @@ The analyst is educational only. It does not connect to brokers, execute trades 
 
 ### Dual-provider GPT and Gemini routing
 
-AI text requests can use task-based routing rather than relying only on a fixed provider order. Trading analysis and code/reasoning tasks prefer OpenAI; image, video, audio, document-text and Google-grounded tasks prefer Gemini. If the preferred provider is unavailable, the configured provider fallback order is used.
+AI text requests can use task-based routing rather than relying only on a fixed provider order. Trading analysis and code-generation tasks prefer OpenAI; text-document tasks prefer Gemini. If the preferred provider is unavailable, the configured provider fallback order is used. PDF document analysis remains on Gemini's existing multimodal document endpoint; this change does not claim to add video/audio processing or Google Search grounding.
 
 For trading analysis, GPT is the primary analyst when its key is configured. When both GPT and Gemini are configured and `AI_DUAL_REVIEW_ENABLED=true`, Gemini independently reviews the same verified market evidence. A directional disagreement forces the displayed setup to WAIT; a missing review never fabricates a second opinion and does not block the primary answer. Provider identity and review status are returned as response metadata. This is a disagreement check, not a guarantee of correctness.
 
