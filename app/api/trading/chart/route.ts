@@ -170,18 +170,18 @@ async function fetchYahoo(market: Market, symbol: string, timeframe: string, lim
       const response = await fetch(host + '/v8/finance/chart/' + encodeURIComponent(ticker) + '?range=' + config.range + '&interval=' + config.interval, {
         cache: 'no-store', headers: { 'User-Agent': 'Mozilla/5.0 SparkToolsAI/1.0' }, signal: AbortSignal.timeout(5000)
       });
-      if (!response.ok) return null;
+      if (!response.ok) continue;
       const payload = await response.json();
       const result = payload?.chart?.result?.[0];
       const timestamps: number[] = result?.timestamp || [];
       const quote = result?.indicators?.quote?.[0];
-      if (!quote) return null;
+      if (!quote) continue;
       const candles: Candle[] = timestamps.map((time, index) => ({
         time, open: Number(quote.open?.[index]), high: Number(quote.high?.[index]),
         low: Number(quote.low?.[index]), close: Number(quote.close?.[index]),
         volume: Number(quote.volume?.[index])
       })).filter(c => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) && c.open > 0 && c.high > 0 && c.low > 0 && c.close > 0);
-      if (!candles.length) return null;
+      if (!candles.length) continue;
       if (['30m','3m','4h','6h','8h','12h','3d'].includes(timeframe)) {
         const bucketSize = timeframe === '30m' ? 1800 : timeframe === '3m' ? 180 : timeframe === '4h' ? 14400 : timeframe === '6h' ? 21600 : timeframe === '8h' ? 28800 : timeframe === '12h' ? 43200 : 259200;
         const buckets = new Map<number, Candle[]>();
