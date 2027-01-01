@@ -66,7 +66,8 @@ function isRetryableProviderFailure(message: string | null | undefined) {
 }
 
 function isLegacyImplementationBlock(item: { role_key: string; result: string | null }) {
-  return item.role_key === 'implementation' && Boolean(item.result && /implementation plan saved|repository changes have not been applied|repository-write executor/i.test(item.result));
+  // Older releases marked every successful implementation plan as blocked; the saved result itself is the plan, not the status message.
+  return item.role_key === 'implementation';
 }
 
 export async function POST(_request: Request, context: { params: Promise<{ taskId: string }> }) {
