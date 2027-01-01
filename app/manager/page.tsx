@@ -7,7 +7,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 
 type WorkItem = { id: string; role_key: string; title: string; status: string; assigned_agent: string; instructions: string; result?: string | null; evidence?: string[]; attempt: number };
 type Task = { id: string; title: string; description: string; priority: string; status: string; current_stage: string; created_at: string; final_report?: string | null; acceptance_criteria?: string[]; ai_manager_work_items: WorkItem[]; ai_manager_events?: { id: string; actor_role: string; event_type: string; message: string; created_at: string }[] };
-const labels: Record<string,string> = { main_manager:'Main AI Manager', sub_manager:'Sub-Manager', implementation:'Implementation', testing:'Testing · Playwright / Postman', review:'Independent Review', feedback_fix:'Feedback & Fix', verification:'Final Verification' };
+const labels: Record<string,string> = { main_manager:'Main AI Manager', sub_manager:'Sub-Manager', implementation:'Implementation', testing:'Testing · Playwright / Postman', review:'Independent Review', feedback_fix:'Feedback & Fix', verification:'Final Verification', ai_summary:'AI Summary' };
 const statusLabel: Record<string,string> = { queued:'Waiting', in_progress:'Working now', passed:'Completed', changes_requested:'Needs changes', blocked:'Blocked', skipped:'Skipped' };
 const stageLabel: Record<string,string> = { intake:'Task received', planning:'Planning', execution:'Agents working', independent_review:'Independent review', feedback_and_fix:'Fixing feedback', complete:'Completed', blocked:'Blocked', ai_summary:'AI Summary' };
 function evidenceGroups(items: WorkItem[]) {
@@ -35,7 +35,9 @@ function evidenceGroups(items: WorkItem[]) {
 }
 
 function githubFileUrl(path: string) {
-  return 'https://github.com/chhunly03/AI_HUB/blob/main/' + path.split('/').map(encodeURIComponent).join('/');
+  const url = new URL('https://github.com/chhunly03/AI_HUB/blob/main/');
+  url.pathname += path.split('/').map(segment => encodeURIComponent(segment)).join('/');
+  return url.toString();
 }
 
 type AgentResponsePart = { type: 'text' | 'code'; value: string; language?: string };
@@ -137,14 +139,14 @@ export default function ManagerPage() {
   async function runNextAgent(taskId: string) {
     setExecutingTask(taskId); setError(''); setNotice('');
     try {
-      for (let step = 0; step < 7; step += 1) {
+      for (let step = 0; step < 8; step += 1) {
         const response = await fetch('/api/manager/tasks/' + encodeURIComponent(taskId) + '/execute', { method: 'POST' });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'Agent execution failed.');
         await load();
         if (data.blocked) { setNotice(data.message || 'Agent workflow is blocked pending a required integration.'); break; }
-        if (data.stage === 'verification') {
-          setNotice('AI Manager completed the task. Final verification and evidence are ready to review.');
+        if (data.stage === 'ai_summary') {
+          setNotice('AI Manager completed the workflow and generated the final AI summary.');
           break;
         }
       }
