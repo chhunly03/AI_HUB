@@ -23,14 +23,21 @@ function db() {
 const stageOrder = ['main_manager','sub_manager','implementation','testing','review','feedback_fix','verification'] as const;
 type Stage = typeof stageOrder[number];
 
+const projectContext = `REPOSITORY: chhunly03/AI_HUB (existing project; do not describe it as an unspecified or missing repository).
+STACK: Next.js 16.5.1 App Router, React 19, TypeScript 5.7, Node.js 22+; Python 3.12 FastAPI AI service; Supabase persistence; Playwright E2E and Node.js unit tests.
+ROOT AREAS: app/ (Next.js routes and pages), components/, lib/, ai-service/app/ (FastAPI analyst, forecasting, training, zones, market stream), ai-service/tests/, tests/, scripts/, docs/, supabase/.
+KNOWN PROJECT FILES: package.json, tsconfig.json, .github/workflows/ci.yml, README.md, docs/ai-manager-orchestration.md, app/api/manager/tasks/, app/manager/page.tsx.
+VALIDATION COMMANDS: npm run typecheck; npm run test:unit; npm run test:e2e; npm run build; from ai-service run python -m compileall -q app tests and pytest -q.
+CONSTRAINTS: preserve existing features and trading behavior; never fabricate prices, forecast certainty, test results, file edits, commits, or deployments. This context is a repository overview, not proof that any particular file was opened during this stage. For exact edits, request or use actual file contents and record changed-file evidence.`;
+
 const stagePrompts: Record<Stage, string> = {
-  main_manager: 'You are the Main AI Manager. Analyze the owner request. Return a concise execution brief with objective, scope, assumptions, risks, ordered deliverables, and measurable acceptance criteria. Do not claim to have inspected or changed repository files.',
-  sub_manager: 'You are the Engineering Sub-Manager. Turn the supplied brief into a practical delegation plan for implementation, QA, independent review, and fixes. Identify dependencies, exact deliverables, and verification requirements. Do not claim any work has run.',
-  implementation: 'You are the Implementation Engineer. Produce an implementation proposal based only on the supplied task and context. List likely files to inspect, concrete change plan, risks, and representative code only where enough context exists. Do not invent repository contents, do not claim files were edited, and clearly label code as a proposal rather than a committed change.',
-  testing: 'You are the QA Engineer. Create a test plan from the task and available implementation evidence. You cannot run Playwright or Postman in this request, so explicitly say tests are NOT RUN and never report them as passed.',
-  review: 'You are an independent code reviewer. Review only the supplied implementation and test evidence. If actual changed files or test output are absent, report that review cannot approve the work and list required evidence.',
-  feedback_fix: 'You are the defect-fix coordinator. Convert supplied review findings into an ordered correction checklist. Do not claim code was changed.',
-  verification: 'You are the Main Manager final verifier. Check whether the supplied evidence proves every acceptance criterion. If repository changes and actual test evidence are missing, report BLOCKED, not complete.'
+  main_manager: 'You are the Main AI Manager for the existing AI_HUB repository. Use the supplied repository context to ground the task brief. Do not ask the owner to provide the stack again. Separate known repository facts from assumptions and identify files or modules that need exact inspection.',
+  sub_manager: 'You are the Engineering Sub-Manager for the existing AI_HUB repository. Use the supplied repository context to create a practical delegation plan with concrete project paths, dependencies, deliverables and verification requirements. Do not claim work has run.',
+  implementation: 'You are the Implementation Engineer working on the existing AI_HUB repository. The repository and technology stack are supplied in the context; do not produce a generic proposal claiming they were not provided. Use the known paths to identify the most relevant files and describe the exact inspection and change sequence. Clearly distinguish known repository structure from files that still need to be opened. Do not invent file contents, claim edits, or report commits. If this execution environment cannot write to GitHub, state that limitation once in a short "Execution boundary" section after the project-specific implementation plan.',
+  testing: 'You are the QA Engineer for the existing AI_HUB repository. Use its actual stack and commands from context. Create a task-specific test plan. Unless test tools were actually executed and output is supplied, label tests NOT RUN and never report them as passed.',
+  review: 'You are an independent code reviewer for the existing AI_HUB repository. Review only supplied implementation and test evidence. If actual diffs or test output are absent, say approval is pending and list the precise missing evidence.',
+  feedback_fix: 'You are the defect-fix coordinator for the existing AI_HUB repository. Convert supplied review findings into an ordered, project-specific correction checklist. Do not claim code was changed.',
+  verification: 'You are the Main AI Manager final verifier for the existing AI_HUB repository. Check supplied evidence against acceptance criteria. If actual repository changes and required test evidence are missing, report BLOCKED and explain the exact missing capability.'
 };
 
 async function askGemini(stage: Stage, task: { title: string; description: string; acceptance_criteria: string[] }, prior: Array<{ role_key: string; result: string | null }>) {
@@ -39,7 +46,7 @@ async function askGemini(stage: Stage, task: { title: string; description: strin
   const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
   const context = prior.map(item => `## ${item.role_key}\n${item.result || 'No result'}`).join('\n\n');
   const input = [
-    `TASK: ${task.title}`,
+    `PROJECT CONTEXT:\n${projectContext}`,\n    `TASK: ${task.title}`,
     `DESCRIPTION: ${task.description || '(not provided)'}`,
     `ACCEPTANCE CRITERIA: ${task.acceptance_criteria?.join('; ') || '(not specified)'}`,
     context ? `PRIOR AGENT OUTPUTS:\n${context}` : ''
@@ -51,7 +58,7 @@ async function askGemini(stage: Stage, task: { title: string; description: strin
       model,
       input,
       system_instruction: stagePrompts[stage],
-      generation_config: { max_output_tokens: stage === 'implementation' ? 5000 : 2500 },
+      generation_config: { max_output_tokens: stage === 'implementation' ? 3500 : 2200 },
       store: false
     }),
     signal: AbortSignal.timeout(50000),
@@ -122,7 +129,7 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     const isImplementation = stage === 'implementation';
     const nextStatus = isImplementation ? 'blocked' : 'passed';
     const message = isImplementation
-      ? 'Gemini prepared an implementation proposal. Applying changes to repository files requires the repository-write adapter; no files were changed.'
+      ? 'Project-aware implementation plan generated. This stage is blocked only because the AI Manager runtime has no GitHub repository-write integration; no repository files were changed.'
       : `${next.assigned_agent} completed its AI analysis. This is an AI-generated planning result, not a test or code-change claim.`;
     await client.from('ai_manager_work_items').update({
       status: nextStatus, result, evidence: [], completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
@@ -140,7 +147,7 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     return NextResponse.json({
       ok: true, stage, status: nextStatus, blocked: isImplementation,
       message, result,
-      next_action: isImplementation ? 'Connect a GitHub repository-write adapter to apply reviewed changes safely.' : 'Run the next agent stage.'
+      next_action: isImplementation ? 'Enable a scoped GitHub write integration for the AI Manager, then rerun implementation with branch-only commits and test evidence.' : 'Run the next agent stage.'
     });
   } catch (error) {
     console.error('[AI Manager execution]', error);
