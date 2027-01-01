@@ -38,6 +38,17 @@ alter table public.ai_manager_work_items drop constraint if exists ai_manager_wo
 alter table public.ai_manager_work_items add constraint ai_manager_work_items_role_key_check
   check (role_key in ('main_manager','sub_manager','implementation','testing','review','feedback_fix','verification','ai_summary'));
 
+-- Add the new final-summary stage to existing unfinished tasks without duplicating it.
+insert into public.ai_manager_work_items (task_id, role_key, title, status, assigned_agent, instructions)
+select t.id, 'ai_summary', 'AI Summary — final owner report', 'queued', 'AI Summary Analyst',
+       'Summarize recorded workflow results and evidence. Separate completed work, verified tests, unverified claims, blockers and next actions.'
+from public.ai_manager_tasks t
+where t.status not in ('completed', 'cancelled')
+  and not exists (
+    select 1 from public.ai_manager_work_items w
+    where w.task_id = t.id and w.role_key = 'ai_summary'
+  );
+
 create table if not exists public.ai_manager_events (
   id uuid primary key default gen_random_uuid(),
   task_id uuid not null references public.ai_manager_tasks(id) on delete cascade,
