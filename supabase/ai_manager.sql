@@ -20,7 +20,7 @@ create table if not exists public.ai_manager_tasks (
 create table if not exists public.ai_manager_work_items (
   id uuid primary key default gen_random_uuid(),
   task_id uuid not null references public.ai_manager_tasks(id) on delete cascade,
-  role_key text not null check (role_key in ('main_manager','sub_manager','implementation','testing','review','feedback_fix','verification')),
+  role_key text not null check (role_key in ('main_manager','sub_manager','implementation','testing','review','feedback_fix','verification','ai_summary')),
   title text not null,
   status text not null default 'queued' check (status in ('queued','in_progress','passed','changes_requested','blocked','skipped')),
   assigned_agent text not null,
@@ -33,6 +33,10 @@ create table if not exists public.ai_manager_work_items (
   updated_at timestamptz not null default now(),
   unique(task_id, role_key, attempt)
 );
+
+alter table public.ai_manager_work_items drop constraint if exists ai_manager_work_items_role_key_check;
+alter table public.ai_manager_work_items add constraint ai_manager_work_items_role_key_check
+  check (role_key in ('main_manager','sub_manager','implementation','testing','review','feedback_fix','verification','ai_summary'));
 
 create table if not exists public.ai_manager_events (
   id uuid primary key default gen_random_uuid(),
