@@ -5,6 +5,17 @@ export const runtime = 'nodejs';
 type Market = 'crypto' | 'stocks' | 'forex' | 'commodities' | 'indices' | 'etfs';
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume?: number };
 
+function yahooSymbolCandidates(market: Market, raw: string): string[] {
+  const symbol = raw.trim().toUpperCase().replace(/\\s+/g, '');
+  if (market === 'commodities' && ['GOLD','XAUUSD'].includes(symbol)) {
+    // Yahoo's GC=F intraday history can be unavailable while other gold
+    // instruments remain queryable. Keep source symbol explicit in metadata.
+    return ['GC=F', '^XAU', 'XAUUSD=X'];
+  }
+  if (market === 'commodities' && ['SILVER','XAGUSD'].includes(symbol)) return ['SI=F', 'XAGUSD=X'];
+  return [yahooSymbol(market, symbol)];
+}
+
 function yahooSymbol(market: Market, raw: string) {
   const symbol = raw.trim().toUpperCase().replace(/\\s+/g, '');
   if (market === 'forex') return symbol.includes('=X') ? symbol : symbol.replace('/', '') + '=X';
@@ -118,7 +129,8 @@ function aggregateCandles(candles: Candle[], bucketSeconds: number, limit: numbe
 async function fetchYahooFiveMinuteFallback(market: Market, symbol: string, limit: number): Promise<Candle[] | null> {
   // Yahoo sometimes omits the 5m futures series while still serving 1m bars.
   // Aggregate only real 1m OHLCV candles; do not synthesize missing prices.
-  const ticker = yahooSymbol(market, symbol);
+  const tickers = yahooSymbolCandidates(market, symbol);
+  for (const ticker of tickers) {
   for (const host of ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com']) {
     try {
       const response = await fetch(host + '/v8/finance/chart/' + encodeURIComponent(ticker) + '?range=5d&interval=1m', {
@@ -142,16 +154,18 @@ async function fetchYahooFiveMinuteFallback(market: Market, symbol: string, limi
       })).filter(row => [row.time,row.open,row.high,row.low,row.close].every(Number.isFinite) &&
         row.open > 0 && row.high > 0 && row.low > 0 && row.close > 0);
       if (minuteCandles.length >= 5) return aggregateCandles(minuteCandles, 300, limit);
-    } catch { /* Try the second Yahoo host. */ }
+    } catch { /* Try the next Yahoo host and symbol. */ }
+  }
   }
   return null;
 }
 
 async function fetchYahoo(market: Market, symbol: string, timeframe: string, limit = 120): Promise<Candle[] | null> {
   const config = yahooIntervals[timeframe];
-  const ticker = yahooSymbol(market, symbol);
+  const tickers = yahooSymbolCandidates(market, symbol);
   const hosts = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
-  const results = await Promise.all(hosts.map(async (host): Promise<Candle[] | null> => {
+  for (const ticker of tickers) {
+    for (const host of hosts) {
     try {
       const response = await fetch(host + '/v8/finance/chart/' + encodeURIComponent(ticker) + '?range=' + config.range + '&interval=' + config.interval, {
         cache: 'no-store', headers: { 'User-Agent': 'Mozilla/5.0 SparkToolsAI/1.0' }, signal: AbortSignal.timeout(5000)
@@ -182,9 +196,10 @@ async function fetchYahoo(market: Market, symbol: string, timeframe: string, lim
         })).slice(-limit);
       }
       return candles.slice(-limit);
-    } catch { return null; }
-  }));
-  return results.find((result): result is Candle[] => Boolean(result?.length)) || null;
+    } catch { /* Try the next Yahoo host and symbol. */ }
+    }
+  }
+  return null;
 }
 
 export async function GET(request: Request) {
