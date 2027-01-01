@@ -273,6 +273,7 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
     catch (error) { console.error('Could not save trading analysis:', error); }
     return NextResponse.json({
       answer: finalAnswer, flow: safeFlow, quote, technical, setup,
+      chartLine: candles.slice(-80).map(candle => ({ time: candle.time, value: candle.close })),
       marketData: { symbol: symbol.toUpperCase(), market, timeframe, source: quote?.source || 'No public quote available' },
       modelPrediction,
       aiProvider: {
