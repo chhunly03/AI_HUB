@@ -20,7 +20,7 @@ function evidenceGroups(items: WorkItem[]) {
   );
   const match = (prefix: string) =>
     all
-      .filter(entry => entry.value.toLowerCase().startsWith(`${prefix}:`))
+      .filter(entry => entry.value.toLowerCase().startsWith(prefix + ':'))
       .map(entry => ({
         ...entry,
         value: entry.value.slice(prefix.length + 1).trim()
