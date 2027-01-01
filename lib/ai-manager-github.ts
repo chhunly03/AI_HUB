@@ -108,7 +108,10 @@ export async function executeImplementation(task: {
 
   const sourceFiles = await Promise.all(paths.map(async path => {
     const file = await github<{ content?: string; encoding?: string; type?: string }>(`/repos/${OWNER}/${REPO}/contents/${encodeURIComponent(path).replace(/%2F/g, '/') }?ref=${encodeURIComponent(branchBase)}`);
-    if (file.type !== 'file' || file.encoding !== 'base64' || !file.content) throw new Error(`Could not read source file: ${path}`);
+    if (file.type !== 'file' || file.encoding !== 'base64' || typeof file.content !== 'string') {
+      throw new Error(`Could not read source file: ${path}`);
+    }
+    // Empty files such as Python package __init__.py are valid source files.
     return { path, content: Buffer.from(file.content.replace(/\n/g, ''), 'base64').toString('utf8') };
   }));
 
