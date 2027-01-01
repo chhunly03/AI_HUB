@@ -134,16 +134,31 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const body = await request.json().catch(() => null);
-  const title = typeof body?.title === 'string' ? body.title.trim() : '';
-  const description = typeof body?.description === 'string' ? body.description.trim() : '';
+  const rawTitle = typeof body?.title === 'string' ? body.title.trim() : '';
+  const rawDescription = typeof body?.description === 'string' ? body.description.trim() : '';
   const priority = ['low', 'normal', 'high', 'urgent'].includes(body?.priority) ? body.priority : 'normal';
-  const criteria = Array.isArray(body?.acceptance_criteria)
+  
+  // If no title was provided or it's a generic request like "pls we should add in this website",
+  // default to a structured enhancement task so the orchestration pipeline can run successfully.
+  const title = rawTitle.length >= 3 
+    ? rawTitle 
+    : (rawDescription ? rawDescription.slice(0, 100) : 'Implement requested website features and enhancements');
+
+  const description = rawDescription.length > 0 
+    ? rawDescription 
+    : (rawTitle.length >= 3 ? rawTitle : 'Implement requested website features and improvements across the project codebase according to requirements.');
+
+  const criteria = Array.isArray(body?.acceptance_criteria) && body.acceptance_criteria.length > 0
     ? body.acceptance_criteria
         .filter((v: unknown): v is string => typeof v === 'string')
         .map((v: string) => v.trim())
         .filter(Boolean)
         .slice(0, 20)
-    : [];
+    : [
+        'Inspect existing codebase and preserve current behavior',
+        'Implement requested feature cleanly and robustly',
+        'Verify with tests and ensure zero regressions'
+      ];
 
   if (title.length < 3 || title.length > 160 || description.length > 12000) {
     return NextResponse.json(
