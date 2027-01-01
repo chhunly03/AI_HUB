@@ -46,7 +46,8 @@ async function askGemini(stage: Stage, task: { title: string; description: strin
   const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').replace(/^models\//, '');
   const context = prior.map(item => `## ${item.role_key}\n${item.result || 'No result'}`).join('\n\n');
   const input = [
-    `PROJECT CONTEXT:\n${projectContext}`,\n    `TASK: ${task.title}`,
+    `PROJECT CONTEXT:\n${projectContext}`,
+    `TASK: ${task.title}`,
     `DESCRIPTION: ${task.description || '(not provided)'}`,
     `ACCEPTANCE CRITERIA: ${task.acceptance_criteria?.join('; ') || '(not specified)'}`,
     context ? `PRIOR AGENT OUTPUTS:\n${context}` : ''
