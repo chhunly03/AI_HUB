@@ -11,7 +11,7 @@ type FlowSignal = 'bullish' | 'bearish' | 'neutral' | 'caution';
 type FlowStep = { stage: string; title: string; detail: string; signal: FlowSignal };
 type MarketQuote = { symbol: string; name?: string; price: number; currency: string; changePercent?: number; high?: number; low?: number; volume?: number; asOf?: string; source: string };
 type TradeSetup = { market: Market; symbol: string; timeframe: string; bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
-type Message = { id: string; role: Role; content: string; createdAt: string; flow?: FlowStep[]; quote?: MarketQuote | null; setup?: TradeSetup };
+type Message = { id: string; role: Role; content: string; createdAt: string; flow?: FlowStep[]; quote?: MarketQuote | null; setup?: TradeSetup; chartLine?: { time: number; value: number }[] };
 type Conversation = { id: string; title: string; messages: Message[]; updatedAt: string };
 type ForecastItem = { horizon: string; status: string; bias?: 'bullish' | 'bearish' | 'neutral'; predicted_mid?: number; lower?: number; upper?: number; validation_samples?: number; directional_hit_rate?: number | null; message?: string };
 type ForecastPathPoint = { step: number; time: number; predicted_mid: number; lower: number; upper: number; validation_samples: number };
@@ -119,7 +119,7 @@ export default function TradingAnalystPage() {
             id: crypto.randomUUID(), role: 'assistant',
             content: typeof data.answer === 'string' ? data.answer : 'Analysis returned no explanation.',
             createdAt: new Date().toISOString(), flow: data.flow,
-            quote: data.quote || null, setup: data.setup || undefined
+            quote: data.quote || null, setup: data.setup || undefined, chartLine: Array.isArray(data.chartLine) ? data.chartLine : undefined
           });
           setAutomaticAnalysisError('');
         }
@@ -242,7 +242,7 @@ export default function TradingAnalystPage() {
       if (!response.ok) throw new Error(data.error || 'Could not reach the AI analyst.');
       const assistantMessage: Message = {
         id: crypto.randomUUID(), role: 'assistant', content: data.answer,
-        createdAt: new Date().toISOString(), flow: data.flow, quote: data.quote || null, setup: data.setup || undefined
+        createdAt: new Date().toISOString(), flow: data.flow, quote: data.quote || null, setup: data.setup || undefined, chartLine: Array.isArray(data.chartLine) ? data.chartLine : undefined
       };
       const completed = { ...updated, messages: [...updated.messages, assistantMessage], updatedAt: new Date().toISOString() };
       updateConversation(completed);
@@ -373,7 +373,7 @@ export default function TradingAnalystPage() {
               <p className="trading-forecast-disclaimer">Statistical scenarios, not guaranteed outcomes. No calibrated probability is claimed. Forecasts are withheld when source or history is insufficient.</p>
             </section>
 
-            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} setup={automaticAnalysis?.setup || latestSetup} forecast={forecastResult} forecastLoading={forecastLoading} forecastError={forecastError} />
+            <TradingCandlestickChart market={market} symbol={symbol} timeframe={timeframe} setup={automaticAnalysis?.setup || latestSetup} forecast={forecastResult} forecastLoading={forecastLoading} forecastError={forecastError} analysisLine={automaticAnalysis?.chartLine || activeConversation?.messages.slice().reverse().find(message => message.role === 'assistant' && message.chartLine)?.chartLine || []} />
           </div>
         </div>
       </section>
