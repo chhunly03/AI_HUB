@@ -96,6 +96,57 @@ async function fetchCoinbase(symbol: string, timeframe: string): Promise<Candle[
   } catch { return null; }
 }
 
+
+function aggregateCandles(candles: Candle[], bucketSeconds: number, limit: number): Candle[] {
+  const buckets = new Map<number, Candle[]>();
+  for (const candle of candles) {
+    const bucket = Math.floor(candle.time / bucketSeconds) * bucketSeconds;
+    const rows = buckets.get(bucket) || [];
+    rows.push(candle);
+    buckets.set(bucket, rows);
+  }
+  return [...buckets.entries()].sort((a,b) => a[0]-b[0]).map(([time, rows]) => ({
+    time,
+    open: rows[0].open,
+    high: Math.max(...rows.map(row => row.high)),
+    low: Math.min(...rows.map(row => row.low)),
+    close: rows[rows.length - 1].close,
+    volume: rows.reduce((sum, row) => sum + (row.volume || 0), 0),
+  })).slice(-limit);
+}
+
+async function fetchYahooFiveMinuteFallback(market: Market, symbol: string, limit: number): Promise<Candle[] | null> {
+  // Yahoo sometimes omits the 5m futures series while still serving 1m bars.
+  // Aggregate only real 1m OHLCV candles; do not synthesize missing prices.
+  const ticker = yahooSymbol(market, symbol);
+  for (const host of ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com']) {
+    try {
+      const response = await fetch(host + '/v8/finance/chart/' + encodeURIComponent(ticker) + '?range=5d&interval=1m', {
+        cache: 'no-store',
+        headers: { 'User-Agent': 'Mozilla/5.0 SparkToolsAI/1.0' },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) continue;
+      const payload = await response.json();
+      const result = payload?.chart?.result?.[0];
+      const timestamps: number[] = result?.timestamp || [];
+      const quote = result?.indicators?.quote?.[0];
+      if (!quote || !timestamps.length) continue;
+      const minuteCandles: Candle[] = timestamps.map((time, index) => ({
+        time,
+        open: Number(quote.open?.[index]),
+        high: Number(quote.high?.[index]),
+        low: Number(quote.low?.[index]),
+        close: Number(quote.close?.[index]),
+        volume: Number(quote.volume?.[index] || 0),
+      })).filter(row => [row.time,row.open,row.high,row.low,row.close].every(Number.isFinite) &&
+        row.open > 0 && row.high > 0 && row.low > 0 && row.close > 0);
+      if (minuteCandles.length >= 5) return aggregateCandles(minuteCandles, 300, limit);
+    } catch { /* Try the second Yahoo host. */ }
+  }
+  return null;
+}
+
 async function fetchYahoo(market: Market, symbol: string, timeframe: string, limit = 120): Promise<Candle[] | null> {
   const config = yahooIntervals[timeframe];
   const ticker = yahooSymbol(market, symbol);
@@ -167,11 +218,15 @@ export async function GET(request: Request) {
   } else {
     candles = await fetchYahoo(market, symbol, timeframe, candleLimit);
     if (candles?.length) source = 'Yahoo Finance chart data';
+    if (!candles?.length && market === 'commodities' && timeframe === '5m') {
+      candles = await fetchYahooFiveMinuteFallback(market, symbol, candleLimit);
+      if (candles?.length) source = 'Yahoo Finance 1m OHLCV aggregated to 5m';
+    }
   }
 
   if (!candles?.length) {
     return NextResponse.json({
-      error: 'No public candlestick feed responded for ' + symbol + '. Binance public-data endpoints, OKX, Coinbase and Yahoo Finance did not return usable candles. Check that your server can access these HTTPS domains, then retry.',
+      error: 'Yahoo Finance did not return usable ' + timeframe + ' candles for ' + symbol + '. Check provider availability, symbol mapping and server HTTPS access, then retry.',
       symbol, market, timeframe
     }, { status: 502 });
   }
