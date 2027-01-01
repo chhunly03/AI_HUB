@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
-import { generateWithFallback } from '@/lib/ai-provider';
+import { generateTradingAnalysis } from '@/lib/ai-provider';
 
 export const runtime = 'nodejs';
 
@@ -218,7 +218,7 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
 
     let providerResult;
     try {
-      providerResult = await generateWithFallback(input, systemInstruction, 2600);
+      providerResult = await generateTradingAnalysis(input, systemInstruction, 2600);
     } catch (providerError) {
       console.error('[trading-ai] all providers failed; analysis withheld:', providerError);
       return NextResponse.json({
@@ -226,7 +226,12 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
         code: 'AI_PROVIDERS_UNAVAILABLE'
       }, { status: 503 });
     }
-    const parsed = parseOutput({ output_text: providerResult.text });
+    const parsed = parseOutput({ output_text: providerResult.primary.text });
+    const reviewerParsed = providerResult.reviewer ? parseOutput({ output_text: providerResult.reviewer.text }) : null;
+    const reviewerBias = reviewerParsed?.bias === 'long' || reviewerParsed?.bias === 'short' || reviewerParsed?.bias === 'wait'
+      ? reviewerParsed.bias
+      : reviewerParsed?.setup?.bias === 'long' || reviewerParsed?.setup?.bias === 'short' || reviewerParsed?.setup?.bias === 'wait'
+        ? reviewerParsed.setup.bias : null;
     if (!parsed?.answer || typeof parsed.answer !== 'string') return NextResponse.json({ error: 'The AI returned an empty response. Please try again.' }, { status: 502 });
     const allowed = ['bullish', 'bearish', 'neutral', 'caution'];
     const flow = Array.isArray(parsed.flow) ? parsed.flow.slice(0, 6).map((step: any, index: number) => ({
@@ -241,13 +246,15 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
     let bias: 'long' | 'short' | 'wait' = !technical || technical.trend === 'mixed' ||
       (proposedBias === 'long' && technical.trend !== 'bullish') ||
       (proposedBias === 'short' && technical.trend !== 'bearish') ? 'wait' : proposedBias;
+    // Independent Gemini disagreement is a safety veto, never a forced directional signal.
+    if (providerResult.reviewStatus === 'disagreed' && reviewerBias && reviewerBias !== proposedBias) bias = 'wait';
     if (modelPrediction?.status === 'PREDICTED') {
       const modelBias = modelPrediction.bias === 'buy' ? 'long' : modelPrediction.bias === 'sell' ? 'short' : 'wait';
       if (modelBias === 'wait' || modelBias !== bias) bias = 'wait';
     }
     const modelRationale = typeof parsed?.setup?.rationale === 'string' ? parsed.setup.rationale.slice(0, 420) : '';
     const rationale = bias === 'wait'
-      ? (!technical ? 'No verified candle data is available. Wait for a valid market feed.' : technical.trend === 'mixed' ? 'EMA trend alignment is mixed. Wait for clearer confirmation before considering a direction.' : 'The AI setup did not align with the verified candle trend. Wait for confirmation.')
+      ? (providerResult.reviewStatus === 'disagreed' ? 'GPT and Gemini reached different directional conclusions. The system is withholding a directional setup and recommends WAIT until independent market evidence resolves the disagreement.' : !technical ? 'No verified candle data is available. Wait for a valid market feed.' : technical.trend === 'mixed' ? 'EMA trend alignment is mixed. Wait for clearer confirmation before considering a direction.' : 'The AI setup did not align with the verified candle trend. Wait for confirmation.')
       : modelRationale || 'Directional setup agrees with the verified EMA trend. Confirm price action and risk before acting.';
     const entry = latestCandle?.close ?? null;
     const distance = atr && Number.isFinite(atr) ? atr : null;
@@ -259,13 +266,19 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
       riskReward: bias !== 'wait' && distance ? 2 : null,
       rationale
     };
-    try { await saveGenerationForCurrentUser('trading-analysis', input, parsed.answer); }
+    const finalAnswer = providerResult.reviewStatus === 'disagreed' && reviewerBias
+      ? parsed.answer + `\n\n**Independent review:** GPT and Gemini disagree on direction (GPT: ${proposedBias.toUpperCase()}, Gemini: ${reviewerBias.toUpperCase()}). The setup is therefore set to WAIT until the market evidence becomes clearer.`
+      : parsed.answer;
+    try { await saveGenerationForCurrentUser('trading-analysis', input, finalAnswer); }
     catch (error) { console.error('Could not save trading analysis:', error); }
     return NextResponse.json({
-      answer: parsed.answer, flow: safeFlow, quote, technical, setup,
+      answer: finalAnswer, flow: safeFlow, quote, technical, setup,
       marketData: { symbol: symbol.toUpperCase(), market, timeframe, source: quote?.source || 'No public quote available' },
       modelPrediction,
-      aiProvider: { provider: providerResult.provider, model: providerResult.model, latencyMs: providerResult.latencyMs, usage: providerResult.usage, estimatedCostUsd: providerResult.estimatedCostUsd }
+      aiProvider: {
+        primary: { provider: providerResult.primary.provider, model: providerResult.primary.model, latencyMs: providerResult.primary.latencyMs, usage: providerResult.primary.usage, estimatedCostUsd: providerResult.primary.estimatedCostUsd },
+        independentReview: { enabled: process.env.AI_DUAL_REVIEW_ENABLED === 'true', provider: providerResult.reviewer?.provider ?? null, model: providerResult.reviewer?.model ?? null, status: providerResult.reviewStatus, bias: reviewerBias }
+      }
     });
   } catch (error) {
     console.error('Trading chat error:', error);
