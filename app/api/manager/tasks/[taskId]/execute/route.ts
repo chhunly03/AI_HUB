@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getCurrentUser } from '@/lib/server-auth';
 import { generateForTask } from '@/lib/ai-provider';
+import { executeImplementation } from '@/lib/ai-manager-github';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -107,10 +108,24 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     });
 
     let result: string;
+    let implementationExecution: Awaited<ReturnType<typeof executeImplementation>> | null = null;
     try {
       const prior = (items || []).filter(item => item.status === 'passed' || item.role_key === 'main_manager' && stage !== 'main_manager')
         .map(item => ({ role_key: item.role_key, result: item.result }));
-      result = await askAgent(stage, task, prior);
+      if (stage === 'implementation') {
+        implementationExecution = await executeImplementation(task, prior);
+        result = [
+          'Implementation changes committed to a dedicated GitHub branch.',
+          `Branch: ${implementationExecution.branch}`,
+          `Commit: ${implementationExecution.commitSha}`,
+          `Pull request: ${implementationExecution.pullRequestUrl}`,
+          'Files changed:',
+          ...implementationExecution.files.map(file => `- ${file}`),
+          'Automated CI must pass before merging. This pull request was not merged automatically.'
+        ].join('\\n');
+      } else {
+        result = await askAgent(stage, task, prior);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'AI agent execution failed.';
       const canRetry = isRetryableProviderFailure(message);
@@ -133,16 +148,16 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     }
 
     const isImplementation = stage === 'implementation';
-    const nextStatus = isImplementation ? 'blocked' : 'passed';
+    const nextStatus = 'passed';
     const message = isImplementation
-      ? 'Implementation plan saved. Repository changes have not been applied because this AI Manager runtime does not yet have a repository-write executor.'
+      ? 'Implementation changes were committed to a dedicated GitHub branch and a pull request was created. Automated CI must pass before merging.'
       : `${next.assigned_agent} completed its AI analysis. This is an AI-generated planning result, not a test or code-change claim.`;
     await client.from('ai_manager_work_items').update({
-      status: nextStatus, result, evidence: [], completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      status: nextStatus, result, evidence: implementationExecution ? [implementationExecution.pullRequestUrl, ...implementationExecution.files] : [], completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
     }).eq('id', next.id);
     await client.from('ai_manager_tasks').update({
-      status: isImplementation ? 'blocked' : 'in_progress',
-      current_stage: isImplementation ? 'blocked' : stage === 'main_manager' ? 'planning' : 'execution',
+      status: 'in_progress',
+      current_stage: stage === 'main_manager' ? 'planning' : 'execution',
       updated_at: new Date().toISOString()
     }).eq('id', taskId);
     await client.from('ai_manager_events').insert({
@@ -151,9 +166,9 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
       message
     });
     return NextResponse.json({
-      ok: true, stage, status: nextStatus, blocked: isImplementation,
-      message, result,
-      next_action: isImplementation ? 'Enable the scoped repository execution adapter before applying code changes.' : 'Run the next agent stage.'
+      ok: true, stage, status: nextStatus, blocked: false,
+      message, result, implementation: implementationExecution,
+      next_action: isImplementation ? 'Review the generated pull request and wait for repository CI before merging.' : 'Run the next agent stage.'
     });
   } catch (error) {
     console.error('[AI Manager execution]', error);
