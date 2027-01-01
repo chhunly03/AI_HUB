@@ -226,7 +226,9 @@ def _short_horizon_path(bars: list[Bar], candle_seconds: int) -> list[dict]:
         train = [k for k, idx in enumerate(samples) if idx + step <= len(bars) - 1]
         if len(train) < 30:
             return []
-        predicted = max(-0.05, min(0.05, _fit_predict([rows[k] for k in train], [labels[k] for k in train], _features(bars, len(bars)-1))))
+        residual_bias = statistics.mean(residuals) if residuals else 0.0
+        predicted = max(-0.05, min(0.05,
+            _fit_predict([rows[k] for k in train], [labels[k] for k in train], _features(bars, len(bars)-1)) + residual_bias))
         residuals.sort()
         low_residual = residuals[max(0, int(0.10 * (len(residuals)-1)))]
         high_residual = residuals[min(len(residuals)-1, int(0.90 * (len(residuals)-1)))]
@@ -283,8 +285,13 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
         train_rows = [rows[k] for k in train_indices]
         train_labels = [labels[k] for k in train_indices]
         if len(train_rows) < 30: continue
-        predicted_return = max(-0.25,min(0.25,_fit_predict(train_rows,train_labels,_features(bars,len(bars)-1))))
         residuals = [item[0] for item in validation_predictions]
+        # Correct systematic walk-forward bias using only out-of-sample residuals.
+        # This can move an over-optimistic upward forecast down (or vice versa);
+        # it never forces a preferred direction.
+        residual_bias = statistics.mean(residuals) if residuals else 0.0
+        predicted_return = max(-0.25,min(0.25,
+            _fit_predict(train_rows,train_labels,_features(bars,len(bars)-1)) + residual_bias))
         if len(validation_predictions) < 20:
             output.append({"horizon": name, "status": "INSUFFICIENT_VALIDATION", "validation_samples": len(validation_predictions), "message": "Not enough chronological out-of-sample predictions to estimate an uncertainty range."})
             continue
