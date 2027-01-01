@@ -224,7 +224,7 @@ export async function generateGeminiContentWithFallback(contents: unknown, maxOu
   const models = [...new Set([
     preferredModel || process.env.GEMINI_DOCUMENT_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash').split(',')
-  ].map(model => model.trim().replace(/^models\\//, '')).filter(Boolean))];
+  ].map(model => model.trim().replace(/^models\//, '')).filter(Boolean))];
   const retries = Math.min(4, Math.max(0, Math.floor(numberEnv('AI_PROVIDER_MAX_RETRIES', DEFAULT_RETRIES))));
   const timeoutMs = Math.min(60000, Math.max(1000, numberEnv('AI_PROVIDER_TIMEOUT_MS', 30000)));
   let lastMessage = 'Gemini document models are unavailable.';
