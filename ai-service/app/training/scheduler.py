@@ -100,7 +100,7 @@ def _fetch_binance(symbol: str, timeframe: str, limit: int) -> tuple[list[dict[s
     query = urllib.parse.urlencode({"symbol": symbol, "interval": timeframe, "limit": limit})
     configured = os.getenv(
         "TRAINING_BINANCE_BASE_URLS",
-        "https://api.binance.com,https://api1.binance.com,https://api2.binance.com,https://api3.binance.com",
+        "https://api.binance.com,https://api1.binance.com,https://api2.binance.com,https://api3.binance.com,https://data-api.binance.vision",
     )
     errors = []
     for base_url in [item.strip().rstrip("/") for item in configured.split(",") if item.strip()]:
@@ -124,19 +124,33 @@ def _fetch_bybit(symbol: str, timeframe: str, limit: int) -> tuple[list[dict[str
     query = urllib.parse.urlencode({
         "category": "spot", "symbol": symbol, "interval": interval, "limit": limit,
     })
-    payload = _request_json(f"https://api.bybit.com/v5/market/kline?{query}")
-    if not isinstance(payload, dict):
-        raise ValueError("Bybit returned an unexpected response.")
-    if payload.get("retCode") != 0:
-        raise RuntimeError(f"Bybit API error {payload.get('retCode')}: {payload.get('retMsg', 'unknown error')}")
-    result = payload.get("result")
-    rows = result.get("list") if isinstance(result, dict) else None
-    if not isinstance(rows, list):
-        raise ValueError("Bybit response did not contain a kline list.")
-    candles = normalize_bybit_klines(rows)
-    if len(candles) < 500:
-        raise ValueError(f"Bybit returned only {len(candles)} candles; at least 500 are required.")
-    return candles, "bybit_spot"
+    configured = os.getenv(
+        "TRAINING_BYBIT_BASE_URLS",
+        "https://api.bybit.com,https://api.bytick.com",
+    )
+    errors = []
+    for base_url in [item.strip().rstrip("/") for item in configured.split(",") if item.strip()]:
+        try:
+            payload = _request_json(f"{base_url}/v5/market/kline?{query}")
+            if not isinstance(payload, dict):
+                raise ValueError("Bybit returned an unexpected response.")
+            if payload.get("retCode") != 0:
+                raise RuntimeError(
+                    f"Bybit API error {payload.get('retCode')}: {payload.get('retMsg', 'unknown error')}"
+                )
+            result = payload.get("result")
+            rows = result.get("list") if isinstance(result, dict) else None
+            if not isinstance(rows, list):
+                raise ValueError("Bybit response did not contain a kline list.")
+            candles = normalize_bybit_klines(rows)
+            if len(candles) < 500:
+                raise ValueError(
+                    f"Bybit returned only {len(candles)} candles; at least 500 are required."
+                )
+            return candles, "bybit_spot"
+        except Exception as exc:
+            errors.append(f"{base_url}: {str(exc)[:180]}")
+    raise RuntimeError("Bybit endpoints failed: " + " | ".join(errors))
 
 
 def _fetch_historical_with_source(
