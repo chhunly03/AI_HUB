@@ -1,6 +1,6 @@
 import math
 
-from app.forecast import generate_forecasts
+from app.forecast import Bar, _db, _evaluate_due, forecast_performance, generate_forecasts
 
 
 def candles(count=1000):
@@ -63,3 +63,41 @@ def test_flat_market_abstains_instead_of_fabricating_direction(tmp_path, monkeyp
     assert result["status"] == "INSUFFICIENT_EDGE"
     assert result["forecast_path"] == []
     assert all(item["status"] != "READY" for item in result["forecasts"])
+
+
+
+def test_forecast_ledger_scores_only_after_target_candle_and_is_idempotent(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORECAST_DB_PATH", str(tmp_path / "ledger.sqlite3"))
+    conn = _db()
+    conn.execute(
+        "INSERT INTO forecasts(id,symbol,timeframe,horizon,issued_at,target_at,reference_price,"
+        "predicted_return,lower_price,upper_price,model_version,predicted_mid) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        ("forecast-1", "BTCUSDT", "5m", "15m", 1_700_000_000, 1_700_000_300,
+         100.0, math.log(102.0 / 100.0), 99.0, 103.0, "test-model", 102.0),
+    )
+    conn.commit()
+
+    before_target = [
+        Bar(1_700_000_000, 100.0, 101.0, 99.0, 100.0),
+        Bar(1_700_000_240, 100.0, 101.0, 99.0, 100.5),
+    ]
+    assert _evaluate_due(conn, "BTCUSDT", "5m", before_target) == 0
+    assert conn.execute("SELECT outcome_at FROM forecasts WHERE id='forecast-1'").fetchone()[0] is None
+
+    at_target = before_target + [
+        Bar(1_700_000_300, 100.5, 103.0, 100.0, 103.0),
+    ]
+    assert _evaluate_due(conn, "BTCUSDT", "5m", at_target) == 1
+    conn.commit()
+    assert _evaluate_due(conn, "BTCUSDT", "5m", at_target) == 0
+    conn.close()
+
+    result = forecast_performance("BTCUSDT", "5m")
+    assert result["issued"] == 1
+    assert result["evaluated"] == 1
+    assert result["pending"] == 0
+    assert result["by_horizon"][0]["directional_accuracy"] == 1.0
+    assert result["by_model"][0]["model_version"] == "test-model"
+    assert result["recent"][0]["outcome_price"] == 103.0
+    assert result["recent"][0]["direction_correct"] is True
