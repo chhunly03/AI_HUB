@@ -21,9 +21,10 @@ async function sendForecastTelegramAlert(input: {
   const asOf = Number(input.data?.data_as_of);
   if (!Number.isFinite(asOf) || asOf <= 0) return;
 
-  // Read the same independently validated forward path that the chart draws.
+  // Match the forward line drawn by the chart: use the validated five-step
+  // path first, otherwise the chart's real model-horizon fallback points.
   const rawPath = Array.isArray(input.data?.forecast_path) ? input.data.forecast_path : [];
-  const path = rawPath.map((point: any) => ({
+  const validatedPath = rawPath.map((point: any) => ({
     step: Number(point?.step),
     predicted_mid: Number(point?.predicted_mid),
     lower: Number(point?.lower),
@@ -37,34 +38,9 @@ async function sendForecastTelegramAlert(input: {
   ).sort((a: any, b: any) => a.step - b.step);
 
   const referencePrice = Number(input.data?.reference_price);
-  const finalPoint = path[path.length - 1];
-  const pathBias = finalPoint && Number.isFinite(referencePrice) && referencePrice > 0
-    ? finalPoint.predicted_mid > referencePrice ? 'bullish'
-      : finalPoint.predicted_mid < referencePrice ? 'bearish' : 'neutral'
-    : 'neutral';
-  const pathScenario = path.length >= 2 && pathBias !== 'neutral'
-    ? { bias: pathBias, reference_price: referencePrice, finalPoint, steps: path.length }
-    : null;
+  if (!Number.isFinite(referencePrice) || referencePrice <= 0) return;
 
   const allForecasts = Array.isArray(input.data?.forecasts) ? input.data.forecasts : [];
-  const ready = allForecasts.filter((item: any) =>
-    item?.status === 'READY' &&
-    (item?.bias === 'bullish' || item?.bias === 'bearish') &&
-    Number.isFinite(Number(item?.reference_price)) &&
-    Number.isFinite(Number(item?.predicted_mid)) &&
-    Number.isFinite(Number(item?.lower)) &&
-    Number.isFinite(Number(item?.upper)) &&
-    Number(item.lower) > 0 &&
-    Number(item.lower) <= Number(item.predicted_mid) &&
-    Number(item.predicted_mid) <= Number(item.upper) &&
-    Number(item?.validation_samples) >= 30 &&
-    Number(item?.directional_hit_rate) >= 0.5
-  );
-
-  // The chart deliberately draws a yellow experimental path from real model
-  // horizon outputs when the five-step validated path is unavailable. Mirror
-  // that exact fallback here so Telegram does not stay silent while the user
-  // can see a projected line. These alerts are explicitly marked UNVALIDATED.
   const experimentalPath = allForecasts
     .filter((item: any) =>
       item?.status === 'INSUFFICIENT_EDGE' &&
@@ -79,35 +55,41 @@ async function sendForecastTelegramAlert(input: {
       Number(item.predicted_mid) <= Number(item.upper)
     )
     .map((item: any) => ({
+      step: Number(item.target_at),
       horizon: String(item.horizon || 'unknown'),
-      target_at: Number(item.target_at),
       reference_price: Number(item.reference_price),
       predicted_mid: Number(item.predicted_mid),
       lower: Number(item.lower),
       upper: Number(item.upper),
       validation_samples: Number(item.validation_samples || 0),
     }))
-    .sort((a: any, b: any) => a.target_at - b.target_at);
+    .sort((a: any, b: any) => a.step - b.step);
 
-  const experimentalLast = experimentalPath[experimentalPath.length - 1];
-  const experimentalBias = experimentalLast && Number.isFinite(referencePrice) && referencePrice > 0
-    ? experimentalLast.predicted_mid * (referencePrice / experimentalLast.reference_price) > referencePrice
-      ? 'bullish'
-      : experimentalLast.predicted_mid * (referencePrice / experimentalLast.reference_price) < referencePrice
-        ? 'bearish' : 'neutral'
-    : 'neutral';
-  const experimentalScenario = !pathScenario && experimentalPath.length > 0 && experimentalBias !== 'neutral'
-    ? { bias: experimentalBias, point: experimentalLast, steps: experimentalPath.length }
-    : null;
+  const useValidatedPath = validatedPath.length >= 2;
+  const finalPoint = useValidatedPath
+    ? validatedPath[validatedPath.length - 1]
+    : experimentalPath[experimentalPath.length - 1];
+  if (!finalPoint) return;
 
-  if (!ready.length && !pathScenario && !experimentalScenario) return;
+  // Rebase the experimental fallback exactly as the chart does, using the
+  // latest actual close as the starting point for its projected line.
+  const rebase = useValidatedPath || !finalPoint.reference_price
+    ? 1
+    : referencePrice / finalPoint.reference_price;
+  const predictedPrice = Number(finalPoint.predicted_mid) * rebase;
+  const lowerPrice = Number(finalPoint.lower) * rebase;
+  const upperPrice = Number(finalPoint.upper) * rebase;
+  const changePct = ((predictedPrice - referencePrice) / referencePrice) * 100;
+  const direction = changePct > 0.01 ? 'UP' : changePct < -0.01 ? 'DOWN' : 'MIDDLE';
+  const quality = useValidatedPath ? 'VALIDATED' : 'UNVALIDATED';
+  const horizon = useValidatedPath
+    ? String(validatedPath.length) + ' ' + input.timeframe + ' candles'
+    : String(finalPoint.horizon || 'model horizon');
 
-  const directionKey = [
-    ...ready.map((item: any) => item.horizon + ':' + item.bias),
-    ...(pathScenario ? ['chart-path:' + pathScenario.bias + ':' + pathScenario.steps] : []),
-    ...(experimentalScenario ? ['experimental-chart-path:' + experimentalScenario.bias + ':' + experimentalScenario.steps] : []),
-  ].sort().join(',');
-  const fingerprint = [input.market, input.symbol, input.timeframe, asOf, directionKey].join('|');
+  const fingerprint = [
+    input.market, input.symbol, input.timeframe, asOf, direction, quality,
+    predictedPrice.toFixed(8),
+  ].join('|');
   const now = Date.now();
   if (sentForecastAlerts.has(fingerprint)) return;
   sentForecastAlerts.set(fingerprint, now);
@@ -116,40 +98,19 @@ async function sendForecastTelegramAlert(input: {
   }
 
   const formatPrice = (value: number) => Number(value).toLocaleString('en-US', { maximumFractionDigits: 8 });
+  const emoji = direction === 'UP' ? '📈' : direction === 'DOWN' ? '📉' : '➡️';
   const lines = [
-    '🔔 AI_HUB FUTURE PRICE SCENARIO',
-    'Market: ' + input.market.toUpperCase(),
-    'Symbol: ' + input.symbol,
-    'Selected chart timeframe: ' + input.timeframe,
-    'Source candle: ' + new Date(asOf * 1000).toISOString(),
+    emoji + ' AI_HUB · ' + direction,
+    input.symbol + '  |  ' + input.timeframe,
     '',
-    ...(pathScenario ? [[
-      (pathScenario.bias === 'bullish' ? '📈 UP' : '📉 DOWN') + ' · chart projection',
-      'Reference: ' + formatPrice(pathScenario.reference_price),
-      'Projected midpoint: ' + formatPrice(pathScenario.finalPoint.predicted_mid),
-      'Projected range: ' + formatPrice(pathScenario.finalPoint.lower) + ' – ' + formatPrice(pathScenario.finalPoint.upper),
-      'Projection length: ' + pathScenario.steps + ' selected-timeframe candles',
-      'Validation samples: ' + pathScenario.finalPoint.validation_samples,
-    ].join('\\n')] : []),
-    ...(experimentalScenario ? [[
-      (experimentalScenario.bias === 'bullish' ? '📈 UP' : '📉 DOWN') + ' · chart projection · UNVALIDATED',
-      'Reference: ' + formatPrice(referencePrice),
-      'Projected midpoint: ' + formatPrice(experimentalScenario.point.predicted_mid * (referencePrice / experimentalScenario.point.reference_price)),
-      'Projected range: ' + formatPrice(experimentalScenario.point.lower * (referencePrice / experimentalScenario.point.reference_price)) + ' – ' + formatPrice(experimentalScenario.point.upper * (referencePrice / experimentalScenario.point.reference_price)),
-      'Projection horizon: ' + experimentalScenario.point.horizon,
-      'Validation samples: ' + experimentalScenario.point.validation_samples,
-      'This is the chart fallback path, but it did not pass the model validation gate.',
-    ].join('\\n')] : []),
-    ...ready.map((item: any) => [
-      (item.bias === 'bullish' ? '📈 UP' : '📉 DOWN') + ' · ' + item.horizon + ' horizon',
-      'Reference: ' + formatPrice(Number(item.reference_price)),
-      'Model midpoint: ' + formatPrice(Number(item.predicted_mid)),
-      'Scenario range: ' + formatPrice(Number(item.lower)) + ' – ' + formatPrice(Number(item.upper)),
-      'Historical directional hit rate: ' + (Number(item.directional_hit_rate) * 100).toFixed(1) + '%',
-      'Validation samples: ' + Number(item.validation_samples),
-    ].join('\\n')),
+    'Current: ' + formatPrice(referencePrice),
+    'Predicted: ' + formatPrice(predictedPrice),
+    'Change: ' + (changePct > 0 ? '+' : '') + changePct.toFixed(3) + '%',
+    'Range: ' + formatPrice(lowerPrice) + ' – ' + formatPrice(upperPrice),
+    'Horizon: ' + horizon,
+    'Model: ' + quality,
     '',
-    '⚠️ Forecast scenario only — not a certainty or a trade instruction. Price can move the opposite way. Confirm with live market structure and manage risk.',
+    'Scenario only — not guaranteed. Wait for price confirmation.',
   ];
   try {
     const response = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
