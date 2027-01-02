@@ -97,3 +97,32 @@ def analyst_multi_agent(request: AnalystRequest):
     orchestrated.pop("_completed_candles", None)
     # Track the manager's final decision, not the pre-consensus model-gate decision.
     return _attach_forecast_tracking(orchestrated)
+
+
+class HistoricalReplayRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=3, max_length=30)
+    timeframe: AllowedTimeframe
+    candles: list[dict] = Field(min_length=100, max_length=1500)
+    horizon_bars: int = Field(default=12, ge=1, le=100)
+    step_bars: int = Field(default=5, ge=1, le=50)
+    min_history: int = Field(default=60, ge=60, le=500)
+
+
+@router.post("/backtest/multi-agent")
+def multi_agent_historical_backtest(request: HistoricalReplayRequest):
+    """Replay specialist agents on causal historical prefixes and score later outcomes."""
+    from app.analyst.backtesting import run_multi_agent_replay
+
+    try:
+        candles = [Candle(**row) for row in request.candles]
+        return run_multi_agent_replay(
+            candles=candles,
+            symbol=request.symbol,
+            timeframe=request.timeframe,
+            horizon_bars=request.horizon_bars,
+            step_bars=request.step_bars,
+            min_history=request.min_history,
+        )
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

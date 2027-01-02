@@ -153,7 +153,7 @@ export default function AnalystAccuracyPage() {
           <h1 className="mt-2 text-3xl font-bold">AI Analyst Performance</h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-400">Review recorded analyst decisions against later market candles. Historical results are measurements, not promises of future accuracy.</p>
         </div>
-        <a href="/trading" className="rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-900">Back to Trading</a>
+        <div className="flex flex-wrap gap-2"><a href="/trading/backtest" className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400">Open Multi-Agent Performance Lab</a><a href="/trading" className="rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-900">Back to Trading</a></div>
       </header>
 
       <section className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4">
