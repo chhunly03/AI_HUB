@@ -115,6 +115,7 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     });
 
     let result: string;
+    let finalSummary: string | null = null;
     let implementationExecution: Awaited<ReturnType<typeof executeImplementation>> | null = null;
     try {
       const prior = (items || []).filter(item => item.status === 'passed' || item.role_key === 'main_manager' && stage !== 'main_manager')
@@ -135,6 +136,13 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
         ].join('\n');
       } else {
         result = await askAgent(stage, task, prior);
+      }
+      const hasDedicatedSummary = (items || []).some(item => item.role_key === 'ai_summary');
+      if (stage === 'verification' && !hasDedicatedSummary) {
+        finalSummary = await askAgent('ai_summary', task, [
+          ...prior,
+          { role_key: 'verification', status: 'passed', result, evidence: [] }
+        ]);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'AI agent execution failed.';
@@ -158,30 +166,32 @@ export async function POST(_request: Request, context: { params: Promise<{ taskI
     }
 
     const isImplementation = stage === 'implementation';
-    const nextStatus = 'passed';
-    const message = stage === 'ai_summary'
+    const completesWithFallbackSummary = stage === 'verification' && finalSummary !== null;
+    const completesTask = stage === 'ai_summary' || completesWithFallbackSummary;
+    const message = completesTask
       ? 'AI Summary Analyst generated the final owner-facing report from recorded workflow results and evidence.'
       : isImplementation
         ? 'Implementation changes were committed to a dedicated GitHub branch and a pull request was created. Automated CI must pass before merging.'
         : `${next.assigned_agent} completed its AI analysis. This is an AI-generated planning result, not a test or code-change claim.`;
     await client.from('ai_manager_work_items').update({
-      status: nextStatus, result, evidence: implementationExecution ? [implementationExecution.branchUrl, ...(implementationExecution.pullRequestUrl ? [implementationExecution.pullRequestUrl] : []), ...implementationExecution.files] : [], completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
+      status: 'passed', result, evidence: implementationExecution ? [implementationExecution.branchUrl, ...(implementationExecution.pullRequestUrl ? [implementationExecution.pullRequestUrl] : []), ...implementationExecution.files] : [], completed_at: new Date().toISOString(), updated_at: new Date().toISOString()
     }).eq('id', next.id);
     await client.from('ai_manager_tasks').update({
-      status: stage === 'ai_summary' ? 'completed' : 'in_progress',
-      current_stage: stage === 'ai_summary' ? 'complete' : stage === 'main_manager' ? 'planning' : stage === 'verification' ? 'final_verification' : 'execution',
+      status: completesTask ? 'completed' : 'in_progress',
+      current_stage: completesTask ? 'complete' : stage === 'main_manager' ? 'planning' : stage === 'verification' ? 'final_verification' : 'execution',
       ...(stage === 'ai_summary' ? { final_report: result } : {}),
+      ...(completesWithFallbackSummary ? { final_report: finalSummary } : {}),
       updated_at: new Date().toISOString()
     }).eq('id', taskId);
     await client.from('ai_manager_events').insert({
-      task_id: taskId, work_item_id: next.id, actor_role: stage,
-      event_type: stage === 'ai_summary' ? 'final_summary_created' : isImplementation ? 'implementation_proposal_ready' : 'agent_completed',
+      task_id: taskId, work_item_id: next.id, actor_role: completesWithFallbackSummary ? 'ai_summary' : stage,
+      event_type: completesTask ? 'final_summary_created' : isImplementation ? 'implementation_proposal_ready' : 'agent_completed',
       message
     });
     return NextResponse.json({
-      ok: true, stage, status: nextStatus, blocked: false,
-      message, result, implementation: implementationExecution,
-      next_action: stage === 'ai_summary' ? 'Review the final AI summary and its evidence.' : isImplementation ? 'Review the generated pull request and wait for repository CI before merging.' : 'Run the next agent stage.'
+      ok: true, stage: completesWithFallbackSummary ? 'ai_summary' : stage, status: 'passed', blocked: false,
+      message, result: finalSummary || result, implementation: implementationExecution,
+      next_action: completesTask ? 'Review the final AI summary and its evidence.' : isImplementation ? 'Review the generated pull request and wait for repository CI before merging.' : 'Run the next agent stage.'
     });
   } catch (error) {
     console.error('[AI Manager execution]', error);

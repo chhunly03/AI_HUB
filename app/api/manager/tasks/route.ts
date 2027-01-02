@@ -190,7 +190,28 @@ export async function POST(request: Request): Promise<NextResponse> {
       status: index === 0 ? 'in_progress' : 'queued',
     }));
 
-    const { error: workError } = await client.from('ai_manager_work_items').insert(workItems);
+    let { error: workError } = await client.from('ai_manager_work_items').insert(workItems);
+    let persistedWorkItems = workItems;
+    let legacySummaryFallback = false;
+
+    // Existing Supabase projects may still have the pre-ai_summary role constraint.
+    // Keep task creation usable on those databases: persist the first seven stages
+    // and generate/store the owner summary as part of final verification.
+    if (
+      workError?.code === '23514' &&
+      /ai_manager_work_items_role_key_check/i.test(workError.message) &&
+      workItems.some(item => item.role_key === 'ai_summary')
+    ) {
+      const compatibleItems = workItems.filter(item => item.role_key !== 'ai_summary');
+      const retry = await client.from('ai_manager_work_items').insert(compatibleItems);
+      workError = retry.error;
+      if (!workError) {
+        persistedWorkItems = compatibleItems;
+        legacySummaryFallback = true;
+        console.warn('[AI Manager] Legacy database role constraint detected. Final summary will be stored on the task during verification; apply the ai_summary role migration to restore the dedicated stage.');
+      }
+    }
+
     if (workError) {
       await client.from('ai_manager_tasks').delete().eq('id', task.id).eq('user_id', user.id);
       console.error('[AI Manager] Failed to create workflow items:', workError);
@@ -203,7 +224,9 @@ export async function POST(request: Request): Promise<NextResponse> {
         task_id: task.id,
         actor_role: 'main_manager',
         event_type: 'delegated',
-        message: 'Main Manager created the specialist workflow and assigned it to the Sub-Manager.',
+        message: legacySummaryFallback
+          ? 'Main Manager created the compatible seven-stage workflow. The final AI summary will be generated during verification until the database role migration is applied.'
+          : 'Main Manager created the specialist workflow and assigned it to the Sub-Manager.',
       },
     ]);
 
@@ -213,7 +236,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       throw eventError;
     }
 
-    return NextResponse.json({ task, pipeline: workItems }, { status: 201 });
+    return NextResponse.json({ task, pipeline: persistedWorkItems, summary_fallback: legacySummaryFallback }, { status: 201 });
   } catch (error) {
     console.error('[AI Manager] Failed to create task:', error);
     return NextResponse.json({ error: errorMessage(error) }, { status: 503 });
