@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/server-auth';
+import { notifyDeveloperError } from '@/lib/developer-error-alert';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,7 @@ export async function GET() {
     const data = await response.json().catch(() => ({}));
     return NextResponse.json(data, { status: response.status });
   } catch (error) {
+    void notifyDeveloperError({ error, source: 'Training model registry API', status: 502 });
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Model registry unavailable.' }, { status: 502 });
   }
 }
@@ -35,6 +37,7 @@ export async function POST(request: Request) {
       const data = await response.json().catch(() => ({}));
       return NextResponse.json(data, { status: response.status });
     } catch (error) {
+      void notifyDeveloperError({ error, source: 'Training model approval API', request, status: 502, context: { modelId: body.model_id } });
       return NextResponse.json({ error: error instanceof Error ? error.message : 'Model approval failed.' }, { status: 502 });
     }
   }
@@ -60,6 +63,7 @@ export async function POST(request: Request) {
     return NextResponse.json(data);
 
   } catch (error) {
+    void notifyDeveloperError({ error, source: 'Historical model training API', request, status: 502, context: { symbol, timeframe } });
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Training service unavailable.' }, { status: 502 });
   }
 }
