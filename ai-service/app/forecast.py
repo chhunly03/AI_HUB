@@ -146,38 +146,60 @@ def _evaluate_due(conn: sqlite3.Connection, symbol: str, timeframe: str, bars: l
 def forecast_performance(symbol: str, timeframe: str) -> dict:
     conn = _db()
     rows = conn.execute(
-        "SELECT horizon, COUNT(*) AS evaluated, AVG(absolute_error) AS mae, "
-        "AVG(direction_correct) AS directional_accuracy, "
-        "SUM(CASE WHEN outcome_at IS NULL THEN 1 ELSE 0 END) AS pending "
+        "SELECT horizon, COUNT(*) AS issued, "
+        "SUM(CASE WHEN outcome_at IS NOT NULL THEN 1 ELSE 0 END) AS evaluated, "
+        "SUM(CASE WHEN outcome_at IS NULL THEN 1 ELSE 0 END) AS pending, "
+        "AVG(absolute_error) AS mae, AVG(direction_correct) AS directional_accuracy "
         "FROM forecasts WHERE symbol=? AND timeframe=? GROUP BY horizon ORDER BY horizon",
         (symbol.upper(), timeframe)
     ).fetchall()
+    model_rows = conn.execute(
+        "SELECT model_version, COUNT(*) AS issued, "
+        "SUM(CASE WHEN outcome_at IS NOT NULL THEN 1 ELSE 0 END) AS evaluated, "
+        "AVG(absolute_error) AS mae, AVG(direction_correct) AS directional_accuracy "
+        "FROM forecasts WHERE symbol=? AND timeframe=? GROUP BY model_version ORDER BY model_version",
+        (symbol.upper(), timeframe)
+    ).fetchall()
     recent = conn.execute(
-        "SELECT horizon,issued_at,target_at,reference_price,predicted_mid,outcome_price,absolute_error,direction_correct "
+        "SELECT id,horizon,issued_at,target_at,reference_price,predicted_mid,outcome_price,"
+        "absolute_error,direction_correct,model_version "
         "FROM forecasts WHERE symbol=? AND timeframe=? ORDER BY issued_at DESC LIMIT 50",
         (symbol.upper(), timeframe)
     ).fetchall()
     total = conn.execute(
-        "SELECT COUNT(*) AS issued, SUM(CASE WHEN outcome_at IS NOT NULL THEN 1 ELSE 0 END) AS evaluated "
+        "SELECT COUNT(*) AS issued, "
+        "SUM(CASE WHEN outcome_at IS NOT NULL THEN 1 ELSE 0 END) AS evaluated, "
+        "SUM(CASE WHEN outcome_at IS NULL THEN 1 ELSE 0 END) AS pending "
         "FROM forecasts WHERE symbol=? AND timeframe=?",
         (symbol.upper(), timeframe)
     ).fetchone()
     result = {
         "symbol": symbol.upper(), "timeframe": timeframe,
-        "issued": int(total["issued"] or 0), "evaluated": int(total["evaluated"] or 0),
+        "issued": int(total["issued"] or 0),
+        "evaluated": int(total["evaluated"] or 0),
+        "pending": int(total["pending"] or 0),
         "by_horizon": [
-            {"horizon": row["horizon"], "evaluated": int(row["evaluated"] or 0),
+            {"horizon": row["horizon"], "issued": int(row["issued"] or 0),
+             "evaluated": int(row["evaluated"] or 0), "pending": int(row["pending"] or 0),
              "mae_fraction": row["mae"], "directional_accuracy": row["directional_accuracy"]}
             for row in rows
         ],
+        "by_model": [
+            {"model_version": row["model_version"], "issued": int(row["issued"] or 0),
+             "evaluated": int(row["evaluated"] or 0), "mae_fraction": row["mae"],
+             "directional_accuracy": row["directional_accuracy"]}
+            for row in model_rows
+        ],
         "recent": [
-            {"horizon": row["horizon"], "issued_at": row["issued_at"], "target_at": row["target_at"],
-             "reference_price": row["reference_price"], "predicted_mid": row["predicted_mid"],
-             "outcome_price": row["outcome_price"], "absolute_error_fraction": row["absolute_error"],
-             "direction_correct": bool(row["direction_correct"]) if row["direction_correct"] is not None else None}
+            {"id": row["id"], "horizon": row["horizon"], "issued_at": row["issued_at"],
+             "target_at": row["target_at"], "reference_price": row["reference_price"],
+             "predicted_mid": row["predicted_mid"], "outcome_price": row["outcome_price"],
+             "absolute_error_fraction": row["absolute_error"],
+             "direction_correct": bool(row["direction_correct"]) if row["direction_correct"] is not None else None,
+             "model_version": row["model_version"]}
             for row in recent
         ],
-        "note": "Only matured forecasts are scored. Accuracy is descriptive historical performance, not a guarantee."
+        "note": "Only forecasts with an observed candle at or after their target time are scored. Accuracy is descriptive historical performance, not a guarantee."
     }
     conn.close()
     return result
