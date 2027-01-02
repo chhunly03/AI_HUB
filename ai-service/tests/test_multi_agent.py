@@ -79,3 +79,23 @@ def test_missing_risk_setup_forces_wait():
     output = orchestrate_multi_agent(result)
     assert output["decision"] == "WAIT"
     assert output["multi_agent"]["agents"][-1]["status"] == "BLOCKED"
+
+
+def test_two_sided_liquidity_sweep_forces_wait():
+    result = base_result()
+    latest = result["_completed_candles"][-1]
+    result["_completed_candles"][-1] = Candle(
+        latest.time, latest.open, 110.0, 90.0, 102.0, latest.volume
+    )
+    output = orchestrate_multi_agent(result)
+    assert output["decision"] == "WAIT"
+    assert any("unavailable or ambiguous" in item
+               for item in output["multi_agent"]["manager"]["blockers"])
+
+
+def test_wrong_side_stop_forces_wait_even_with_high_reward_ratio():
+    result = base_result()
+    result["setup"]["stop_loss"] = 104.0
+    output = orchestrate_multi_agent(result)
+    assert output["decision"] == "WAIT"
+    assert output["multi_agent"]["agents"][-1]["status"] == "BLOCKED"
