@@ -28,7 +28,9 @@ export async function POST(request: Request) {
       chartUrl.searchParams.set('market', market!);
       chartUrl.searchParams.set('symbol', symbol);
       chartUrl.searchParams.set('timeframe', tf);
-      chartUrl.searchParams.set('limit', '180');
+      // Fetch enough lower-timeframe history to reach the latest shared completed daily candle.
+      // 500 x 5m bars provide roughly 41 hours, avoiding false alignment failures.
+      chartUrl.searchParams.set('limit', '500');
       const response = await fetch(chartUrl, { cache: 'no-store', signal: AbortSignal.timeout(9000) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !Array.isArray(data.candles)) {
