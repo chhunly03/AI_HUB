@@ -34,6 +34,23 @@ def test_forecast_generates_walk_forward_horizons_and_no_probability_claim(tmp_p
     result = generate_forecasts(candles(), "BTCUSDT", "5m")
     assert result["status"] in {"READY", "INSUFFICIENT_EDGE"}
     assert result["model_version"] == "ridge-ohlcv-v2-quality-gated"
+    conn = _db()
+    issued_after_first_run = conn.execute(
+        "SELECT COUNT(*) FROM forecasts WHERE symbol=? AND timeframe=?",
+        ("BTCUSDT", "5m"),
+    ).fetchone()[0]
+    conn.close()
+
+    repeated = generate_forecasts(candles(), "BTCUSDT", "5m")
+    conn = _db()
+    issued_after_repeat = conn.execute(
+        "SELECT COUNT(*) FROM forecasts WHERE symbol=? AND timeframe=?",
+        ("BTCUSDT", "5m"),
+    ).fetchone()[0]
+    conn.close()
+    assert repeated["data_as_of"] == result["data_as_of"]
+    assert issued_after_repeat == issued_after_first_run
+
     ready = [item for item in result["forecasts"] if item["status"] == "READY"]
     for item in ready:
         assert item["lower"] <= item["predicted_mid"] <= item["upper"]
