@@ -54,6 +54,10 @@ The existing `OPENAI_API_KEY`, `OPENAI_MODEL`, `GEMINI_API_KEY` and `GEMINI_MODE
 
 A first implementation slice is available at `/future-trade-zones`. It uses a separate FastAPI analysis engine (`ai-service/`), the existing public candle adapter, and the `supabase/future_trade_zones.sql` migration. Set `FUTURE_ZONES_AI_URL` to the private FastAPI service URL. See [Module 21 documentation](docs/future-trade-zones.md) for setup, current coverage and remaining integration work. This is analysis-only; it does not execute trades.
 
+## Multi-Agent Performance Lab
+
+The `/trading/backtest` dashboard replays completed historical candles through the deterministic specialist agents and scores each directional stance against later observed candles. It enforces causal historical prefixes and deliberately excludes current approved models from past timestamps because the model registry does not yet preserve point-in-time approval snapshots. The dashboard therefore reports agent evidence attribution and heuristic baseline accuracy, not fabricated Main AI Manager PnL. See [Multi-Agent Backtesting documentation](docs/multi-agent-backtesting.md).
+
 ## AI Manager Command Center
 
 The `/manager` workspace accepts owner tasks and creates a persisted workflow for the Main AI Manager, Sub-Manager, implementation, QA (Playwright/Postman), independent review, feedback/fix and final verification roles. Run `supabase/ai_manager.sql` after the custom auth migration. This first slice provides authenticated task intake, role work queues and audit history; actual autonomous LLM worker execution and automated test-runner orchestration require separately configured worker adapters. See [AI Manager orchestration documentation](docs/ai-manager-orchestration.md).
