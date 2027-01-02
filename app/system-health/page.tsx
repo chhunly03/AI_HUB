@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from 'react';
 
 type Service = { status?: string; detail?: string; topic_ready?: boolean | null };
 type DataQuality = { status?: string; symbol?: string; timeframe?: string; candle_count?: number; latest_candle_age_seconds?: number | null; duplicate_count?: number; invalid_count?: number; estimated_missing_intervals?: number; chart_source?: string; source?: string; issues?: string[]; detail?: string; note?: string };
+type LiveEvent = { symbol?: string; timeframe?: string; source?: string; age_seconds?: number; latency_ms?: number; event_count?: number; freshness?: string; last_event_at?: string; candle_closed?: boolean };
+type LiveEvents = { observer?: { status?: string; detail?: string }; tracked_pairs?: number; events?: LiveEvent[]; checked_at?: string };
 type Health = {
   overall?: string;
   checked_at?: string;
@@ -32,6 +34,8 @@ export default function SystemHealthPage() {
   const [lastChecked, setLastChecked] = useState('');
   const [qualities, setQualities] = useState<DataQuality[]>([]);
   const [qualityError, setQualityError] = useState('');
+  const [liveEvents, setLiveEvents] = useState<LiveEvents | null>(null);
+  const [liveError, setLiveError] = useState('');
 
   const refresh = useCallback(async () => {
     try {
@@ -72,6 +76,22 @@ export default function SystemHealthPage() {
     const timer = window.setInterval(() => void refreshQuality(), 30000);
     return () => window.clearInterval(timer);
   }, [refreshQuality]);
+  const refreshLiveEvents = useCallback(async () => {
+    try {
+      const response = await fetch('/api/system-health/market-events', { cache: 'no-store' });
+      const data = await response.json() as LiveEvents;
+      setLiveEvents(data);
+      setLiveError('');
+    } catch (err) {
+      setLiveError(err instanceof Error ? err.message : 'Could not load Kafka event monitor.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshLiveEvents();
+    const timer = window.setInterval(() => void refreshLiveEvents(), 5000);
+    return () => window.clearInterval(timer);
+  }, [refreshLiveEvents]);
   const services = health?.services || {};
   const overall = health?.overall || 'unknown';
 
@@ -156,6 +176,16 @@ export default function SystemHealthPage() {
               <p className="mt-2 text-[11px] text-slate-500">{item.chart_source || item.source || item.detail || "Configured chart provider"}</p>
             </article>;
           })}</div> : <p className="mt-3 text-sm text-slate-400">{qualityError || "Checking market candles…"}</p>}
+        </section>
+        <section className="mt-6 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-300">Kafka live event observability</p><h2 className="mt-1 text-xl font-bold">Actual market events by symbol and timeframe</h2></div>
+            <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-semibold">{liveEvents?.tracked_pairs ?? 0} tracked pairs</span>
+          </div>
+          <p className="mt-2 text-xs text-slate-400">Observer: {liveEvents?.observer?.status || "checking"} · Refreshes every 5 seconds. Events are observed directly from Kafka by a separate consumer group.</p>
+          {liveEvents?.observer?.detail ? <p className="mt-1 text-xs text-slate-500">{liveEvents.observer.detail}</p> : null}
+          {liveError ? <p className="mt-3 text-sm text-amber-300">{liveError}</p> : null}
+          {liveEvents?.events?.length ? <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="pb-2">Symbol</th><th className="pb-2">Timeframe</th><th className="pb-2">Freshness</th><th className="pb-2">Source</th><th className="pb-2">Last event age</th><th className="pb-2">Latency</th><th className="pb-2">Events</th></tr></thead><tbody>{liveEvents.events.map((item) => <tr key={(item.symbol || "") + ":" + (item.timeframe || "")} className="border-t border-slate-800"><td className="py-3 font-semibold">{item.symbol}</td><td>{item.timeframe}</td><td><span className={item.freshness === "live" ? "text-emerald-300" : "text-amber-300"}>{(item.freshness || "unknown").toUpperCase()}</span></td><td>{item.source || "unknown"}</td><td>{item.age_seconds == null ? "—" : item.age_seconds + "s"}</td><td>{item.latency_ms == null ? "—" : item.latency_ms + "ms"}</td><td>{item.event_count ?? "—"}</td></tr>)}</tbody></table></div> : <p className="mt-3 text-sm text-slate-400">No Kafka candle events observed by this AI service process yet. This is not evidence that Binance is live.</p>}
         </section>
         <p className="mt-6 text-xs leading-5 text-slate-500">Checks refresh every 15 seconds. A healthy Kafka connection does not prove Binance is currently publishing candles; market-data freshness requires a separate live-event check.</p>
       </div>
