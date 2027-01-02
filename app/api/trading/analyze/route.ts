@@ -271,6 +271,7 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
       providerResult = await generateTradingAnalysis(input, systemInstruction, 2600);
     } catch (providerError) {
       console.error('[trading-ai] all providers failed; analysis withheld:', providerError);
+      void notifyDeveloperError({ error: providerError, source: 'Trading AI providers unavailable', request, status: 503 });
       return NextResponse.json({
         error: providerError instanceof Error ? providerError.message : 'All AI providers are unavailable. No analysis was generated.',
         code: 'AI_PROVIDERS_UNAVAILABLE'
