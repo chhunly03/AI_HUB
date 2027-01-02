@@ -420,6 +420,53 @@ def forecast(request: ForecastRequest) -> Any:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.get("/v1/market/stream/health")
+async def market_stream_health() -> dict[str, Any]:
+    """Report Kafka readiness for live market streaming without claiming Binance is live."""
+    bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "").strip()
+    if not bootstrap:
+        return {
+            "status": "not_configured",
+            "kafka": "not_configured",
+            "topic": "market.candles",
+            "detail": "KAFKA_BOOTSTRAP_SERVERS is not configured.",
+        }
+    from aiokafka.admin import AIOKafkaAdminClient
+
+    admin = AIOKafkaAdminClient(
+        bootstrap_servers=bootstrap,
+        request_timeout_ms=5000,
+        retry_backoff_ms=500,
+    )
+    try:
+        await asyncio.wait_for(admin.start(), timeout=6)
+        topics = await asyncio.wait_for(admin.list_topics(), timeout=6)
+        topic_ready = "market.candles" in topics
+        return {
+            "status": "ready" if topic_ready else "waiting_for_topic",
+            "kafka": "connected",
+            "topic": "market.candles",
+            "topic_ready": topic_ready,
+            "detail": (
+                "Kafka is reachable and the market topic exists."
+                if topic_ready
+                else "Kafka is reachable; waiting for the market-stream producer to create its topic."
+            ),
+        }
+    except Exception as exc:
+        return {
+            "status": "unavailable",
+            "kafka": "unreachable",
+            "topic": "market.candles",
+            "detail": f"{type(exc).__name__}: {str(exc)[:300]}",
+        }
+    finally:
+        try:
+            await admin.close()
+        except Exception:
+            pass
+
+
 @app.get("/v1/market/stream")
 async def market_stream(
     symbol: str = Query(min_length=3, max_length=20),
