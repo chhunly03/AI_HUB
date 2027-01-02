@@ -30,7 +30,7 @@ export default function SystemHealthPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [lastChecked, setLastChecked] = useState('');
-  const [quality, setQuality] = useState<DataQuality | null>(null);
+  const [qualities, setQualities] = useState<DataQuality[]>([]);
   const [qualityError, setQualityError] = useState('');
 
   const refresh = useCallback(async () => {
@@ -53,6 +53,25 @@ export default function SystemHealthPage() {
     return () => window.clearInterval(timer);
   }, [refresh]);
 
+  const refreshQuality = useCallback(async () => {
+    try {
+      const symbols = ['BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'SOLUSDT'];
+      const results = await Promise.all(symbols.map(async (symbol) => {
+        const response = await fetch('/api/market-data/quality?symbol=' + symbol + '&timeframe=5m', { cache: 'no-store' });
+        return await response.json() as DataQuality;
+      }));
+      setQualities(results);
+      setQualityError('');
+    } catch (err) {
+      setQualityError(err instanceof Error ? err.message : 'Market data quality check failed.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshQuality();
+    const timer = window.setInterval(() => void refreshQuality(), 30000);
+    return () => window.clearInterval(timer);
+  }, [refreshQuality]);
   const services = health?.services || {};
   const overall = health?.overall || 'unknown';
 
@@ -118,6 +137,26 @@ export default function SystemHealthPage() {
           </> : <p className="mt-3 text-sm text-slate-400">{qualityError || 'Checking observed chart candles…'}</p>}
         </section>
 
+        <section className="mt-6 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-300">Market data quality</p><h2 className="mt-1 text-xl font-bold">Crypto watchlist · 5m candles</h2></div>
+            <span className="text-xs text-slate-500">Refreshes every 30 seconds</span>
+          </div>
+          {qualities.length ? <div className="mt-4 grid gap-3 sm:grid-cols-2">{qualities.map((item) => {
+            const good = item.status === 'healthy';
+            return <article key={item.symbol} className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+              <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{item.symbol || "Unknown symbol"}</h3><span className={good ? "rounded-full bg-emerald-400/10 px-2 py-1 text-xs font-bold text-emerald-300" : "rounded-full bg-amber-400/10 px-2 py-1 text-xs font-bold text-amber-300"}>{(item.status || "unknown").toUpperCase()}</span></div>
+              <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                <p className="text-slate-400">Candles: <strong className="text-slate-100">{item.candle_count ?? "—"}</strong></p>
+                <p className="text-slate-400">Latest age: <strong className="text-slate-100">{item.latest_candle_age_seconds == null ? "—" : item.latest_candle_age_seconds + "s"}</strong></p>
+                <p className="text-slate-400">Duplicates: <strong className="text-slate-100">{item.duplicate_count ?? "—"}</strong></p>
+                <p className="text-slate-400">Invalid: <strong className="text-slate-100">{item.invalid_count ?? "—"}</strong></p>
+              </div>
+              {item.issues?.length ? <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-amber-300">{item.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul> : null}
+              <p className="mt-2 text-[11px] text-slate-500">{item.chart_source || item.source || item.detail || "Configured chart provider"}</p>
+            </article>;
+          })}</div> : <p className="mt-3 text-sm text-slate-400">{qualityError || "Checking market candles…"}</p>}
+        </section>
         <p className="mt-6 text-xs leading-5 text-slate-500">Checks refresh every 15 seconds. A healthy Kafka connection does not prove Binance is currently publishing candles; market-data freshness requires a separate live-event check.</p>
       </div>
     </main>
