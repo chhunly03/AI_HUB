@@ -1540,3 +1540,100 @@ html[data-theme="dark"] .trading-page .trading-message.user .trading-message-bod
   .trading-page .trading-forecast-desk { padding: 14px; }
   .trading-page .trading-chat-main { padding: 12px; }
 }
+
+
+/* Final trading workspace cleanup: compact header, clearer controls and balanced desk. */
+.trading-page .feature-nav {
+  width: min(1480px, calc(100% - 36px));
+  min-height: 58px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.trading-page .feature-nav-actions {
+  gap: 8px 14px;
+  align-items: center;
+}
+.trading-page .feature-nav-actions>a {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.trading-page .feature-nav-actions>a:hover { color: var(--purple); }
+.trading-page .trading-hero {
+  width: min(1480px, calc(100% - 36px));
+  padding: 15px 0 12px;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(250px, .75fr);
+  align-items: center;
+  column-gap: 24px;
+}
+.trading-page .trading-hero .eyebrow { grid-column: 1; margin: 0; font-size: 9px; }
+.trading-page .trading-hero h1 {
+  grid-column: 1;
+  margin: 5px 0;
+  font-size: clamp(22px, 2.2vw, 30px);
+  letter-spacing: -1px;
+}
+.trading-page .trading-hero>p:not(.eyebrow) { grid-column: 1; margin: 0; font-size: 11px; }
+.trading-page .trading-disclaimer {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  margin: 0;
+  font-size: 9px;
+}
+.trading-page .trading-chat-layout {
+  width: min(1480px, calc(100% - 36px));
+  grid-template-columns: 210px minmax(0,1fr);
+  gap: 12px;
+}
+.trading-page .trading-history,
+.trading-page .trading-chat-main { border-radius: 12px; }
+.trading-page .trading-chat-toolbar,
+.trading-page .trading-asset-controls { padding: 10px 13px; }
+.trading-page .trading-terminal-body {
+  grid-template-columns: minmax(0,1.12fr) minmax(390px,.88fr) !important;
+  gap: 0;
+}
+.trading-page .trading-live-chat { min-height: 0; }
+.trading-page .trading-live-chat .trading-messages {
+  min-height: 280px;
+  max-height: 58vh;
+  padding: 12px;
+}
+.trading-page .trading-chart-column {
+  border-left: 1px solid var(--line);
+  border-right: 0;
+}
+.trading-page .trading-forecast-desk,
+.trading-page .trading-chart-terminal { margin: 9px; padding: 12px; }
+.trading-page .trading-forecast-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.trading-page .trading-forecast-card { padding: 9px; }
+.trading-page .timeframe-alert-note {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.trading-page .trading-chat-toolbar label { min-width: 110px; }
+.trading-page .trading-chat-toolbar select { min-height: 36px; }
+@media (max-width: 1120px) {
+  .trading-page .trading-chat-layout { grid-template-columns: 1fr; }
+  .trading-page .trading-history { position: static; }
+  .trading-page .trading-terminal-body { grid-template-columns: minmax(0,1fr) !important; }
+  .trading-page .trading-chart-column { border-left: 0; border-top: 1px solid var(--line); }
+}
+@media (max-width: 680px) {
+  .trading-page .trading-hero {
+    grid-template-columns: 1fr;
+    gap: 7px;
+    padding-top: 13px;
+  }
+  .trading-page .trading-disclaimer { grid-column: 1; grid-row: auto; }
+  .trading-page .feature-nav-actions { justify-content: flex-start; }
+  .trading-page .trading-chat-layout { width: calc(100% - 20px); }
+  .trading-page .trading-forecast-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .trading-page .trading-chart-terminal { margin: 6px; }
+}
