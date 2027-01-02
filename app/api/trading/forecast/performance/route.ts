@@ -15,7 +15,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Choose a valid market, symbol and timeframe.' }, { status: 400 });
   }
 
-  const base = process.env.FUTURE_ZONES_AI_URL?.replace(/\\/$/, '');
+  const base = process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
   if (!base) return NextResponse.json({ error: 'Predictive engine is not configured.' }, { status: 503 });
 
   try {
