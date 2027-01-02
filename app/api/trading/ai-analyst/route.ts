@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     }));
 
     const candles_by_timeframe = Object.fromEntries(feeds);
-    const response = await fetch(service + '/v1/analyst/analyze', {
+    const response = await fetch(service + '/v1/analyst/multi-agent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ symbol, timeframe, candles_by_timeframe }),
