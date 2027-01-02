@@ -97,7 +97,29 @@ async function sendForecastTelegramAlert(input: {
     if (now - timestamp > 24 * 60 * 60 * 1000) sentForecastAlerts.delete(key);
   }
 
-  const formatPrice = (value: number) => '
+  const formatPrice = (value: number) => '$' + Number(value).toLocaleString('en-US', { maximumFractionDigits: 8 });
+  const directionLabel = direction === 'UP'
+    ? '🟢 UP ↑'
+    : direction === 'DOWN'
+      ? '🔴 DOWN ↓'
+      : '🟡 MIDDLE ↔';
+  const lines = [
+    '📊 AI_HUB PREDICTION',
+    '',
+    'Symbol: ' + input.symbol,
+    'Timeframe: ' + input.timeframe,
+    '',
+    'Direction: ' + directionLabel,
+    '',
+    'Current Price: ' + formatPrice(referencePrice),
+    'Predicted Price: ' + formatPrice(predictedPrice),
+    'Expected Change: ' + (changePct > 0 ? '+' : '') + changePct.toFixed(2) + '%',
+    'Predicted Range: ' + formatPrice(lowerPrice) + ' - ' + formatPrice(upperPrice),
+    '',
+    'Model Status: ' + quality,
+    '',
+    'Scenario only — not guaranteed. Wait for price confirmation.',
+  ];
   try {
     const response = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
       method: 'POST',
