@@ -36,6 +36,7 @@ export async function POST(request: Request) {
         method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(10000)
       });
       const data = await response.json().catch(() => ({}));
+      if (response.status >= 500) void notifyDeveloperError({ error: data.detail || data.error || 'Model approval service returned a server error.', source: 'Training model approval upstream', request, status: response.status, context: { modelId: body.model_id } });
       return NextResponse.json(data, { status: response.status });
     } catch (error) {
       void notifyDeveloperError({ error, source: 'Training model approval API', request, status: 502, context: { modelId: body.model_id } });
