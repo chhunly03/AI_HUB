@@ -20,7 +20,7 @@ const configuredProviders = (order?: ProviderName[]): ProviderName[] => {
 };
 const modelList = (provider: ProviderName): string[] => {
   if (provider === 'gemini') {
-    const values = [process.env.GEMINI_MODEL || 'gemini-3.8-flash', ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash').split(',')];
+    const values = [process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', ...(process.env.GEMINI_FALLBACK_MODELS || '').split(',')];
     return [...new Set(values.map(v => v.trim().replace(/^models\//, '')).filter(Boolean))];
   }
   return [(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim()];
