@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (response.status >= 500) void notifyDeveloperError({ error: data.detail || data.error || 'Forecast engine returned a server error.', source: 'Forecast engine upstream', request, status: response.status, context: { market, symbol, timeframe } });
+      if (response.status >= 500) await notifyDeveloperError({ error: data.detail || data.error || 'Forecast engine returned a server error.', source: 'Forecast engine upstream', request, status: response.status, context: { market, symbol, timeframe } });
       return NextResponse.json({ error: data.detail || data.error || 'Forecast engine failed.' }, { status: response.status });
     }
     
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
     return NextResponse.json(verifiedData);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Predictive engine unavailable.';
-    void notifyDeveloperError({ error, source: 'Trading forecast API', request, status: 502, context: { market, symbol, timeframe } });
+    await notifyDeveloperError({ error, source: 'Trading forecast API', request, status: 502, context: { market, symbol, timeframe } });
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }
@@ -120,7 +120,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Trading graph engine unavailable.';
-    void notifyDeveloperError({ error, source: 'Trading graph API', request, status: 502 });
+    await notifyDeveloperError({ error, source: 'Trading graph API', request, status: 502 });
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }
