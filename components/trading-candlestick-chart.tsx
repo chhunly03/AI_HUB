@@ -503,11 +503,6 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         lineSeriesRef.current.push(trend);
       }
     }
-    if (analysisLine.length >= 2 && chartRef.current && chartLibRef.current?.LineSeries) {
-      const aiLine = chartRef.current.addSeries(chartLibRef.current.LineSeries, { color: '#38bdf8', lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false, title: 'AI ANALYSIS · VERIFIED CLOSES' });
-      aiLine.setData(analysisLine.filter(point => Number.isFinite(point.time) && Number.isFinite(point.value) && point.value > 0).map(point => ({ time: point.time as any, value: point.value })));
-      lineSeriesRef.current.push(aiLine);
-    }
     if (analysisLevels && analysisLevels.timeframe === timeframe) {
       const levels = [
         [analysisLevels.latestClose, 'AI LATEST CLOSE', '#38bdf8'],
