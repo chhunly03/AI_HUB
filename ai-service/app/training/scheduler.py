@@ -214,6 +214,21 @@ async def run_training_cycle() -> dict[str, Any]:
         "last_results": outcomes,
     }
     _save_state(**summary)
+    if failed:
+        try:
+            from app.developer_alerts import notify_developer_error
+
+            failed_targets = [
+                f"{item.get('symbol')} {item.get('timeframe')}: {item.get('error', 'training failed')}"
+                for item in outcomes if item.get("status") == "FAILED"
+            ]
+            notify_developer_error(
+                RuntimeError(f"{failed} training target(s) failed"),
+                "Continuous training scheduler",
+                context={"failed_targets": " | ".join(failed_targets[:5])},
+            )
+        except Exception:
+            pass
     return summary
 
 
