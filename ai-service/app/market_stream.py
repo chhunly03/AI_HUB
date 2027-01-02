@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import time
+import random
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -26,20 +27,37 @@ def configured_pairs() -> list[tuple[str, str]]:
     return [(symbol, interval) for symbol in symbols for interval in intervals if interval in ALLOWED and symbol.isalnum()]
 
 
+def _valid_candle(open_price: float, high: float, low: float, close: float, volume: float) -> bool:
+    import math
+    values = (open_price, high, low, close, volume)
+    return (
+        all(math.isfinite(value) for value in values)
+        and min(open_price, high, low, close) > 0
+        and volume >= 0
+        and high >= max(open_price, close, low)
+        and low <= min(open_price, close, high)
+    )
+
+
 def make_event(symbol: str, interval: str, row: list, event_time: int | None = None) -> dict:
+    open_price, high, low, close, volume = map(float, row[1:6])
+    if not _valid_candle(open_price, high, low, close, volume):
+        raise ValueError(f"Invalid OHLCV candle for {symbol} {interval}")
     return {
         "type": "candle",
         "exchange": "Binance",
+        "source": "rest",
+        "ingested_at": int(time.time() * 1000),
         "symbol": symbol,
         "timeframe": interval,
         "event_time": event_time or int(time.time() * 1000),
         "candle": {
             "time": int(row[0]) // 1000,
-            "open": float(row[1]),
-            "high": float(row[2]),
-            "low": float(row[3]),
-            "close": float(row[4]),
-            "volume": float(row[5]),
+            "open": open_price,
+            "high": high,
+            "low": low,
+            "close": close,
+            "volume": volume,
             "closed": int(row[6]) <= int(time.time() * 1000),
         },
     }
@@ -87,15 +105,20 @@ async def consume_socket(producer: AIOKafkaProducer, pairs: list[tuple[str, str]
                             continue
                         symbol = str(kline["s"]).upper()
                         interval = str(kline["i"])
+                        prices = tuple(float(kline[key]) for key in ("o", "h", "l", "c", "v"))
+                        if not _valid_candle(*prices):
+                            log.warning("Ignoring invalid OHLCV event for %s %s", symbol, interval)
+                            continue
                         event = {
                             "type": "candle", "exchange": "Binance",
+                            "source": "websocket", "ingested_at": int(time.time() * 1000),
                             "symbol": symbol, "timeframe": interval,
                             "event_time": int(payload.get("E", 0)),
                             "candle": {
                                 "time": int(kline["t"]) // 1000,
-                                "open": float(kline["o"]), "high": float(kline["h"]),
-                                "low": float(kline["l"]), "close": float(kline["c"]),
-                                "volume": float(kline["v"]), "closed": bool(kline["x"]),
+                                "open": prices[0], "high": prices[1],
+                                "low": prices[2], "close": prices[3],
+                                "volume": prices[4], "closed": bool(kline["x"]),
                             },
                         }
                         await publish(producer, event)
@@ -126,7 +149,8 @@ def fetch_rest_candle(symbol: str, interval: str) -> list | None:
 async def poll_rest(producer: AIOKafkaProducer, pairs: list[tuple[str, str]]) -> None:
     log.warning("Using Binance REST polling fallback; WebSocket handshake is unavailable")
     last_sent: dict[str, tuple] = {}
-    semaphore = asyncio.Semaphore(4)
+    semaphore = asyncio.Semaphore(max(1, int(os.getenv("BINANCE_REST_CONCURRENCY", "4"))))
+    poll_seconds = max(5, int(os.getenv("BINANCE_REST_POLL_SECONDS", "15")))
 
     async def poll_one(symbol: str, interval: str) -> None:
         async with semaphore:
@@ -137,13 +161,22 @@ async def poll_rest(producer: AIOKafkaProducer, pairs: list[tuple[str, str]]) ->
         key = f"{symbol}:{interval}"
         if last_sent.get(key) == fingerprint:
             return
-        event = make_event(symbol, interval, row)
-        await publish(producer, event)
-        last_sent[key] = fingerprint
+        try:
+            event = make_event(symbol, interval, row)
+            await publish(producer, event)
+            last_sent[key] = fingerprint
+        except (ValueError, TypeError) as exc:
+            log.warning("Rejected REST candle %s: %s", key, exc)
 
     while True:
-        await asyncio.gather(*(poll_one(symbol, interval) for symbol, interval in pairs))
-        await asyncio.sleep(3)
+        results = await asyncio.gather(
+            *(poll_one(symbol, interval) for symbol, interval in pairs),
+            return_exceptions=True,
+        )
+        failures = sum(isinstance(result, Exception) for result in results)
+        if failures:
+            log.warning("REST fallback cycle completed with %s failed pair(s)", failures)
+        await asyncio.sleep(poll_seconds)
 
 
 async def run() -> None:
@@ -151,29 +184,46 @@ async def run() -> None:
     pairs = configured_pairs()
     if not pairs:
         raise RuntimeError("No valid Binance symbols/timeframes configured.")
-    await ensure_topic(bootstrap)
     producer = AIOKafkaProducer(
         bootstrap_servers=bootstrap,
         value_serializer=lambda value: json.dumps(value, separators=(",", ":")).encode("utf-8"),
         compression_type="gzip",
         acks="all",
+        request_timeout_ms=15000,
+        retry_backoff_ms=1000,
     )
-    await producer.start()
-    log.info("Market producer ready; publishing %s symbol/timeframe streams", len(pairs))
-    try:
-        while True:
-            try:
-                await consume_socket(producer, pairs)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                log.warning("Live WebSocket unavailable: %s", exc)
+    retry_seconds = max(1, int(os.getenv("MARKET_STREAM_RETRY_SECONDS", "3")))
+    retry_max_seconds = max(retry_seconds, int(os.getenv("MARKET_STREAM_RETRY_MAX_SECONDS", "60")))
+    backoff = retry_seconds
+    while True:
+        try:
+            log.info("Connecting market producer to Kafka at %s", bootstrap)
+            await producer.start()
+            await ensure_topic(bootstrap)
+            log.info("Market producer ready; publishing %s symbol/timeframe streams", len(pairs))
+            backoff = retry_seconds
+            while True:
                 try:
-                    await asyncio.wait_for(poll_rest(producer, pairs), timeout=20)
-                except asyncio.TimeoutError:
-                    log.info("Retrying Binance WebSocket after REST fallback window")
-    finally:
-        await producer.stop()
+                    await consume_socket(producer, pairs)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    log.warning("All Binance WebSocket endpoints failed; entering REST fallback: %s", exc)
+                    try:
+                        await asyncio.wait_for(poll_rest(producer, pairs), timeout=20)
+                    except asyncio.TimeoutError:
+                        log.info("REST fallback window ended; retrying Binance WebSocket")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Market stream infrastructure failed; retrying in %s seconds", backoff)
+            await asyncio.sleep(backoff + random.uniform(0, min(1.0, backoff * 0.2)))
+            backoff = min(retry_max_seconds, backoff * 2)
+        finally:
+            try:
+                await producer.stop()
+            except Exception:
+                log.exception("Error while stopping Kafka producer")
 
 
 if __name__ == "__main__":
