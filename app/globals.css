@@ -1488,3 +1488,49 @@ html[data-theme="dark"] .loading-skeleton::after {
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* Trading workspace: calmer hierarchy, aligned panels and responsive terminal layout. */
+.trading-page { min-height: 100vh; padding-bottom: 36px; }
+.trading-page .trading-hero { max-width: 1240px; padding-top: 42px; padding-bottom: 28px; text-align: left; }
+.trading-page .trading-hero h1 { font-size: clamp(34px, 4.8vw, 56px); letter-spacing: -1.8px; margin: 12px 0; }
+.trading-page .trading-hero>p:not(.eyebrow) { max-width: 760px; margin: 0 0 16px; color: var(--muted); line-height: 1.7; }
+.trading-page .trading-chat-layout { width: min(1440px, calc(100% - 40px)); max-width: 1440px; grid-template-columns: 248px minmax(0,1fr); gap: 18px; align-items: start; }
+.trading-page .panel-surface,
+.trading-page .trading-auto-analysis-panel,
+.trading-page .trading-forecast-desk,
+.trading-page .trading-chart-terminal { border-radius: 16px; box-shadow: 0 8px 28px #1018280a; }
+.trading-page .trading-history { border-radius: 16px; padding: 14px; }
+.trading-page .trading-chat-main { min-width: 0; border-radius: 16px; }
+.trading-page .trading-auto-analysis-panel,
+.trading-page .trading-forecast-desk { padding: 18px; }
+.trading-page .trading-composer { border-radius: 14px; padding: 12px; }
+.trading-page .trading-composer textarea { min-height: 88px; }
+.trading-page .trading-thinking { border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+.trading-page .loading-status { margin: 10px 0; border-radius: 10px; background: var(--surface-soft); }
+.trading-page .trading-forecast-top,
+.trading-page .trading-auto-analysis-heading { gap: 14px; }
+.trading-page .trading-forecast-grid { gap: 12px; }
+.trading-page .trading-forecast-card { border-radius: 12px; }
+html[data-theme="dark"] .trading-page .trading-thinking,
+html[data-theme="dark"] .trading-page .loading-status {
+  background: var(--surface-soft);
+  border-color: var(--line);
+  color: var(--muted);
+}
+html[data-theme="dark"] .trading-page .trading-message.user .trading-message-body {
+  background: #282344;
+  color: var(--ink);
+}
+@media (max-width: 1180px) {
+  .trading-page .trading-chat-layout { grid-template-columns: 1fr; }
+  .trading-page .trading-history { position: static; }
+}
+@media (max-width: 700px) {
+  .trading-page .trading-chat-layout { width: calc(100% - 24px); gap: 12px; }
+  .trading-page .trading-hero { width: calc(100% - 28px); padding-top: 26px; }
+  .trading-page .trading-hero h1 { font-size: 34px; }
+  .trading-page .trading-auto-analysis-panel,
+  .trading-page .trading-forecast-desk { padding: 14px; }
+  .trading-page .trading-chat-main { padding: 12px; }
+}
