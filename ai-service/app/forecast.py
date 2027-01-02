@@ -274,7 +274,14 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
         train_end = max(0, split-steps)
         if train_end < 30: train_end = split
         validation_predictions = []
-        for j in range(split, len(samples)):
+        # Bound the expensive walk-forward validation to 48 evenly spaced
+        # chronological holdout points. Each fit still uses only labels that
+        # had matured before that prediction timestamp, preventing look-ahead.
+        holdout = list(range(split, len(samples)))
+        if len(holdout) > 48:
+            stride = (len(holdout) - 1) / 47
+            holdout = [holdout[round(i * stride)] for i in range(48)]
+        for j in holdout:
             matured = [k for k, idx in enumerate(samples[:j]) if idx+steps <= samples[j]]
             if len(matured) < 30: continue
             fit_rows = [rows[k] for k in matured]
