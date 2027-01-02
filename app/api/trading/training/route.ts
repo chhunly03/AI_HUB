@@ -13,10 +13,10 @@ export async function GET() {
   try {
     const response = await fetch(service + '/v1/training/models', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
     const data = await response.json().catch(() => ({}));
-    if (response.status >= 500) void notifyDeveloperError({ error: data.detail || data.error || 'Training registry returned a server error.', source: 'Training model registry upstream', request: undefined, status: response.status });
+    if (response.status >= 500) await notifyDeveloperError({ error: data.detail || data.error || 'Training registry returned a server error.', source: 'Training model registry upstream', request: undefined, status: response.status });
     return NextResponse.json(data, { status: response.status });
   } catch (error) {
-    void notifyDeveloperError({ error, source: 'Training model registry API', status: 502 });
+    await notifyDeveloperError({ error, source: 'Training model registry API', status: 502 });
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Model registry unavailable.' }, { status: 502 });
   }
 }
@@ -36,10 +36,10 @@ export async function POST(request: Request) {
         method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(10000)
       });
       const data = await response.json().catch(() => ({}));
-      if (response.status >= 500) void notifyDeveloperError({ error: data.detail || data.error || 'Model approval service returned a server error.', source: 'Training model approval upstream', request, status: response.status, context: { modelId: body.model_id } });
+      if (response.status >= 500) await notifyDeveloperError({ error: data.detail || data.error || 'Model approval service returned a server error.', source: 'Training model approval upstream', request, status: response.status, context: { modelId: body.model_id } });
       return NextResponse.json(data, { status: response.status });
     } catch (error) {
-      void notifyDeveloperError({ error, source: 'Training model approval API', request, status: 502, context: { modelId: body.model_id } });
+      await notifyDeveloperError({ error, source: 'Training model approval API', request, status: 502, context: { modelId: body.model_id } });
       return NextResponse.json({ error: error instanceof Error ? error.message : 'Model approval failed.' }, { status: 502 });
     }
   }
@@ -62,13 +62,13 @@ export async function POST(request: Request) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (response.status >= 500) void notifyDeveloperError({ error: data.detail || data.error || 'Historical training service returned a server error.', source: 'Historical training upstream', request, status: response.status, context: { symbol, timeframe } });
+      if (response.status >= 500) await notifyDeveloperError({ error: data.detail || data.error || 'Historical training service returned a server error.', source: 'Historical training upstream', request, status: response.status, context: { symbol, timeframe } });
       return NextResponse.json({ error: data.detail || data.error || 'Historical training failed.' }, { status: response.status });
     }
     return NextResponse.json(data);
 
   } catch (error) {
-    void notifyDeveloperError({ error, source: 'Historical model training API', request, status: 502, context: { symbol, timeframe } });
+    await notifyDeveloperError({ error, source: 'Historical model training API', request, status: 502, context: { symbol, timeframe } });
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Training service unavailable.' }, { status: 502 });
   }
 }
