@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { notifyDeveloperError } from '@/lib/developer-error-alert';
 
 export const runtime = 'nodejs';
 
@@ -240,8 +241,17 @@ export async function GET(request: Request) {
   }
 
   if (!candles?.length) {
+    const error = 'No usable market candles returned by the configured provider for ' + symbol + ' (' + market + ', ' + timeframe + '). Check provider availability, symbol mapping and server HTTPS access.';
+    await notifyDeveloperError({
+      error,
+      source: 'Trading chart market-data provider',
+      request,
+      status: 502,
+      context: { market, symbol, timeframe, provider: isBinanceSymbol ? 'Binance Spot' : 'Yahoo Finance' }
+    });
     return NextResponse.json({
-      error: 'Yahoo Finance did not return usable ' + timeframe + ' candles for ' + symbol + '. Check provider availability, symbol mapping and server HTTPS access, then retry.',
+      error: 'Market data is temporarily unavailable for ' + symbol + ' (' + timeframe + '). The developer has been notified. Please retry shortly.',
+      code: 'MARKET_DATA_UNAVAILABLE',
       symbol, market, timeframe
     }, { status: 502 });
   }
