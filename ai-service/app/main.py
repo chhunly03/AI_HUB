@@ -7,7 +7,9 @@ import secrets
 import uuid
 from aiokafka import AIOKafkaConsumer
 from fastapi import FastAPI, Header, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.requests import Request
+from app.developer_alerts import notify_developer_error
 from pydantic import BaseModel, ConfigDict, Field
 from app.analyst.api import router as analyst_router
 from app.analyst.tracking import router as analyst_tracking_router
@@ -17,6 +19,25 @@ from app.forecast_intelligence import router as forecast_intelligence_router
 from app.zones.engine import Candle, analyze_zones
 
 app = FastAPI(title="SparkTools Future Trade Zone Engine", version="0.1.0")
+
+
+@app.exception_handler(Exception)
+async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger = __import__("logging").getLogger("ai_hub.api")
+    logger.exception("Unhandled AI service error on %s %s", request.method, request.url.path)
+    try:
+        await asyncio.to_thread(
+            notify_developer_error,
+            exc,
+            "FastAPI unhandled request error",
+            context={"method": request.method, "path": request.url.path},
+        )
+    except Exception:
+        logger.exception("Could not dispatch developer error alert")
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "The AI service encountered an unexpected error.", "code": "INTERNAL_SERVER_ERROR"},
+    )
 app.include_router(analyst_router)
 app.include_router(analyst_tracking_router)
 app.include_router(forecast_intelligence_router)
