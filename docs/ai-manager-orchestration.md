@@ -17,6 +17,10 @@ AI Manager follows a feature-branch workflow. It must never write generated chan
 
 The current persisted workflow includes Main Manager, Sub-Manager, Implementation, Testing, Independent Review, Feedback & Fix, Final Verification and AI Summary. Planning stages are not proof that code was implemented or tested. Evidence must come from actual GitHub commits, CI runs, test output and review records.
 
+## Legacy database compatibility
+
+New task creation detects the specific PostgreSQL check-constraint violation for the `ai_summary` role. If an existing database still has the older role constraint, the API retries creation with the first seven workflow stages instead of failing the entire task. In that compatibility mode, the AI Summary Analyst runs immediately after final verification and stores its report in `ai_manager_tasks.final_report`; it does not require a separate `ai_summary` work-item row. This is a runtime fallback, not a replacement for the migration. Apply `supabase/migrations/20270102_fix_ai_manager_summary_role_constraint.sql` to restore the dedicated eighth stage.
+
 ## Persistence setup
 
 Run `supabase/ai_manager.sql` in the Supabase SQL editor after `supabase/custom_auth.sql`. The migration creates owner-scoped task records, work items and append-only event history. If this database already has the AI Manager tables from an earlier version, also run `supabase/migrations/20270102_fix_ai_manager_summary_role_constraint.sql` in the Supabase SQL Editor. It safely replaces the role check constraint to include the `ai_summary` final-report stage; without it, task creation fails when the API inserts the eighth workflow item. The API uses the server-only service-role key and checks the existing application session before owner-scoped reads and task creation. Set a high-entropy `AI_MANAGER_WORKER_SECRET` server-side before enabling worker progress updates; the task update endpoint requires this secret as a bearer token and uses a constant-time comparison.
