@@ -45,6 +45,12 @@ services:
       context: ./ai-service
     ports:
       - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       FUTURE_ZONES_AI_URL: http://ai-service:8000
