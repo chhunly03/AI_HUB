@@ -420,6 +420,75 @@ def forecast(request: ForecastRequest) -> Any:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+class MarketDataQualityRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=3, max_length=30)
+    timeframe: Literal["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "1d"]
+    candles: list[CandleInput] = Field(min_length=1, max_length=2000)
+
+
+@app.post("/v1/market/data-quality")
+def market_data_quality(request: MarketDataQualityRequest) -> dict[str, Any]:
+    """Validate supplied observed candles and report freshness/gaps without fabricating data."""
+    import math
+
+    seconds = {
+        "1m": 60, "3m": 180, "5m": 300, "15m": 900,
+        "30m": 1800, "1h": 3600, "2h": 7200, "4h": 14400, "1d": 86400,
+    }[request.timeframe]
+    rows = sorted(request.candles, key=lambda item: item.time)
+    issues: list[str] = []
+    timestamps = [int(row.time) for row in rows]
+    duplicate_count = len(timestamps) - len(set(timestamps))
+    if duplicate_count:
+        issues.append(f"{duplicate_count} duplicate candle timestamp(s).")
+    invalid_count = 0
+    for row in rows:
+        values = (row.open, row.high, row.low, row.close, row.volume)
+        if (
+            not all(math.isfinite(value) for value in values)
+            or min(row.open, row.high, row.low, row.close) <= 0
+            or row.volume < 0
+            or row.high < max(row.open, row.close, row.low)
+            or row.low > min(row.open, row.close, row.high)
+        ):
+            invalid_count += 1
+    if invalid_count:
+        issues.append(f"{invalid_count} candle(s) contain invalid OHLCV values.")
+    unique_times = sorted(set(timestamps))
+    gap_count = sum(
+        max(0, round((right - left) / seconds) - 1)
+        for left, right in zip(unique_times, unique_times[1:])
+        if right - left > seconds * 1.5
+    )
+    if gap_count:
+        issues.append(f"Approximately {gap_count} candle interval(s) are missing.")
+    now = int(datetime.now(timezone.utc).timestamp())
+    latest = unique_times[-1] if unique_times else None
+    age = max(0, now - latest) if latest is not None else None
+    stale_after = seconds * 2
+    stale = age is None or age > stale_after
+    if stale:
+        issues.append("Latest candle is stale or unavailable.")
+    status = "invalid" if invalid_count or duplicate_count else "stale" if stale else "warning" if gap_count else "healthy"
+    return {
+        "symbol": request.symbol.upper(),
+        "timeframe": request.timeframe,
+        "status": status,
+        "candle_count": len(rows),
+        "latest_candle_time": latest,
+        "latest_candle_age_seconds": age,
+        "stale_after_seconds": stale_after,
+        "duplicate_count": duplicate_count,
+        "invalid_count": invalid_count,
+        "estimated_missing_intervals": gap_count,
+        "issues": issues,
+        "source": "Observed candles supplied by the configured chart data provider",
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "note": "Quality is assessed only from supplied candles; this does not prove a live WebSocket connection.",
+    }
+
+
 @app.get("/v1/market/stream/health")
 async def market_stream_health() -> dict[str, Any]:
     """Report Kafka readiness for live market streaming without claiming Binance is live."""
