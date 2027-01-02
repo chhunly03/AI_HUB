@@ -13,6 +13,7 @@ export async function GET() {
   try {
     const response = await fetch(service + '/v1/training/models', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
     const data = await response.json().catch(() => ({}));
+    if (response.status >= 500) void notifyDeveloperError({ error: data.detail || data.error || 'Training registry returned a server error.', source: 'Training model registry upstream', request: undefined, status: response.status });
     return NextResponse.json(data, { status: response.status });
   } catch (error) {
     void notifyDeveloperError({ error, source: 'Training model registry API', status: 502 });
