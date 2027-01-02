@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 type AlertInput = {
   error: unknown;
   source: string;
@@ -40,7 +38,7 @@ export async function notifyDeveloperError(input: AlertInput): Promise<void> {
 
   const url = input.request ? new URL(input.request.url) : null;
   const requestId = input.request?.headers.get('x-request-id') ||
-    input.request?.headers.get('x-vercel-id') || randomUUID();
+    input.request?.headers.get('x-vercel-id') || globalThis.crypto.randomUUID();
   const context = Object.entries(input.context ?? {})
     .filter(([key, value]) => !REDACT.test(key) && value !== undefined && value !== null)
     .slice(0, 8)
