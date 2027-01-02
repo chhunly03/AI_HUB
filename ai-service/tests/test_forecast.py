@@ -99,5 +99,6 @@ def test_forecast_ledger_scores_only_after_target_candle_and_is_idempotent(tmp_p
     assert result["pending"] == 0
     assert result["by_horizon"][0]["directional_accuracy"] == 1.0
     assert result["by_model"][0]["model_version"] == "test-model"
+    assert result["model_health"]["status"] == "INSUFFICIENT_HISTORY"
     assert result["recent"][0]["outcome_price"] == 103.0
     assert result["recent"][0]["direction_correct"] is True
