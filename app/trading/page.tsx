@@ -13,7 +13,7 @@ type MarketQuote = { symbol: string; name?: string; price: number; currency: str
 type TradeSetup = { market: Market; symbol: string; timeframe: string; bias: 'long' | 'short' | 'wait'; entry: number | null; takeProfit: number | null; stopLoss: number | null; riskReward: number | null; rationale: string };
 type Message = { id: string; role: Role; content: string; createdAt: string; flow?: FlowStep[]; quote?: MarketQuote | null; setup?: TradeSetup; chartLine?: { time: number; value: number }[]; chartLevels?: { latestClose?: number; ema20?: number | null; ema50?: number | null; swingHigh?: number | null; swingLow?: number | null; timeframe?: string } };
 type Conversation = { id: string; title: string; messages: Message[]; updatedAt: string };
-type ForecastItem = { horizon: string; status: string; bias?: 'bullish' | 'bearish' | 'neutral'; predicted_mid?: number; lower?: number; upper?: number; validation_samples?: number; directional_hit_rate?: number | null; message?: string };
+type ForecastItem = { horizon: string; status: string; bias?: 'bullish' | 'bearish' | 'neutral'; reference_price?: number; predicted_mid?: number; lower?: number; upper?: number; validation_samples?: number; directional_hit_rate?: number | null; message?: string };
 type ForecastPathPoint = { step: number; time: number; predicted_mid: number; lower: number; upper: number; validation_samples: number };
 type ForecastResult = { status?: string; candle_source?: string; candle_count?: number; forecast_path?: ForecastPathPoint[]; path_note?: string; forecasts?: ForecastItem[]; forecast_accuracy_note?: string; message?: string; error?: string };
 type ForecastPerformance = { symbol: string; timeframe: string; issued: number; evaluated: number; by_horizon: { horizon: string; evaluated: number; mae_fraction: number | null; directional_accuracy: number | null }[]; recent: { horizon: string; issued_at: number; target_at: number; reference_price: number; predicted_mid: number | null; outcome_price: number | null; absolute_error_fraction: number | null; direction_correct: boolean | null }[]; note: string };
@@ -34,6 +34,22 @@ const starters = [
   'Explain the trend, momentum and important technical indicators.',
   'Compare the risks of entering now versus waiting for confirmation.'
 ];
+
+function getForecastDirection(item: ForecastItem): { label: 'UP' | 'DOWN' | 'MIDDLE' | 'NO PREDICTION'; arrow: '↑' | '↓' | '↔' | '—'; changePct: number | null; className: string } {
+  const reference = Number(item.reference_price);
+  const predicted = Number(item.predicted_mid);
+  if (item.status !== 'READY' || !Number.isFinite(reference) || reference <= 0 || !Number.isFinite(predicted) || predicted <= 0) {
+    return { label: 'NO PREDICTION', arrow: '—', changePct: null, className: 'no-prediction' };
+  }
+  const changePct = ((predicted - reference) / reference) * 100;
+  const label = changePct > 0.01 ? 'UP' : changePct < -0.01 ? 'DOWN' : 'MIDDLE';
+  return {
+    label,
+    arrow: label === 'UP' ? '↑' : label === 'DOWN' ? '↓' : '↔',
+    changePct,
+    className: label.toLowerCase(),
+  };
+}
 
 function makeConversation(): Conversation {
   return { id: crypto.randomUUID(), title: 'New conversation', messages: [], updatedAt: new Date().toISOString() };
@@ -339,15 +355,20 @@ export default function TradingAnalystPage() {
               {forecastError && <p className="trading-auto-analysis-error">{forecastError}</p>}
               {forecastResult?.message && <p className="trading-forecast-note">{forecastResult.message}</p>}
               {forecastResult?.forecasts?.length ? <div className="trading-forecast-grid">
-                {forecastResult.forecasts.map(item => <article key={item.horizon} className="trading-forecast-card">
-                  <div><b>{item.horizon}</b><span className={item.bias || 'wait'}>{item.status === 'READY' ? item.bias?.toUpperCase() : item.status.replaceAll('_',' ')}</span></div>
-                  {item.status === 'READY' ? <>
-                    <strong>{Number(item.lower).toLocaleString(undefined,{maximumFractionDigits:6})} – {Number(item.upper).toLocaleString(undefined,{maximumFractionDigits:6})}</strong>
-                    <small>Model midpoint {Number(item.predicted_mid).toLocaleString(undefined,{maximumFractionDigits:6})}</small>
-                    <small>Walk-forward samples: {item.validation_samples ?? '—'}</small>
-                    <small>Directional hit rate: {typeof item.directional_hit_rate === 'number' ? (item.directional_hit_rate*100).toFixed(1)+'%' : 'Not established'}</small>
-                  </> : <small>{item.message || 'Not enough validated history for this horizon.'}</small>}
-                </article>)}
+                {forecastResult.forecasts.map(item => {
+                  const direction = getForecastDirection(item);
+                  return <article key={item.horizon} className="trading-forecast-card">
+                    <div><b>{item.horizon}</b><span className={'forecast-direction ' + direction.className}>{direction.arrow} {direction.label}</span></div>
+                    {item.status === 'READY' && direction.changePct !== null ? <>
+                      <strong>{direction.changePct > 0 ? '+' : ''}{direction.changePct.toFixed(3)}% expected change</strong>
+                      <small>Current: {Number(item.reference_price).toLocaleString(undefined,{maximumFractionDigits:6})}</small>
+                      <small>Predicted: {Number(item.predicted_mid).toLocaleString(undefined,{maximumFractionDigits:6})}</small>
+                      <small>Range: {Number(item.lower).toLocaleString(undefined,{maximumFractionDigits:6})} – {Number(item.upper).toLocaleString(undefined,{maximumFractionDigits:6})}</small>
+                      <small>Walk-forward samples: {item.validation_samples ?? '—'}</small>
+                      <small>Directional hit rate: {typeof item.directional_hit_rate === 'number' ? (item.directional_hit_rate*100).toFixed(1)+'%' : 'Not established'}</small>
+                    </> : <small>{item.message || 'No validated prediction is available for this horizon.'}</small>}
+                  </article>;
+                })}
               </div> : null}
               {forecastResult?.forecast_accuracy_note && <p className="trading-forecast-note">{forecastResult.forecast_accuracy_note}</p>}
               <section className="forecast-performance-panel" aria-live="polite">
