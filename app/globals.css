@@ -1307,3 +1307,184 @@ html:not([data-theme="dark"]) .trading-page .trading-position-toolbar b {
 /* Keep analyst replies readable instead of displaying raw provider JSON/code formatting. */
 .trading-chat-answer { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .trading-chat-answer pre, .trading-chat-answer code { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+
+/* Professional polish: consistent surfaces, accessible controls and resilient loading states. */
+:root {
+  --surface: #ffffff;
+  --surface-soft: #f7f8fc;
+  --surface-muted: #eef1f7;
+  --ink: #172033;
+  --muted: #687386;
+  --line: #e4e8f0;
+  --purple: #6654d9;
+  --bg: #f7f8fc;
+  --success: #16845b;
+  --danger: #d34b5b;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #151d2c;
+  --surface-soft: #1b2638;
+  --surface-muted: #233047;
+  --ink: #edf2fb;
+  --muted: #a4b0c3;
+  --line: #2c3a50;
+  --purple: #a99aff;
+  --bg: #0b1220;
+  --success: #46c997;
+  --danger: #ff7888;
+}
+html, body { min-height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  transition: background-color .2s ease, color .2s ease;
+}
+:where(.nav,.feature-nav,.dashboard-nav,.auth-nav) {
+  gap: 16px;
+}
+:where(.nav-actions,.feature-nav-actions,.dashboard-nav-actions) {
+  flex-wrap: wrap;
+}
+:where(.tool,.editor,.result,.account-card,.account-panel,.auth-card,.pricing-card,
+.dashboard-stat,.dashboard-tool,.dashboard-history,.template-card,.chat-sidebar,
+.chat-composer,.panel-surface,.trading-history,.trading-chart-terminal,
+.trading-forecast-desk,.trading-auto-analysis-panel,.forecast-performance-panel) {
+  background-color: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+:where(input,textarea,select) {
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--surface);
+}
+:where(button,a,input,textarea,select):focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 3px;
+}
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 700 12px 'DM Sans', sans-serif;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease, transform .18s ease;
+}
+.theme-toggle:hover { border-color: var(--purple); transform: translateY(-1px); }
+html[data-theme="dark"] body,
+html[data-theme="dark"] .dashboard-page,
+html[data-theme="dark"] .pricing-page,
+html[data-theme="dark"] .auth-page,
+html[data-theme="dark"] .feature-page,
+html[data-theme="dark"] .chat-page,
+html[data-theme="dark"] .trading-page {
+  background: var(--bg);
+  color: var(--ink);
+}
+html[data-theme="dark"] :where(.hero h1,.tools h2,.work h2,.dashboard-welcome h1,
+.dashboard-section-head h2,.feature-hero h1,.pricing-hero h1,.auth-heading h1,
+.auth-card-head h2,.trading-hero h1,.trading-chart-head h3,.trading-forecast-top h2) {
+  color: var(--ink);
+}
+html[data-theme="dark"] :where(.work,.dashboard-bottom,.account-panel,.account-card,
+.editor,.result,.tool,.pricing-card,.auth-card,.template-card,.chat-sidebar,
+.chat-composer,.trading-history,.trading-chat-main,.trading-terminal-body,
+.trading-chart-column,.trading-live-chat,.trading-chat-toolbar,.trading-asset-controls,
+.trading-composer,.trading-chart-terminal,.trading-forecast-desk,
+.trading-auto-analysis-panel,.forecast-performance-panel) {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+html[data-theme="dark"] :where(.lead,.muted,.tool small,.formatted-response,
+.account-description,.trading-hero>p,.trading-forecast-note,.trading-forecast-disclaimer) {
+  color: var(--muted);
+}
+html[data-theme="dark"] :where(.editor textarea,.auth-field input,.account-form input,
+.dashboard-search,.trading-composer textarea,.trading-chart-levels-terminal input) {
+  background: var(--surface-soft);
+  border-color: var(--line);
+  color: var(--ink);
+}
+html[data-theme="dark"] .formatted-response strong { color: #fff; }
+html[data-theme="dark"] .formatted-response code { background: var(--surface-muted); color: var(--ink); }
+html[data-theme="dark"] .formatted-response pre { background: #080d17; }
+html[data-theme="dark"] .account-success { background: #10291f; border-color: #20543e; color: #8ee0b8; }
+html[data-theme="dark"] .account-alert,.trading-page .trading-disclaimer {
+  border-color: var(--line);
+}
+html[data-theme="dark"] .trading-page .trading-forecast-card,
+html[data-theme="dark"] .trading-page .trading-auto-stats-terminal>div,
+html[data-theme="dark"] .trading-page .trading-position-toolbar,
+html[data-theme="dark"] .trading-page .trading-position-side button,
+html[data-theme="dark"] .trading-page .trading-chart-levels-terminal button {
+  background: var(--surface-soft);
+  border-color: var(--line);
+  color: var(--ink);
+}
+html[data-theme="dark"] .trading-page .trading-chart-terminal .trading-chart-head h3,
+html[data-theme="dark"] .trading-page .trading-chart-terminal .trading-chart-head small,
+html[data-theme="dark"] .trading-page .trading-auto-stats-terminal strong,
+html[data-theme="dark"] .trading-page .trading-position-toolbar b { color: var(--ink); }
+
+/* Loading feedback: stable skeletons and compact progress indicators. */
+.loading-spinner {
+  display: inline-block;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  border: 2px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: ai-hub-spin .7s linear infinite;
+}
+.loading-skeleton {
+  position: relative;
+  overflow: hidden;
+  min-height: 14px;
+  border-radius: 7px;
+  background: var(--surface-muted);
+}
+.loading-skeleton::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, #ffffff75, transparent);
+  animation: ai-hub-shimmer 1.35s ease-in-out infinite;
+}
+html[data-theme="dark"] .loading-skeleton::after {
+  background: linear-gradient(90deg, transparent, #ffffff12, transparent);
+}
+.loading-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+@keyframes ai-hub-spin { to { transform: rotate(360deg); } }
+@keyframes ai-hub-shimmer { to { transform: translateX(100%); } }
+@media (max-width: 900px) {
+  .nav,.feature-nav { height: auto; min-height: 66px; align-items: flex-start; padding-top: 14px; padding-bottom: 14px; }
+  .nav-actions,.feature-nav-actions { justify-content: flex-end; gap: 10px 14px; }
+  .dashboard-wrap { width: min(100% - 28px, 1040px); }
+}
+@media (max-width: 600px) {
+  .nav,.feature-nav { flex-direction: column; align-items: stretch; }
+  .nav-actions,.feature-nav-actions { justify-content: flex-start; }
+  .theme-toggle { align-self: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
