@@ -112,6 +112,19 @@ def _db() -> sqlite3.Connection:
         conn.execute("ALTER TABLE forecasts ADD COLUMN predicted_mid REAL")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_forecasts_due ON forecasts(symbol,timeframe,target_at,outcome_at)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_forecasts_perf ON forecasts(symbol,timeframe,horizon,outcome_at)")
+    # Keep the first observation for each candle cutoff. Older releases could
+    # create duplicates when the dashboard refreshed repeatedly on one candle.
+    conn.execute("""
+        DELETE FROM forecasts
+        WHERE rowid NOT IN (
+            SELECT MIN(rowid) FROM forecasts
+            GROUP BY symbol, timeframe, horizon, issued_at
+        )
+    """)
+    conn.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_forecasts_idempotent
+        ON forecasts(symbol, timeframe, horizon, issued_at)
+    """)
     return conn
 
 
@@ -388,8 +401,15 @@ def generate_forecasts(raw_candles: list[dict[str, Any]], symbol: str, timeframe
             "training_samples":len(train_rows)
         }
         forecast_id = str(uuid.uuid4())
-        conn.execute("INSERT INTO forecasts(id,symbol,timeframe,horizon,issued_at,target_at,reference_price,predicted_return,lower_price,upper_price,model_version,predicted_mid) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        cursor = conn.execute("INSERT OR IGNORE INTO forecasts(id,symbol,timeframe,horizon,issued_at,target_at,reference_price,predicted_return,lower_price,upper_price,model_version,predicted_mid) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                      (forecast_id,symbol,timeframe,name,latest.time,latest.time+target_seconds,latest.close,predicted_return,lower,upper,"ridge-ohlcv-v2-quality-gated",center))
+        if not cursor.rowcount:
+            existing = conn.execute(
+                "SELECT id FROM forecasts WHERE symbol=? AND timeframe=? AND horizon=? AND issued_at=?",
+                (symbol.upper(), timeframe, name, latest.time)
+            ).fetchone()
+            if existing:
+                forecast_id = str(existing["id"])
         record["forecast_id"] = forecast_id
         record["quality_gate"] = {"beats_no_change_baseline": bool(mae is not None and baseline_mae is not None and mae <= baseline_mae), "minimum_directional_hit_rate": 0.50}
         output.append(record)
