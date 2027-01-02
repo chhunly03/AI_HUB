@@ -11,7 +11,7 @@ type ForecastItem = { horizon: string; status: string; bias?: string; reference_
 type ForecastPathPoint = { step: number; time: number; predicted_mid: number; lower: number; upper: number; validation_samples: number };
 type ForecastPayload = { status?: string; error?: string; forecast_path?: ForecastPathPoint[]; path_note?: string; forecasts?: ForecastItem[]; model_version?: string; data_as_of?: number; candle_count?: number; model_drift_detected?: boolean; historical_evaluations?: number; forecast_accuracy_note?: string; message?: string };
 type Drawing = { id: string; price: number; label: string; color: string };
-type AnalystResult = { decision: 'BULLISH' | 'BEARISH' | 'WAIT'; score_points: Record<string, number>; score_disclaimer: string; analysis_at: string; data_as_of: string; primary_indicators: { trend: string; momentum: string; rsi_14: number; ema_9: number; ema_21: number; atr_14: number; volume_ratio: number | null; structure: string; latest_close: number; latest_candle_time: number }; zone_analysis?: any; zone_confluence: boolean; setup?: { reference_entry: number; stop_loss: number; take_profit_1: number; take_profit_2: number; risk_reward_tp1: number; risk_reward_tp2: number; note: string } | null; evidence: string[]; risk_notice: string };
+type AnalystResult = { decision: 'BULLISH' | 'BEARISH' | 'WAIT'; score_points: Record<string, number>; score_disclaimer: string; analysis_at: string; data_as_of: string; primary_indicators: { trend: string; momentum: string; rsi_14: number; ema_9: number; ema_21: number; atr_14: number; volume_ratio: number | null; structure: string; latest_close: number; latest_candle_time: number }; zone_analysis?: any; zone_confluence: boolean; setup?: { reference_entry: number; stop_loss: number; take_profit_1: number; take_profit_2: number; risk_reward_tp1: number; risk_reward_tp2: number; note: string } | null; evidence: string[]; risk_notice: string; multi_agent?: { manager: { decision: string; supporting_agents: number; total_agents: number; agreement_score: number; summary: string; blockers: string[] }; agents: Array<{ id: string; name: string; status: string; stance: string; evidence: string[] }> } };
 type Stats = { price: number; change: number; high: number; low: number; volume: number; rsi: number | null; ema20: number | null; ema50: number | null; trend: 'Bullish' | 'Bearish' | 'Sideways'; atr: number };
 
 async function readApiPayload(response: Response): Promise<ApiPayload> {
@@ -825,6 +825,19 @@ export default function TradingCandlestickChart({ market, symbol, timeframe, set
         </div>
         {analystResult.setup && <div className="trading-ai-setup-levels"><span>ENTRY <b>{priceLabel(analystResult.setup.reference_entry)}</b></span><span>STOP <b className="sell">{priceLabel(analystResult.setup.stop_loss)}</b></span><span>TP1 <b className="buy">{priceLabel(analystResult.setup.take_profit_1)}</b></span><span>TP2 <b className="buy">{priceLabel(analystResult.setup.take_profit_2)}</b></span></div>}
         <small className="professional-forecast-footnote">{analystResult.score_disclaimer} {analystResult.risk_notice}</small>
+        {analystResult.multi_agent && <section className="multi-agent-analyst-report" aria-label="Multi-agent analyst reports">
+          <div className="professional-zone-heading"><div><p className="eyebrow">✦ SPECIALIST REVIEW</p><strong>Main AI Manager</strong></div><small>{analystResult.multi_agent.manager.supporting_agents}/{analystResult.multi_agent.manager.total_agents} SUPPORT</small></div>
+          <p>{analystResult.multi_agent.manager.summary}</p>
+          <div className="professional-forecast-grid">
+            {analystResult.multi_agent.agents.map(agent => <div className="professional-forecast-item" key={agent.id}>
+              <small>{agent.name} · {agent.status.replaceAll('_', ' ')}</small>
+              <strong>{agent.stance.toUpperCase()}</strong>
+              <span>{agent.evidence.slice(0, 2).join(' ')}</span>
+            </div>)}
+          </div>
+          {analystResult.multi_agent.manager.blockers.length > 0 && <p className="trading-chart-state warning">WAIT gates: {analystResult.multi_agent.manager.blockers.join(' · ')}</p>}
+          <small className="professional-forecast-footnote">Agreement {Math.round(analystResult.multi_agent.manager.agreement_score * 100)}% is a specialist stance count, not a win probability.</small>
+        </section>}
       </>}
       {!analystResult && !analystLoading && !analystError && <p className="professional-zone-empty">Waiting for validated candle data from all five timeframes.</p>}
     </div>
