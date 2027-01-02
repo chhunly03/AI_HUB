@@ -20,7 +20,7 @@ const configuredProviders = (order?: ProviderName[]): ProviderName[] => {
 };
 const modelList = (provider: ProviderName): string[] => {
   if (provider === 'gemini') {
-    const values = [process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite', ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash').split(',')];
+    const values = [process.env.GEMINI_MODEL || 'gemini-3.8-flash', ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash').split(',')];
     return [...new Set(values.map(v => v.trim().replace(/^models\//, '')).filter(Boolean))];
   }
   return [(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim()];
@@ -215,8 +215,8 @@ ${input}`;
 export async function generateGeminiContentWithFallback(contents: unknown, maxOutputTokens = 4096, preferredModel?: string) {
   if (!process.env.GEMINI_API_KEY) throw new AIProvidersUnavailableError('Gemini is not configured for this document format.');
   const models = [...new Set([
-    preferredModel || process.env.GEMINI_DOCUMENT_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-    ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash,gemini-2.0-flash').split(',')
+    preferredModel || process.env.GEMINI_DOCUMENT_MODEL || process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+    ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-2.5-flash').split(',')
   ].map(model => model.trim().replace(/^models\//, '')).filter(Boolean))];
   const retries = Math.min(4, Math.max(0, Math.floor(numberEnv('AI_PROVIDER_MAX_RETRIES', DEFAULT_RETRIES))));
   const timeoutMs = Math.min(60000, Math.max(1000, numberEnv('AI_PROVIDER_TIMEOUT_MS', 30000)));
