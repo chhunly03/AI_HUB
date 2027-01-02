@@ -19,7 +19,7 @@ The current persisted workflow includes Main Manager, Sub-Manager, Implementatio
 
 ## Persistence setup
 
-Run `supabase/ai_manager.sql` in the Supabase SQL editor after `supabase/custom_auth.sql`. The migration creates owner-scoped task records, work items and append-only event history. The API uses the server-only service-role key and checks the existing application session before owner-scoped reads and task creation. Set a high-entropy `AI_MANAGER_WORKER_SECRET` server-side before enabling worker progress updates; the task update endpoint requires this secret as a bearer token and uses a constant-time comparison.
+Run `supabase/ai_manager.sql` in the Supabase SQL editor after `supabase/custom_auth.sql`. The migration creates owner-scoped task records, work items and append-only event history. If this database already has the AI Manager tables from an earlier version, also run `supabase/migrations/20270102_fix_ai_manager_summary_role_constraint.sql` in the Supabase SQL Editor. It safely replaces the role check constraint to include the `ai_summary` final-report stage; without it, task creation fails when the API inserts the eighth workflow item. The API uses the server-only service-role key and checks the existing application session before owner-scoped reads and task creation. Set a high-entropy `AI_MANAGER_WORKER_SECRET` server-side before enabling worker progress updates; the task update endpoint requires this secret as a bearer token and uses a constant-time comparison.
 
 ## Automated checks
 
