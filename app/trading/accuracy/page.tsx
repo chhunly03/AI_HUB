@@ -12,6 +12,45 @@ type Horizon = {
   stop_hits: number;
   wait_count: number;
 };
+type ForecastLedger = {
+  symbol: string;
+  timeframe: string;
+  issued: number;
+  evaluated: number;
+  pending: number;
+  newly_evaluated?: number;
+  candle_source?: string;
+  candle_count?: number;
+  note: string;
+  by_horizon: Array<{
+    horizon: string;
+    issued: number;
+    evaluated: number;
+    pending: number;
+    mae_fraction: number | null;
+    directional_accuracy: number | null;
+  }>;
+  by_model: Array<{
+    model_version: string;
+    issued: number;
+    evaluated: number;
+    mae_fraction: number | null;
+    directional_accuracy: number | null;
+  }>;
+  recent: Array<{
+    id: string;
+    horizon: string;
+    issued_at: number;
+    target_at: number;
+    reference_price: number;
+    predicted_mid: number | null;
+    outcome_price: number | null;
+    absolute_error_fraction: number | null;
+    direction_correct: boolean | null;
+    model_version: string;
+  }>;
+};
+
 type Performance = {
   symbol: string;
   timeframe: string;
@@ -45,6 +84,8 @@ export default function AnalystAccuracyPage() {
   const [symbol, setSymbol] = useState('BTCUSDT');
   const [timeframe, setTimeframe] = useState('1h');
   const [data, setData] = useState<Performance | null>(null);
+  const [forecastLedger, setForecastLedger] = useState<ForecastLedger | null>(null);
+  const [forecastLedgerError, setForecastLedgerError] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -73,6 +114,19 @@ export default function AnalystAccuracyPage() {
       };
 
       setData(verifiedResult);
+
+      // Load the separate predictive forecast ledger. This endpoint only
+      // evaluates matured rows; it does not issue new forecasts.
+      try {
+        const ledgerResponse = await fetch('/api/trading/forecast/performance?' + params, { cache: 'no-store' });
+        const ledgerResult = await ledgerResponse.json();
+        if (!ledgerResponse.ok) throw new Error(ledgerResult.error || 'Could not load predictive forecast ledger.');
+        setForecastLedger(ledgerResult as ForecastLedger);
+        setForecastLedgerError('');
+      } catch (ledgerErr) {
+        setForecastLedger(null);
+        setForecastLedgerError(ledgerErr instanceof Error ? ledgerErr.message : 'Predictive forecast ledger unavailable.');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Performance service unavailable.');
       setData(null);
@@ -112,6 +166,58 @@ export default function AnalystAccuracyPage() {
           <article className="rounded-xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-400">Decisions recorded</p><p className="mt-2 text-3xl font-semibold">{data.issued}</p></article>
           <article className="rounded-xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-400">Matured & evaluated</p><p className="mt-2 text-3xl font-semibold">{data.evaluated}</p></article>
           <article className="rounded-xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-400">Pending outcomes</p><p className="mt-2 text-3xl font-semibold">{data.pending}</p></article>
+        </section>
+
+        <section className="space-y-4 rounded-xl border border-cyan-900/70 bg-slate-900/80 p-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-400">Predictive market intelligence</p>
+              <h2 className="mt-1 text-xl font-semibold">Forecast accuracy ledger · {timeframe}</h2>
+              <p className="mt-1 text-xs text-slate-400">Forecast model outputs are scored separately from conversational BUY/SELL/WAIT decisions.</p>
+            </div>
+            <span className="text-xs text-slate-500">Newly evaluated this refresh: {forecastLedger?.newly_evaluated ?? 0}</span>
+          </div>
+          {forecastLedgerError && <p role="alert" className="rounded-lg border border-amber-900 bg-amber-950/30 p-3 text-sm text-amber-200">{forecastLedgerError}</p>}
+          {forecastLedger && <>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <article className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><p className="text-xs text-slate-400">Forecasts issued</p><p className="mt-1 text-2xl font-semibold">{forecastLedger.issued}</p></article>
+              <article className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><p className="text-xs text-slate-400">Matured & scored</p><p className="mt-1 text-2xl font-semibold">{forecastLedger.evaluated}</p></article>
+              <article className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><p className="text-xs text-slate-400">Awaiting outcome</p><p className="mt-1 text-2xl font-semibold">{forecastLedger.pending}</p></article>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[650px] text-left text-sm">
+                <thead className="bg-slate-950/70 text-xs text-slate-400"><tr><th className="p-3">Forecast horizon</th><th className="p-3">Issued</th><th className="p-3">Evaluated</th><th className="p-3">Direction hit rate</th><th className="p-3">MAE</th></tr></thead>
+                <tbody>{forecastLedger.by_horizon.map(row => <tr key={row.horizon} className="border-t border-slate-800">
+                  <td className="p-3 font-semibold">{row.horizon}</td><td className="p-3">{row.issued}</td><td className="p-3">{row.evaluated}</td>
+                  <td className="p-3">{row.directional_accuracy === null ? '—' : pct(row.directional_accuracy)}</td>
+                  <td className="p-3">{row.mae_fraction === null ? '—' : pct(row.mae_fraction)}</td>
+                </tr>)}</tbody>
+              </table>
+              {!forecastLedger.by_horizon.length && <p className="p-4 text-sm text-slate-400">No predictive forecasts have been recorded for this symbol and timeframe yet.</p>}
+            </div>
+            {forecastLedger.by_model.length > 0 && <div>
+              <h3 className="mb-2 text-sm font-semibold">Performance by model version</h3>
+              <div className="flex flex-wrap gap-2">{forecastLedger.by_model.map(model => <div key={model.model_version} className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs">
+                <p className="font-medium text-slate-200">{model.model_version}</p>
+                <p className="mt-1 text-slate-400">{model.evaluated}/{model.issued} evaluated · Hit rate {model.directional_accuracy === null ? '—' : pct(model.directional_accuracy)} · MAE {model.mae_fraction === null ? '—' : pct(model.mae_fraction)}</p>
+              </div>)}</div>
+            </div>}
+            <div className="overflow-x-auto">
+              <h3 className="mb-2 text-sm font-semibold">Latest predictive forecasts</h3>
+              <table className="w-full min-w-[760px] text-left text-xs">
+                <thead className="bg-slate-950/70 text-slate-400"><tr><th className="p-2">Horizon</th><th className="p-2">Issued (UTC)</th><th className="p-2">Predicted</th><th className="p-2">Actual</th><th className="p-2">Result</th><th className="p-2">Model version</th></tr></thead>
+                <tbody>{forecastLedger.recent.map(row => <tr key={row.id} className="border-t border-slate-800">
+                  <td className="p-2">{row.horizon}</td><td className="p-2">{new Date(row.issued_at * 1000).toLocaleString()}</td>
+                  <td className="p-2">{row.predicted_mid === null ? '—' : row.predicted_mid.toLocaleString(undefined, { maximumFractionDigits: 8 })}</td>
+                  <td className="p-2">{row.outcome_price === null ? 'Pending' : row.outcome_price.toLocaleString(undefined, { maximumFractionDigits: 8 })}</td>
+                  <td className="p-2">{row.direction_correct === null ? 'Pending' : row.direction_correct ? 'Correct' : 'Incorrect'}</td>
+                  <td className="p-2 text-slate-400">{row.model_version}</td>
+                </tr>)}</tbody>
+              </table>
+              {!forecastLedger.recent.length && <p className="p-4 text-sm text-slate-400">No forecast records yet. Open Trading to generate the first model forecast.</p>}
+            </div>
+            <p className="text-xs text-slate-500">Market source: {forecastLedger.candle_source || '—'} · {forecastLedger.candle_count || 0} candles. {forecastLedger.note}</p>
+          </>}
         </section>
 
         <section className="space-y-3">
