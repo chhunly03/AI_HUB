@@ -16,6 +16,8 @@ type Agent = {
 type Replay = {
   symbol: string;
   timeframe: string;
+  horizon_bars: number;
+  step_bars: number;
   candles_used: number;
   samples: number;
   method: string;
