@@ -4,6 +4,7 @@ from typing import Literal
 
 from app.zones.engine import Candle
 from app.analyst.intelligence import analyze_market
+from app.analyst.multi_agent import orchestrate_multi_agent
 from app.analyst.model_gate import apply_approved_model_gate
 from app.analyst.tracking import RecordRequest, record_forecast
 
@@ -65,3 +66,23 @@ def analyst_analyze(request: AnalystRequest):
         return result
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+
+@router.post("/multi-agent")
+def analyst_multi_agent(request: AnalystRequest):
+    """Run specialist agents over the same completed-candle evidence and fail closed."""
+    from datetime import datetime
+
+    result = analyst_analyze(request)
+    cutoff = int(datetime.fromisoformat(result["data_as_of"]).timestamp())
+    duration = {"5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}[request.timeframe]
+    selected = [
+        Candle(**row)
+        for row in sorted(request.candles_by_timeframe[request.timeframe], key=lambda item: int(item["time"]))
+        if int(row["time"]) + duration <= cutoff
+    ]
+    result["_completed_candles"] = selected
+    orchestrated = orchestrate_multi_agent(result)
+    orchestrated.pop("_completed_candles", None)
+    return orchestrated
