@@ -61,7 +61,7 @@ def run_multi_agent_replay(
                    "bearish": 0, "neutral": 0, "forward_return_sum_pct": 0.0}
         for agent_id in AGENT_IDS
     }
-    baseline = {"evaluated": 0, "correct": 0, "bullish": 0, "bearish": 0, "wait": 0}
+    baseline = {"evaluated": 0, "correct": 0, "bullish": 0, "bearish": 0, "not_directionally_scored": 0}
     manager = {"buy": 0, "sell": 0, "wait": 0, "directional_evaluated": 0, "correct": 0}
     samples: list[dict[str, Any]] = []
 
@@ -97,7 +97,7 @@ def run_multi_agent_replay(
             baseline["correct"] += int(heuristic_side == actual_side)
             baseline[heuristic_side] += 1
         else:
-            baseline["wait"] += 1
+            baseline["not_directionally_scored"] += 1
 
         final = str(orchestrated.get("decision", "WAIT")).upper()
         manager["buy" if final in ("BUY", "BULLISH") else "sell" if final in ("SELL", "BEARISH") else "wait"] += 1
