@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { saveGenerationForCurrentUser } from '@/lib/server-auth';
 import { generateTradingAnalysis } from '@/lib/ai-provider';
+import { notifyDeveloperError } from '@/lib/developer-error-alert';
 
 export const runtime = 'nodejs';
 
@@ -332,6 +333,7 @@ NON-NEGOTIABLE CURRENT-CONTEXT RULES:
     });
   } catch (error) {
     console.error('Trading chat error:', error);
+    void notifyDeveloperError({ error, source: 'Trading analysis API', request, status: 500 });
     return NextResponse.json({ error: 'Something went wrong while preparing the analysis. Please try again.' }, { status: 500 });
   }
 }
