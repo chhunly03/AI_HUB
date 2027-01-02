@@ -184,18 +184,18 @@ async def run() -> None:
     pairs = configured_pairs()
     if not pairs:
         raise RuntimeError("No valid Binance symbols/timeframes configured.")
-    producer = AIOKafkaProducer(
-        bootstrap_servers=bootstrap,
-        value_serializer=lambda value: json.dumps(value, separators=(",", ":")).encode("utf-8"),
-        compression_type="gzip",
-        acks="all",
-        request_timeout_ms=15000,
-        retry_backoff_ms=1000,
-    )
     retry_seconds = max(1, int(os.getenv("MARKET_STREAM_RETRY_SECONDS", "3")))
     retry_max_seconds = max(retry_seconds, int(os.getenv("MARKET_STREAM_RETRY_MAX_SECONDS", "60")))
     backoff = retry_seconds
     while True:
+        producer = AIOKafkaProducer(
+            bootstrap_servers=bootstrap,
+            value_serializer=lambda value: json.dumps(value, separators=(",", ":")).encode("utf-8"),
+            compression_type="gzip",
+            acks="all",
+            request_timeout_ms=15000,
+            retry_backoff_ms=1000,
+        )
         try:
             log.info("Connecting market producer to Kafka at %s", bootstrap)
             await producer.start()
