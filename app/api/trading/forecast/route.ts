@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { notifyDeveloperError } from '@/lib/developer-error-alert';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -55,6 +56,7 @@ export async function GET(request: Request) {
     return NextResponse.json(verifiedData);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Predictive engine unavailable.';
+    void notifyDeveloperError({ error, source: 'Trading forecast API', request, status: 502, context: { market, symbol, timeframe } });
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }
@@ -115,6 +117,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Trading graph engine unavailable.';
+    void notifyDeveloperError({ error, source: 'Trading graph API', request, status: 502 });
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }
