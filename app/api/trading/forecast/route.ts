@@ -4,9 +4,23 @@ import { notifyDeveloperError } from '@/lib/developer-error-alert';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-// Send one Telegram notification per newly completed source candle and selected
-// timeframe. The in-memory guard prevents repeated browser polling from spamming.
-const sentForecastAlerts = new Map<string, number>();
+// Keep the deduplication guard on globalThis so Next.js development
+// hot-reloads do not recreate the map and resend the same candle alert.
+// Production multi-instance deployments should use a shared database/Redis lock.
+type ForecastAlertGlobal = typeof globalThis & {
+  __aiHubSentForecastAlerts?: Map<string, number>;
+};
+const forecastAlertGlobal = globalThis as ForecastAlertGlobal;
+const sentForecastAlerts =
+  forecastAlertGlobal.__aiHubSentForecastAlerts ??
+  (forecastAlertGlobal.__aiHubSentForecastAlerts = new Map<string, number>());
+
+const TIMEFRAME_SECONDS: Record<string, number> = {
+  '1s': 1, '1m': 60, '3m': 180, '5m': 300, '15m': 900,
+  '30m': 1800, '1h': 3600, '2h': 7200, '4h': 14400,
+  '6h': 21600, '8h': 28800, '12h': 43200, '1d': 86400,
+  '3d': 259200, '1w': 604800, '1M': 2592000,
+};
 
 async function sendForecastTelegramAlert(input: {
   market: string;
@@ -89,8 +103,13 @@ async function sendForecastTelegramAlert(input: {
   // One Telegram alert per completed/updated source candle for this exact
   // market + symbol + selected timeframe. Do not include changing forecast
   // values in the key, otherwise minute polling can resend the same candle.
+  const candleSeconds = TIMEFRAME_SECONDS[input.timeframe] || 60;
+  // Normalize to the selected timeframe's candle bucket. Even if a provider
+  // returns slightly different timestamps during the same candle, it remains
+  // one alert window for that selected timeframe.
+  const candleBucket = Math.floor(asOf / candleSeconds) * candleSeconds;
   const fingerprint = [
-    input.market, input.symbol, input.timeframe, asOf,
+    input.market, input.symbol, input.timeframe, candleBucket,
   ].join('|');
   const now = Date.now();
   if (sentForecastAlerts.has(fingerprint)) return;
