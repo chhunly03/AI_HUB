@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
 type Service = { status?: string; detail?: string; topic_ready?: boolean | null };
-type DataQuality = { status?: string; symbol?: string; timeframe?: string; candle_count?: number; latest_candle_age_seconds?: number | null; duplicate_count?: number; invalid_count?: number; estimated_missing_intervals?: number; chart_source?: string; issues?: string[]; detail?: string; note?: string };
+type DataQuality = { status?: string; symbol?: string; timeframe?: string; candle_count?: number; latest_candle_age_seconds?: number | null; duplicate_count?: number; invalid_count?: number; estimated_missing_intervals?: number; chart_source?: string; source?: string; issues?: string[]; detail?: string; note?: string };
 type Health = {
   overall?: string;
   checked_at?: string;
