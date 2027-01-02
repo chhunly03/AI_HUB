@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
 type Service = { status?: string; detail?: string; topic_ready?: boolean | null };
+type DataQuality = { status?: string; symbol?: string; timeframe?: string; candle_count?: number; latest_candle_age_seconds?: number | null; duplicate_count?: number; invalid_count?: number; estimated_missing_intervals?: number; chart_source?: string; issues?: string[]; detail?: string; note?: string };
 type Health = {
   overall?: string;
   checked_at?: string;
@@ -29,6 +30,8 @@ export default function SystemHealthPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [lastChecked, setLastChecked] = useState('');
+  const [quality, setQuality] = useState<DataQuality | null>(null);
+  const [qualityError, setQualityError] = useState('');
 
   const refresh = useCallback(async () => {
     try {
@@ -93,6 +96,26 @@ export default function SystemHealthPage() {
               </article>
             );
           })}
+        </section>
+
+        <section className="mt-6 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-300">Market data quality</p>
+              <h2 className="mt-1 text-xl font-bold">BTCUSDT · 5m</h2>
+            </div>
+            <span className={quality?.status === 'healthy' ? 'rounded-full bg-emerald-400/10 px-3 py-1 text-xs font-bold text-emerald-300' : 'rounded-full bg-amber-400/10 px-3 py-1 text-xs font-bold text-amber-300'}>{(quality?.status || 'checking').toUpperCase()}</span>
+          </div>
+          {quality ? <>
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl bg-slate-950 p-3"><p className="text-xs text-slate-500">Candles checked</p><p className="mt-1 text-xl font-semibold">{quality.candle_count ?? '—'}</p></div>
+              <div className="rounded-xl bg-slate-950 p-3"><p className="text-xs text-slate-500">Latest candle age</p><p className="mt-1 text-xl font-semibold">{quality.latest_candle_age_seconds == null ? '—' : quality.latest_candle_age_seconds + 's'}</p></div>
+              <div className="rounded-xl bg-slate-950 p-3"><p className="text-xs text-slate-500">Duplicates / invalid</p><p className="mt-1 text-xl font-semibold">{quality.duplicate_count ?? 0} / {quality.invalid_count ?? 0}</p></div>
+              <div className="rounded-xl bg-slate-950 p-3"><p className="text-xs text-slate-500">Missing intervals</p><p className="mt-1 text-xl font-semibold">{quality.estimated_missing_intervals ?? 0}</p></div>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">Source: {quality.chart_source || quality.source || 'Configured chart provider'}. {quality.note || ''}</p>
+            {!!quality.issues?.length && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-300">{quality.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>}
+          </> : <p className="mt-3 text-sm text-slate-400">{qualityError || 'Checking observed chart candles…'}</p>}
         </section>
 
         <p className="mt-6 text-xs leading-5 text-slate-500">Checks refresh every 15 seconds. A healthy Kafka connection does not prove Binance is currently publishing candles; market-data freshness requires a separate live-event check.</p>
