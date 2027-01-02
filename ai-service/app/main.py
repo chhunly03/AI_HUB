@@ -489,6 +489,91 @@ def market_data_quality(request: MarketDataQualityRequest) -> dict[str, Any]:
     }
 
 
+MARKET_EVENT_STATE: dict[str, dict[str, Any]] = {}
+MARKET_EVENT_COUNTS: dict[str, int] = {}
+MARKET_MONITOR_TASK: asyncio.Task | None = None
+MARKET_MONITOR_STATUS: dict[str, Any] = {"status": "starting", "detail": "Kafka observer has not started yet."}
+
+async def _observe_market_events() -> None:
+    global MARKET_MONITOR_STATUS
+    bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "").strip()
+    if not bootstrap:
+        MARKET_MONITOR_STATUS = {"status": "not_configured", "detail": "KAFKA_BOOTSTRAP_SERVERS is missing."}
+        return
+    consumer = AIOKafkaConsumer(
+        "market.candles",
+        bootstrap_servers=bootstrap,
+        group_id="ai-hub-live-observability-v1",
+        auto_offset_reset="latest",
+        enable_auto_commit=True,
+    )
+    backoff = 2
+    while True:
+        try:
+            await consumer.start()
+            MARKET_MONITOR_STATUS = {"status": "connected", "detail": "Observing actual market.candles Kafka events.", "connected_at": datetime.now(timezone.utc).isoformat()}
+            backoff = 2
+            async for record in consumer:
+                try:
+                    item = json.loads(record.value)
+                    symbol = str(item.get("symbol", "")).upper()
+                    timeframe = str(item.get("timeframe", ""))
+                    if not symbol or not timeframe:
+                        continue
+                    key = symbol + ":" + timeframe
+                    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+                    MARKET_EVENT_COUNTS[key] = MARKET_EVENT_COUNTS.get(key, 0) + 1
+                    MARKET_EVENT_STATE[key] = {
+                        "symbol": symbol,
+                        "timeframe": timeframe,
+                        "source": item.get("source", "unknown"),
+                        "exchange": item.get("exchange", "unknown"),
+                        "last_event_at": datetime.fromtimestamp(now_ms / 1000, timezone.utc).isoformat(),
+                        "last_ingested_at_ms": item.get("ingested_at"),
+                        "last_candle_time": (item.get("candle") or {}).get("time"),
+                        "candle_closed": (item.get("candle") or {}).get("closed"),
+                        "event_count": MARKET_EVENT_COUNTS[key],
+                        "latency_ms": max(0, now_ms - int(item.get("ingested_at", now_ms))),
+                    }
+                except (ValueError, TypeError, AttributeError):
+                    continue
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            MARKET_MONITOR_STATUS = {"status": "unavailable", "detail": type(exc).__name__ + ": " + str(exc)[:250], "retry_in_seconds": backoff}
+            await asyncio.sleep(backoff)
+            backoff = min(60, backoff * 2)
+        finally:
+            try:
+                await consumer.stop()
+            except Exception:
+                pass
+
+@app.on_event("startup")
+async def start_market_event_observer() -> None:
+    global MARKET_MONITOR_TASK
+    MARKET_MONITOR_TASK = asyncio.create_task(_observe_market_events())
+
+@app.on_event("shutdown")
+async def stop_market_event_observer() -> None:
+    if MARKET_MONITOR_TASK:
+        MARKET_MONITOR_TASK.cancel()
+        try:
+            await MARKET_MONITOR_TASK
+        except asyncio.CancelledError:
+            pass
+
+@app.get("/v1/market/events/health")
+async def market_events_health() -> dict[str, Any]:
+    now = datetime.now(timezone.utc).timestamp()
+    items = []
+    for key, event in MARKET_EVENT_STATE.items():
+        timeframe = event["timeframe"]
+        seconds = {"1s": 1, "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "2h": 7200, "4h": 14400, "6h": 21600, "8h": 28800, "12h": 43200, "1d": 86400, "3d": 259200, "1w": 604800, "1M": 2592000}.get(timeframe, 300)
+        age = max(0, int(now - datetime.fromisoformat(event["last_event_at"]).timestamp()))
+        items.append({**event, "age_seconds": age, "freshness": "live" if age <= max(90, seconds * 2) else "stale"})
+    return {"observer": MARKET_MONITOR_STATUS, "tracked_pairs": len(items), "events": sorted(items, key=lambda item: (item["symbol"], item["timeframe"])), "checked_at": datetime.now(timezone.utc).isoformat(), "note": "Live status is based on actual Kafka records observed by this AI service process."}
+
 @app.get("/v1/market/stream/health")
 async def market_stream_health() -> dict[str, Any]:
     """Report Kafka readiness for live market streaming without claiming Binance is live."""
