@@ -179,6 +179,41 @@ export async function POST(request: Request) {
         }
       }
     } catch { /* AI can still answer using the quote snapshot, with limits stated. */ }
+    const durationSeconds = timeframeSeconds[timeframe] || 3600;
+    const candleTimes = candles.map((c) => c.time);
+    const duplicateCandleCount = candleTimes.length - new Set(candleTimes).size;
+    const invalidCandleCount = candles.filter((c) =>
+      ![c.time, c.open, c.high, c.low, c.close, c.volume ?? 0].every(Number.isFinite) ||
+      Math.min(c.open, c.high, c.low, c.close) <= 0 ||
+      (c.volume ?? 0) < 0 ||
+      c.high < Math.max(c.open, c.close, c.low) ||
+      c.low > Math.min(c.open, c.close, c.high)
+    ).length;
+    const latestCompletedCandle = candles[candles.length - 1];
+    const latestCandleAgeSeconds = latestCompletedCandle
+      ? Math.max(0, Math.floor(Date.now() / 1000) - (latestCompletedCandle.time + durationSeconds))
+      : null;
+    const staleAfterSeconds = Math.max(durationSeconds * 2, 120);
+    const dataGateIssues: string[] = [];
+    if (candles.length < 20) dataGateIssues.push('Insufficient completed candles: at least 20 are required.');
+    if (duplicateCandleCount > 0) dataGateIssues.push('Duplicate candle timestamps were detected.');
+    if (invalidCandleCount > 0) dataGateIssues.push('Invalid OHLCV values were detected.');
+    if (latestCandleAgeSeconds === null || latestCandleAgeSeconds > staleAfterSeconds) dataGateIssues.push('The latest completed candle is stale or unavailable.');
+    const dataReliable = dataGateIssues.length === 0;
+    const dataQuality = {
+      status: dataReliable ? 'healthy' : 'blocked',
+      candleCount: candles.length,
+      latestCandleTime: latestCompletedCandle?.time ?? null,
+      latestCandleAgeSeconds,
+      staleAfterSeconds,
+      duplicateCandleCount,
+      invalidCandleCount,
+      issues: dataGateIssues,
+      source: candleSource || null,
+    };
+    if (!dataReliable) {
+      console.warn('[trading-ai] data reliability gate blocked technical analysis', { symbol, timeframe, ...dataQuality });
+    }
     const aiService = process.env.FUTURE_ZONES_AI_URL?.replace(/\/$/, '');
     let tradingKnowledge: any = null;
     if (aiService) {
@@ -190,7 +225,7 @@ export async function POST(request: Request) {
       } catch { /* Keep analysis available if the optional knowledge service is offline. */ }
     }
     let modelPrediction: any = null;
-    if (market === 'crypto' && candles.length >= 50) {
+    if (market === 'crypto' && dataReliable && candles.length >= 50) {
       const service = aiService;
       if (service) {
         const horizon = timeframe === '15m' ? '15m' : timeframe === '4h' ? '4h' : timeframe === '1d' ? '24h' : '1h';
@@ -230,7 +265,7 @@ export async function POST(request: Request) {
       }
       rsi = losses === 0 ? 100 : 100 - 100 / (1 + gains / losses);
     }
-    const technical = latestCandle ? {
+    const technical = latestCandle && dataReliable ? {
       source: candleSource, candleCount: candles.length,
       lastCandle: latestCandle, previousCandle,
       ema20, ema50, rsi, atr, recentSwingHigh: swingHigh, recentSwingLow: swingLow,
@@ -245,7 +280,8 @@ export async function POST(request: Request) {
 Symbol: ${symbol.toUpperCase()}
 User-selected timeframe: ${timeframe}
 Public market quote snapshot: ${marketContext}
-Verified OHLCV candle and indicator snapshot: ${technical ? JSON.stringify(technical) : 'Unavailable. Do not invent technical values.'}
+Market data reliability gate: ${JSON.stringify(dataQuality)}
+Verified OHLCV candle and indicator snapshot: ${technical ? JSON.stringify(technical) : 'Unavailable or blocked by the data reliability gate. Do not invent technical values; recommend WAIT.'}
 Approved historical direction model (if available): ${modelPrediction ? JSON.stringify(modelPrediction) : 'No approved compatible model is available. Do not claim a trained-model prediction.'}
 Trading knowledge reference (definitions/checklist; not market data): ${tradingKnowledge ? JSON.stringify(tradingKnowledge) : 'Knowledge service unavailable. Use conservative general definitions; do not invent data.'}
 Recent OHLCV candles (oldest first): ${candles.length ? JSON.stringify(candles.slice(-40)) : 'Unavailable.'}
