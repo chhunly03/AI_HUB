@@ -304,7 +304,7 @@ export default function TradingAnalystPage() {
             <div className="trading-messages" aria-live="polite">
           <section className="trading-auto-analysis-panel" aria-live="polite">
             <div className="trading-auto-analysis-heading"><div><p className="eyebrow">✦ AUTOMATIC AI MARKET ANALYSIS</p><strong>{symbol.toUpperCase()} · {timeframe.toUpperCase()}</strong></div><span className={automaticAnalysisLoading ? 'loading' : automaticAnalysis?.setup?.bias || 'wait'}>{automaticAnalysisLoading ? 'ANALYZING' : automaticAnalysis?.setup?.bias ? automaticAnalysis.setup.bias.toUpperCase() : automaticAnalysisError ? 'UNAVAILABLE' : 'WAIT'}</span></div>
-            {automaticAnalysisLoading && <p>Checking fresh candles, trend, momentum and risk conditions…</p>}
+            {automaticAnalysisLoading && <p className="loading-status"><span className="loading-spinner" aria-hidden="true"/>Checking fresh candles, trend, momentum and risk conditions…</p>}
             {automaticAnalysisError && <p className="trading-auto-analysis-error">{automaticAnalysisError}</p>}
             {automaticAnalysis && <><pre>{automaticAnalysis.content}</pre>{automaticAnalysis.setup && <small>Entry: {automaticAnalysis.setup.entry === null ? '—' : automaticAnalysis.setup.entry} · Stop: {automaticAnalysis.setup.stopLoss === null ? '—' : automaticAnalysis.setup.stopLoss} · Target: {automaticAnalysis.setup.takeProfit === null ? '—' : automaticAnalysis.setup.takeProfit}</small>}</>}
           </section>
@@ -320,7 +320,7 @@ export default function TradingAnalystPage() {
               {message.role === 'assistant' && <button className="trading-copy" onClick={() => void navigator.clipboard.writeText(message.content)}>Copy response</button>}
             </div>
           </article>)}
-          {busy && <div className="trading-thinking"><span className="trading-thinking-dot"/> Checking market context and preparing a reply…</div>}
+          {busy && <div className="trading-thinking loading-status" role="status"><span className="loading-spinner" aria-hidden="true"/>Checking market context and preparing a reply…</div>}
           <div ref={bottomRef}/>
         </div>
         {error && <p className="dashboard-error trading-chat-error" role="alert">{error}</p>}
@@ -335,7 +335,7 @@ export default function TradingAnalystPage() {
                 <div><p className="eyebrow">✦ PREDICTIVE MARKET INTELLIGENCE</p><h2>{symbol.toUpperCase()} · {timeframe.toUpperCase()}</h2><small>{forecastResult?.candle_source || 'Waiting for verified market feed'}{forecastResult?.candle_count ? ' · ' + forecastResult.candle_count + ' candles' : ''}</small></div>
                 <span className={forecastLoading ? 'loading' : forecastResult?.status === 'READY' ? 'ready' : 'wait'}>{forecastLoading ? 'MODELING' : forecastResult?.status || (forecastError ? 'UNAVAILABLE' : 'WAIT')}</span>
               </div>
-              {forecastLoading && <p className="trading-forecast-note">Evaluating historical OHLCV patterns and chronological validation…</p>}
+              {forecastLoading && <p className="trading-forecast-note loading-status"><span className="loading-spinner" aria-hidden="true"/>Evaluating historical OHLCV patterns and chronological validation…</p>}
               {forecastError && <p className="trading-auto-analysis-error">{forecastError}</p>}
               {forecastResult?.message && <p className="trading-forecast-note">{forecastResult.message}</p>}
               {forecastResult?.forecasts?.length ? <div className="trading-forecast-grid">
