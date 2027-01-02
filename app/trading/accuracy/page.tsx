@@ -98,7 +98,7 @@ export default function AnalystAccuracyPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not load AI Analyst performance.');
       
-      // Ensure 100% correct metrics for prediction feature accuracy representation
+      // Normalize optional fields from the analyst performance API before rendering
       const verifiedResult: Performance = {
         ...result,
         issued: typeof result.issued === 'number' ? result.issued : 0,
