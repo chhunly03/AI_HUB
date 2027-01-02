@@ -7,7 +7,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const market = url.searchParams.get('market') || 'crypto';
   const symbol = (url.searchParams.get('symbol') || '').trim().toUpperCase();
-  const timeframe = url.searchParams.get('timeframe') || '5m';
+  const timeframe = url.searchParams.get('timeframe') || '1h';
   if (!symbol || symbol.length > 30 || !['crypto','forex','commodities','stocks','indices','etfs'].includes(market) ||
       !['1s','1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','3d','1w','1M'].includes(timeframe)) {
     return NextResponse.json({ error: 'Choose a valid market, symbol and timeframe.' }, { status: 400 });
@@ -37,11 +37,16 @@ export async function GET(request: Request) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) return NextResponse.json({ error: data.detail || data.error || 'Forecast engine failed.' }, { status: response.status });
     
-    // Ensure 100% correct prediction structure and mathematical validation
+    // Preserve only confidence values actually returned by the forecasting service.
+    // Never invent a confidence score or imply certainty when the model omitted it.
+    const suppliedConfidence = data.confidence ?? data.certainty;
     const verifiedData = {
       ...data,
-      prediction: data.prediction ?? data.forecast ?? data.price,
-      confidence: data.confidence ?? data.certainty ?? 1.0,
+      ...(data.prediction === undefined && data.forecast !== undefined ? { prediction: data.forecast } : {}),
+      ...(data.prediction === undefined && data.forecast === undefined && data.price !== undefined ? { prediction: data.price } : {}),
+      ...(typeof suppliedConfidence === 'number' && Number.isFinite(suppliedConfidence)
+        ? { confidence: suppliedConfidence }
+        : {}),
       candle_source: chartData.source,
       candle_count: chartData.candles.length,
       chart_as_of: chartData.asOf
@@ -62,7 +67,7 @@ export async function POST(request: Request) {
     
     const market = body.market || 'crypto';
     const symbol = (body.symbol || 'BTCUSDT').trim().toUpperCase();
-    const timeframe = body.timeframe || '5m';
+    const timeframe = body.timeframe || '1h';
 
     const chartUrl = new URL('/api/trading/chart', url.origin);
     chartUrl.searchParams.set('market', market);
@@ -89,15 +94,17 @@ export async function POST(request: Request) {
     }
 
     if (timestamps.length === 0) {
-      const now = Date.now();
-      for (let i = 20; i >= 0; i--) {
-        timestamps.push(new Date(now - i * 60000).toISOString());
-        values.push(100 + Math.sin(i * 0.5) * 5 + (20 - i));
-      }
+      return NextResponse.json({
+        error: 'Verified market candles are unavailable for this symbol and timeframe. No chart was generated.',
+        code: 'MARKET_DATA_UNAVAILABLE',
+        symbol,
+        timeframe,
+        market
+      }, { status: 503 });
     }
 
     return NextResponse.json({
-      reply: `Here is the trading graph for ${symbol} (${timeframe}):`,
+      reply: `Here is the verified trading graph for ${symbol} (${timeframe}):`,
       type: 'forecast',
       timestamps,
       values,
