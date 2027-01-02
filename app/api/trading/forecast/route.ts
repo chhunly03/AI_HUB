@@ -36,7 +36,10 @@ export async function GET(request: Request) {
       cache: 'no-store', signal: AbortSignal.timeout(55000)
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) return NextResponse.json({ error: data.detail || data.error || 'Forecast engine failed.' }, { status: response.status });
+    if (!response.ok) {
+      if (response.status >= 500) void notifyDeveloperError({ error: data.detail || data.error || 'Forecast engine returned a server error.', source: 'Forecast engine upstream', request, status: response.status, context: { market, symbol, timeframe } });
+      return NextResponse.json({ error: data.detail || data.error || 'Forecast engine failed.' }, { status: response.status });
+    }
     
     // Preserve only confidence values actually returned by the forecasting service.
     // Never invent a confidence score or imply certainty when the model omitted it.
