@@ -4,6 +4,87 @@ import { notifyDeveloperError } from '@/lib/developer-error-alert';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+// Send one Telegram notification per newly completed source candle and selected
+// timeframe. The in-memory guard prevents repeated browser polling from spamming.
+const sentForecastAlerts = new Map<string, number>();
+
+async function sendForecastTelegramAlert(input: {
+  market: string;
+  symbol: string;
+  timeframe: string;
+  data: any;
+}): Promise<void> {
+  const token = process.env.TELEGRAM_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chatId) return;
+
+  const ready = (Array.isArray(input.data?.forecasts) ? input.data.forecasts : [])
+    .filter((item: any) =>
+      item?.status === 'READY' &&
+      (item?.bias === 'bullish' || item?.bias === 'bearish') &&
+      Number.isFinite(Number(item?.reference_price)) &&
+      Number.isFinite(Number(item?.predicted_mid)) &&
+      Number.isFinite(Number(item?.lower)) &&
+      Number.isFinite(Number(item?.upper)) &&
+      Number(item.lower) > 0 &&
+      Number(item.lower) <= Number(item.predicted_mid) &&
+      Number(item.predicted_mid) <= Number(item.upper) &&
+      Number(item?.validation_samples) >= 30 &&
+      Number(item?.directional_hit_rate) >= 0.5
+    );
+  if (!ready.length) return;
+
+  const asOf = Number(input.data?.data_as_of);
+  if (!Number.isFinite(asOf) || asOf <= 0) return;
+  const directionKey = ready.map((item: any) => item.horizon + ':' + item.bias).sort().join(',');
+  const fingerprint = [input.market, input.symbol, input.timeframe, asOf, directionKey].join('|');
+  const now = Date.now();
+  if (sentForecastAlerts.has(fingerprint)) return;
+  sentForecastAlerts.set(fingerprint, now);
+  for (const [key, timestamp] of sentForecastAlerts) {
+    if (now - timestamp > 24 * 60 * 60 * 1000) sentForecastAlerts.delete(key);
+  }
+
+  const formatPrice = (value: number) => Number(value).toLocaleString('en-US', {
+    maximumFractionDigits: 8,
+  });
+  const lines = [
+    '🔔 AI_HUB FUTURE PRICE SCENARIO',
+    'Market: ' + input.market.toUpperCase(),
+    'Symbol: ' + input.symbol,
+    'Selected chart timeframe: ' + input.timeframe,
+    'Source candle: ' + new Date(asOf * 1000).toISOString(),
+    '',
+    ...ready.map((item: any) => [
+      (item.bias === 'bullish' ? '📈 UP' : '📉 DOWN') + ' · ' + item.horizon + ' horizon',
+      'Reference: ' + formatPrice(Number(item.reference_price)),
+      'Model midpoint: ' + formatPrice(Number(item.predicted_mid)),
+      'Scenario range: ' + formatPrice(Number(item.lower)) + ' – ' + formatPrice(Number(item.upper)),
+      'Historical directional hit rate: ' + (Number(item.directional_hit_rate) * 100).toFixed(1) + '%',
+      'Validation samples: ' + Number(item.validation_samples),
+    ].join('\n')),
+    '',
+    '⚠️ Forecast scenario only — not a certainty or a trade instruction. Price can move the opposite way. Confirm with live market structure and manage risk.',
+  ];
+  try {
+    const response = await fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: lines.join('\n'), disable_web_page_preview: true }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.ok !== true) {
+      sentForecastAlerts.delete(fingerprint);
+      console.error('[forecast-telegram] Telegram delivery failed:', response.status);
+    }
+  } catch (error) {
+    sentForecastAlerts.delete(fingerprint);
+    console.error('[forecast-telegram] Telegram delivery failed:', error instanceof Error ? error.message : String(error));
+  }
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const market = url.searchParams.get('market') || 'crypto';
@@ -56,6 +137,9 @@ export async function GET(request: Request) {
       chart_as_of: chartData.asOf
     };
 
+    // The page polls this endpoint using its currently selected timeframe.
+    // Notify only when the model has a validated directional edge.
+    await sendForecastTelegramAlert({ market, symbol, timeframe, data: verifiedData });
     return NextResponse.json(verifiedData);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Predictive engine unavailable.';
