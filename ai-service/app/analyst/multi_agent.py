@@ -187,7 +187,16 @@ def orchestrate_multi_agent(base: dict[str, Any]) -> dict[str, Any]:
         risk_amount = abs(entry - stop)
         reward_amount = abs(target - entry)
         reward_risk = reward_amount / risk_amount if risk_amount > 0 else None
-        risk_ok = entry > 0 and stop > 0 and target > 0 and reward_risk is not None and reward_risk >= 1.5
+        expected_side = DIRECTIONAL.get(base.get("decision"))
+        correctly_oriented = (
+            stop < entry < target if expected_side == "bullish"
+            else stop > entry > target if expected_side == "bearish"
+            else False
+        )
+        risk_ok = (
+            entry > 0 and stop > 0 and target > 0 and correctly_oriented
+            and reward_risk is not None and reward_risk >= 1.5
+        )
         risk_evidence = [
             f"Reference entry/stop/TP2: {entry:.8g} / {stop:.8g} / {target:.8g}.",
             f"Calculated reward-to-risk: {reward_risk:.2f}." if reward_risk is not None else "Reward-to-risk unavailable.",
@@ -219,6 +228,8 @@ def orchestrate_multi_agent(base: dict[str, Any]) -> dict[str, Any]:
         blockers.append("Market regime conflicts with the proposed direction.")
     if liquidity_stance not in ("neutral", directional):
         blockers.append("Liquidity Analyst detected a sweep against the proposed direction.")
+    if sweep in ("unavailable", "two_sided_sweep"):
+        blockers.append("Liquidity evidence is unavailable or ambiguous.")
     if not risk_ok:
         blockers.append("Risk Analyst blocked the setup.")
 
