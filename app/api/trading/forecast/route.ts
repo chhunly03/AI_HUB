@@ -86,9 +86,11 @@ async function sendForecastTelegramAlert(input: {
     ? String(validatedPath.length) + ' ' + input.timeframe + ' candles'
     : String(finalPoint.horizon || 'model horizon');
 
+  // One Telegram alert per completed/updated source candle for this exact
+  // market + symbol + selected timeframe. Do not include changing forecast
+  // values in the key, otherwise minute polling can resend the same candle.
   const fingerprint = [
-    input.market, input.symbol, input.timeframe, asOf, direction, quality,
-    predictedPrice.toFixed(8),
+    input.market, input.symbol, input.timeframe, asOf,
   ].join('|');
   const now = Date.now();
   if (sentForecastAlerts.has(fingerprint)) return;
