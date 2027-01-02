@@ -18,6 +18,34 @@ async function sendForecastTelegramAlert(input: {
   const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!token || !chatId) return;
 
+  const asOf = Number(input.data?.data_as_of);
+  if (!Number.isFinite(asOf) || asOf <= 0) return;
+
+  // Read the same independently validated forward path that the chart draws.
+  const rawPath = Array.isArray(input.data?.forecast_path) ? input.data.forecast_path : [];
+  const path = rawPath.map((point: any) => ({
+    step: Number(point?.step),
+    predicted_mid: Number(point?.predicted_mid),
+    lower: Number(point?.lower),
+    upper: Number(point?.upper),
+    validation_samples: Number(point?.validation_samples),
+  })).filter((point: any) =>
+    Number.isFinite(point.step) && Number.isFinite(point.predicted_mid) &&
+    Number.isFinite(point.lower) && Number.isFinite(point.upper) &&
+    point.lower > 0 && point.lower <= point.predicted_mid &&
+    point.predicted_mid <= point.upper && point.validation_samples >= 30
+  ).sort((a: any, b: any) => a.step - b.step);
+
+  const referencePrice = Number(input.data?.reference_price);
+  const finalPoint = path[path.length - 1];
+  const pathBias = finalPoint && Number.isFinite(referencePrice) && referencePrice > 0
+    ? finalPoint.predicted_mid > referencePrice ? 'bullish'
+      : finalPoint.predicted_mid < referencePrice ? 'bearish' : 'neutral'
+    : 'neutral';
+  const pathScenario = path.length >= 2 && pathBias !== 'neutral'
+    ? { bias: pathBias, reference_price: referencePrice, finalPoint, steps: path.length }
+    : null;
+
   const ready = (Array.isArray(input.data?.forecasts) ? input.data.forecasts : [])
     .filter((item: any) =>
       item?.status === 'READY' &&
@@ -32,11 +60,12 @@ async function sendForecastTelegramAlert(input: {
       Number(item?.validation_samples) >= 30 &&
       Number(item?.directional_hit_rate) >= 0.5
     );
-  if (!ready.length) return;
+  if (!ready.length && !pathScenario) return;
 
-  const asOf = Number(input.data?.data_as_of);
-  if (!Number.isFinite(asOf) || asOf <= 0) return;
-  const directionKey = ready.map((item: any) => item.horizon + ':' + item.bias).sort().join(',');
+  const directionKey = [
+    ...ready.map((item: any) => item.horizon + ':' + item.bias),
+    ...(pathScenario ? ['chart-path:' + pathScenario.bias + ':' + pathScenario.steps] : []),
+  ].sort().join(',');
   const fingerprint = [input.market, input.symbol, input.timeframe, asOf, directionKey].join('|');
   const now = Date.now();
   if (sentForecastAlerts.has(fingerprint)) return;
@@ -45,9 +74,7 @@ async function sendForecastTelegramAlert(input: {
     if (now - timestamp > 24 * 60 * 60 * 1000) sentForecastAlerts.delete(key);
   }
 
-  const formatPrice = (value: number) => Number(value).toLocaleString('en-US', {
-    maximumFractionDigits: 8,
-  });
+  const formatPrice = (value: number) => Number(value).toLocaleString('en-US', { maximumFractionDigits: 8 });
   const lines = [
     '🔔 AI_HUB FUTURE PRICE SCENARIO',
     'Market: ' + input.market.toUpperCase(),
@@ -55,6 +82,14 @@ async function sendForecastTelegramAlert(input: {
     'Selected chart timeframe: ' + input.timeframe,
     'Source candle: ' + new Date(asOf * 1000).toISOString(),
     '',
+    ...(pathScenario ? [[
+      (pathScenario.bias === 'bullish' ? '📈 UP' : '📉 DOWN') + ' · chart projection',
+      'Reference: ' + formatPrice(pathScenario.reference_price),
+      'Projected midpoint: ' + formatPrice(pathScenario.finalPoint.predicted_mid),
+      'Projected range: ' + formatPrice(pathScenario.finalPoint.lower) + ' – ' + formatPrice(pathScenario.finalPoint.upper),
+      'Projection length: ' + pathScenario.steps + ' selected-timeframe candles',
+      'Validation samples: ' + pathScenario.finalPoint.validation_samples,
+    ].join('\\n')] : []),
     ...ready.map((item: any) => [
       (item.bias === 'bullish' ? '📈 UP' : '📉 DOWN') + ' · ' + item.horizon + ' horizon',
       'Reference: ' + formatPrice(Number(item.reference_price)),
@@ -62,7 +97,7 @@ async function sendForecastTelegramAlert(input: {
       'Scenario range: ' + formatPrice(Number(item.lower)) + ' – ' + formatPrice(Number(item.upper)),
       'Historical directional hit rate: ' + (Number(item.directional_hit_rate) * 100).toFixed(1) + '%',
       'Validation samples: ' + Number(item.validation_samples),
-    ].join('\n')),
+    ].join('\\n')),
     '',
     '⚠️ Forecast scenario only — not a certainty or a trade instruction. Price can move the opposite way. Confirm with live market structure and manage risk.',
   ];
@@ -139,7 +174,7 @@ export async function GET(request: Request) {
 
     // The page polls this endpoint using its currently selected timeframe.
     // Notify only when the model has a validated directional edge.
-    await sendForecastTelegramAlert({ market, symbol, timeframe, data: verifiedData });
+    await sendForecastTelegramAlert({ market, symbol, timeframe, data: { ...verifiedData, reference_price: chartData.candles[chartData.candles.length - 1]?.close } });
     return NextResponse.json(verifiedData);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Predictive engine unavailable.';
