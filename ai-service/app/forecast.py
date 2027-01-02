@@ -173,11 +173,41 @@ def forecast_performance(symbol: str, timeframe: str) -> dict:
         "FROM forecasts WHERE symbol=? AND timeframe=?",
         (symbol.upper(), timeframe)
     ).fetchone()
+    recent_errors = [
+        float(row["absolute_error"]) for row in conn.execute(
+            "SELECT absolute_error FROM forecasts WHERE symbol=? AND timeframe=? "
+            "AND outcome_at IS NOT NULL ORDER BY outcome_at DESC LIMIT 20",
+            (symbol.upper(), timeframe)
+        ).fetchall() if row["absolute_error"] is not None
+    ]
+    baseline_errors = [
+        float(row["absolute_error"]) for row in conn.execute(
+            "SELECT absolute_error FROM forecasts WHERE symbol=? AND timeframe=? "
+            "AND outcome_at IS NOT NULL ORDER BY outcome_at DESC LIMIT 100 OFFSET 20",
+            (symbol.upper(), timeframe)
+        ).fetchall() if row["absolute_error"] is not None
+    ]
+    recent_mae = statistics.mean(recent_errors) if recent_errors else None
+    baseline_mae = statistics.mean(baseline_errors) if baseline_errors else None
+    enough_drift_history = len(recent_errors) >= 10 and len(baseline_errors) >= 20
+    model_health = (
+        "INSUFFICIENT_HISTORY" if not enough_drift_history
+        else "DEGRADED" if recent_mae is not None and baseline_mae is not None and recent_mae > baseline_mae * 1.5
+        else "STABLE"
+    )
     result = {
         "symbol": symbol.upper(), "timeframe": timeframe,
         "issued": int(total["issued"] or 0),
         "evaluated": int(total["evaluated"] or 0),
         "pending": int(total["pending"] or 0),
+        "model_health": {
+            "status": model_health,
+            "recent_evaluated": len(recent_errors),
+            "baseline_evaluated": len(baseline_errors),
+            "recent_mae_fraction": recent_mae,
+            "baseline_mae_fraction": baseline_mae,
+            "rule": "DEGRADED when recent 20-outcome MAE exceeds the preceding baseline MAE by more than 50%; requires at least 10 recent and 20 baseline outcomes."
+        },
         "by_horizon": [
             {"horizon": row["horizon"], "issued": int(row["issued"] or 0),
              "evaluated": int(row["evaluated"] or 0), "pending": int(row["pending"] or 0),
