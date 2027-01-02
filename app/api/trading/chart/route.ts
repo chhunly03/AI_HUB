@@ -39,21 +39,32 @@ const okxBars: Record<string, string> = { '5m': '5m', '15m': '15m', '30m': '30m'
 
 async function fetchBinance(symbol: string, timeframe: string, limit = 120): Promise<Candle[] | null> {
   const path = '/api/v3/klines?symbol=' + encodeURIComponent(symbol) + '&interval=' + binanceIntervals[timeframe] + '&limit=' + Math.max(120, Math.min(1000, Math.floor(limit)));
+  // This network can reach data-api.binance.vision while api.binance.com times out.
+  // Try the reachable public data endpoint first and do not race it against blocked hosts.
   const hosts = ['https://data-api.binance.vision', 'https://api.binance.com', 'https://api1.binance.com', 'https://api2.binance.com', 'https://api3.binance.com'];
-  const results = await Promise.all(hosts.map(async (host): Promise<Candle[] | null> => {
+  for (const host of hosts) {
     try {
-      const response = await fetch(host + path, { cache: 'no-store', signal: AbortSignal.timeout(2500) });
-      if (!response.ok) return null;
+      const response = await fetch(host + path, { cache: 'no-store', signal: AbortSignal.timeout(host === hosts[0] ? 8000 : 3500) });
+      if (!response.ok) {
+        console.warn('[market-data] Binance host returned HTTP', response.status, host);
+        continue;
+      }
       const rows = await response.json();
-      if (!Array.isArray(rows)) return null;
+      if (!Array.isArray(rows)) {
+        console.warn('[market-data] Binance host returned a non-array candle payload:', host);
+        continue;
+      }
       const candles: Candle[] = rows.map((row: any[]) => ({
         time: Math.floor(Number(row[0]) / 1000), open: Number(row[1]), high: Number(row[2]),
         low: Number(row[3]), close: Number(row[4]), volume: Number(row[5])
       })).filter((c: Candle) => [c.time, c.open, c.high, c.low, c.close].every(Number.isFinite) && c.open > 0 && c.high > 0 && c.low > 0 && c.close > 0);
-      return candles.length ? candles : null;
-    } catch { return null; }
-  }));
-  return results.find((result): result is Candle[] => Boolean(result?.length)) || null;
+      if (candles.length) return candles;
+      console.warn('[market-data] Binance host returned no valid candles:', host);
+    } catch (error) {
+      console.warn('[market-data] Binance host request failed:', host, error instanceof Error ? error.message : String(error));
+    }
+  }
+  return null;
 }
 
 
@@ -258,8 +269,8 @@ export async function GET(request: Request) {
   let liveQuote: { price: number; source: string; asOf: string } | null = null;
   if (isBinanceSymbol) {
     try {
-      const tickerResponse = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=' + encodeURIComponent(providerSymbol), {
-        cache: 'no-store', signal: AbortSignal.timeout(900)
+      const tickerResponse = await fetch('https://data-api.binance.vision/api/v3/ticker/price?symbol=' + encodeURIComponent(providerSymbol), {
+        cache: 'no-store', signal: AbortSignal.timeout(4000)
       });
       if (tickerResponse.ok) {
         const ticker = await tickerResponse.json();
