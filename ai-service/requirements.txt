@@ -9,3 +9,4 @@ scikit-learn>=1.5,<2
 joblib>=1.4,<2
 matplotlib>=3.9,<4
 cryptography>=44,<47
+matplotlib>=3.9,<4
