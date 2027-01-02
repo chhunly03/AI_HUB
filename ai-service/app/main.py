@@ -335,6 +335,49 @@ class ForecastRequest(BaseModel):
     candles: list[CandleInput] = Field(min_length=350, max_length=2000)
 
 
+class ForecastEvaluationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=1, max_length=30)
+    timeframe: Literal[
+        "1s", "1m", "3m", "5m", "15m", "30m", "1h", "2h",
+        "4h", "6h", "8h", "12h", "1d", "3d", "1w", "1M",
+    ]
+    candles: list[CandleInput] = Field(min_length=1, max_length=2000)
+
+
+@app.post("/v1/forecast/evaluate")
+def evaluate_forecasts(request: ForecastEvaluationRequest) -> dict[str, Any]:
+    """Score only forecasts whose target has an observed candle; never issue new forecasts."""
+    from app.forecast import Bar, _db, _evaluate_due
+
+    bars = sorted(
+        (Bar(int(item.time), float(item.open), float(item.high), float(item.low),
+             float(item.close), float(item.volume)) for item in request.candles),
+        key=lambda bar: bar.time,
+    )
+    if any(
+        not all(__import__("math").isfinite(value) for value in
+                (bar.open, bar.high, bar.low, bar.close, bar.volume))
+        or bar.low <= 0 or bar.high < max(bar.open, bar.close)
+        or bar.low > min(bar.open, bar.close)
+        for bar in bars
+    ):
+        raise HTTPException(status_code=422, detail="Candles contain invalid OHLCV values.")
+    conn = _db()
+    try:
+        evaluated = _evaluate_due(conn, request.symbol.upper(), request.timeframe, bars)
+        conn.commit()
+        return {
+            "symbol": request.symbol.upper(),
+            "timeframe": request.timeframe,
+            "evaluated": evaluated,
+            "latest_candle_time": bars[-1].time if bars else None,
+            "note": "Only matured forecasts with an observed target candle are evaluated.",
+        }
+    finally:
+        conn.close()
+
+
 @app.get("/v1/forecast/performance")
 def forecast_performance_endpoint(
     symbol: str = Query(min_length=1, max_length=30),
