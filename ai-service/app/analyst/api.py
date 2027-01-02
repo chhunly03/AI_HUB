@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
@@ -10,6 +12,7 @@ from app.analyst.tracking import RecordRequest, record_forecast
 
 router = APIRouter(prefix="/v1/analyst", tags=["AI Analyst"])
 AllowedTimeframe = Literal["5m", "15m", "1h", "4h", "1d"]
+TIMEFRAME_SECONDS = {"5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
 
 
 class AnalystRequest(BaseModel):
@@ -19,8 +22,31 @@ class AnalystRequest(BaseModel):
     candles_by_timeframe: dict[str, list[dict]] = Field(min_length=1, max_length=5)
 
 
-@router.post("/analyze")
-def analyst_analyze(request: AnalystRequest):
+def _attach_forecast_tracking(result: dict) -> dict:
+    """Persist the final decision best-effort, without blocking the live response."""
+    try:
+        model_ids = result.get("model_analysis", {}).get("model_ids", [])
+        tracking = RecordRequest(
+            symbol=result["symbol"],
+            timeframe=result["timeframe"],
+            decision=result["decision"],
+            analysis_at=result["analysis_at"],
+            data_as_of=result["data_as_of"],
+            reference_price=float(result["primary_indicators"]["latest_close"]),
+            score_points=result["score_points"],
+            setup=result.get("setup"),
+            model_version=",".join(model_ids) if model_ids else "no-approved-model",
+        )
+        result["forecast_tracking"] = record_forecast(tracking)
+    except Exception as tracking_error:
+        result["forecast_tracking"] = {
+            "status": "UNAVAILABLE",
+            "message": str(tracking_error)[:240],
+        }
+    return result
+
+
+def _run_analyst(request: AnalystRequest, persist_tracking: bool = True) -> dict:
     try:
         feeds = {
             timeframe: [Candle(**candle) for candle in rows]
@@ -42,47 +68,32 @@ def analyst_analyze(request: AnalystRequest):
             },
             "notice": "No trade is placed. These limits are paper-simulation guardrails, not protection for a user's live exchange account. Trading can lose more than planned, including the full amount invested.",
         }
-        # Persist each distinct data cutoff once. Tracking is best-effort so a
-        # temporary local-disk issue never turns a valid analysis into an outage.
-        try:
-            model_ids = result.get("model_analysis", {}).get("model_ids", [])
-            tracking = RecordRequest(
-                symbol=result["symbol"],
-                timeframe=result["timeframe"],
-                decision=result["decision"],
-                analysis_at=result["analysis_at"],
-                data_as_of=result["data_as_of"],
-                reference_price=float(result["primary_indicators"]["latest_close"]),
-                score_points=result["score_points"],
-                setup=result.get("setup"),
-                model_version=",".join(model_ids) if model_ids else "no-approved-model",
-            )
-            result["forecast_tracking"] = record_forecast(tracking)
-        except Exception as tracking_error:
-            result["forecast_tracking"] = {
-                "status": "UNAVAILABLE",
-                "message": str(tracking_error)[:240],
-            }
-        return result
+        return _attach_forecast_tracking(result) if persist_tracking else result
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.post("/analyze")
+def analyst_analyze(request: AnalystRequest):
+    return _run_analyst(request, persist_tracking=True)
+
 
 @router.post("/multi-agent")
 def analyst_multi_agent(request: AnalystRequest):
-    """Run specialist agents over the same completed-candle evidence and fail closed."""
-    from datetime import datetime
-
-    result = analyst_analyze(request)
+    """Run specialist agents over one shared completed-candle cutoff and fail closed."""
+    result = _run_analyst(request, persist_tracking=False)
     cutoff = int(datetime.fromisoformat(result["data_as_of"]).timestamp())
-    duration = {"5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}[request.timeframe]
+    duration = TIMEFRAME_SECONDS[request.timeframe]
     selected = [
         Candle(**row)
-        for row in sorted(request.candles_by_timeframe[request.timeframe], key=lambda item: int(item["time"]))
+        for row in sorted(
+            request.candles_by_timeframe[request.timeframe],
+            key=lambda item: int(item["time"]),
+        )
         if int(row["time"]) + duration <= cutoff
     ]
     result["_completed_candles"] = selected
     orchestrated = orchestrate_multi_agent(result)
     orchestrated.pop("_completed_candles", None)
-    return orchestrated
+    # Track the manager's final decision, not the pre-consensus model-gate decision.
+    return _attach_forecast_tracking(orchestrated)
