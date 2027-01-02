@@ -99,3 +99,31 @@ def test_wrong_side_stop_forces_wait_even_with_high_reward_ratio():
     output = orchestrate_multi_agent(result)
     assert output["decision"] == "WAIT"
     assert output["multi_agent"]["agents"][-1]["status"] == "BLOCKED"
+
+
+def test_api_tracks_final_manager_decision_not_pre_manager_signal(monkeypatch):
+    from datetime import datetime, timezone
+    from app.analyst import api
+
+    base = base_result()
+    base["data_as_of"] = datetime.fromtimestamp(
+        base["_completed_candles"][-1].time + 3600, timezone.utc
+    ).isoformat()
+    monkeypatch.setattr(api, "_run_analyst", lambda request, persist_tracking: base)
+    monkeypatch.setattr(
+        api, "_attach_forecast_tracking",
+        lambda result: {**result, "forecast_tracking": {"decision": result["decision"]}},
+    )
+    request = api.AnalystRequest(
+        symbol="BTCUSDT",
+        timeframe="1h",
+        candles_by_timeframe={
+            "1h": [
+                {"time": c.time, "open": c.open, "high": c.high, "low": c.low,
+                 "close": c.close, "volume": c.volume}
+                for c in base["_completed_candles"]
+            ]
+        },
+    )
+    result = api.analyst_multi_agent(request)
+    assert result["forecast_tracking"]["decision"] == result["decision"]
