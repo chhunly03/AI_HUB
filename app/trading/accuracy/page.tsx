@@ -22,6 +22,14 @@ type ForecastLedger = {
   candle_source?: string;
   candle_count?: number;
   note: string;
+  model_health?: {
+    status: 'INSUFFICIENT_HISTORY' | 'DEGRADED' | 'STABLE' | string;
+    recent_evaluated: number;
+    baseline_evaluated: number;
+    recent_mae_fraction: number | null;
+    baseline_mae_fraction: number | null;
+    rule: string;
+  };
   by_horizon: Array<{
     horizon: string;
     issued: number;
@@ -179,6 +187,13 @@ export default function AnalystAccuracyPage() {
           </div>
           {forecastLedgerError && <p role="alert" className="rounded-lg border border-amber-900 bg-amber-950/30 p-3 text-sm text-amber-200">{forecastLedgerError}</p>}
           {forecastLedger && <>
+            {forecastLedger.model_health && <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div><p className="text-xs text-slate-400">Forecast model health</p><p className="mt-1 text-sm font-semibold">{forecastLedger.model_health.status.replaceAll('_', ' ')}</p></div>
+                <span className="text-xs text-slate-500">{forecastLedger.model_health.recent_evaluated} recent · {forecastLedger.model_health.baseline_evaluated} baseline outcomes</span>
+              </div>
+              <p className="mt-2 text-xs text-slate-500">{forecastLedger.model_health.rule}</p>
+            </div>}
             <div className="grid gap-3 sm:grid-cols-3">
               <article className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><p className="text-xs text-slate-400">Forecasts issued</p><p className="mt-1 text-2xl font-semibold">{forecastLedger.issued}</p></article>
               <article className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><p className="text-xs text-slate-400">Matured & scored</p><p className="mt-1 text-2xl font-semibold">{forecastLedger.evaluated}</p></article>
